@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Plus, Trash2, Edit } from "lucide-react";
 import { useState } from "react";
 
@@ -14,6 +15,7 @@ export default function SubnetsPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [selectedSubnet, setSelectedSubnet] = useState<Subnet | null>(null);
+  const { tableStyle, setTableStyle } = useTableStyle();
   const [formData, setFormData] = useState({
     name: "",
     location_id: null as number | null,
@@ -153,37 +155,41 @@ export default function SubnetsPage() {
       <div className="container mx-auto p-6">
         <div className="flex justify-between items-center mb-6">
           <h1 className="text-3xl font-bold">Subredes</h1>
-          <Button onClick={handleCreate}>
-            <Plus className="mr-2 h-4 w-4" /> Agregar Subred
-          </Button>
+          <div className="flex gap-2">
+            <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
+            <Button onClick={handleCreate}>
+              <Plus className="mr-2 h-4 w-4" /> Agregar Subred
+            </Button>
+          </div>
         </div>
 
-        <Table>
+        <div className="border rounded-md overflow-hidden">
+        <Table className={tableStyles[tableStyle].tableClass}>
           <TableHeader>
             <TableRow>
-              <TableHead>Nombre</TableHead>
-              <TableHead>Ubicación</TableHead>
-              <TableHead>Nivel de Red</TableHead>
-              <TableHead>Subnet</TableHead>
-              <TableHead>Gateway</TableHead>
-              <TableHead>Máscara</TableHead>
-              <TableHead>Dispositivos</TableHead>
-              <TableHead className="text-right">Acciones</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>Nombre</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>Ubicación</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>Nivel de Red</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>Subnet</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>Gateway</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>Máscara</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>Dispositivos</TableHead>
+              <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {subnets?.map((subnet) => (
-              <TableRow key={subnet.id}>
-                <TableCell className="font-medium">{subnet.name}</TableCell>
-                <TableCell>{subnet.location_name || subnet.location || "-"}</TableCell>
-                <TableCell>{subnet.network_level_name || "-"}</TableCell>
-                <TableCell className="font-mono">{subnet.subnet}</TableCell>
-                <TableCell>{subnet.default_gateway}</TableCell>
-                <TableCell>{subnet.netmask}</TableCell>
-                <TableCell>
+              <TableRow key={subnet.id} className={tableStyles[tableStyle].rowClass}>
+                <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{subnet.name}</TableCell>
+                <TableCell className={tableStyles[tableStyle].cellClass}>{subnet.location_name || subnet.location || "-"}</TableCell>
+                <TableCell className={tableStyles[tableStyle].cellClass}>{subnet.network_level_name || "-"}</TableCell>
+                <TableCell className={`font-mono ${tableStyles[tableStyle].cellClass}`}>{subnet.subnet}</TableCell>
+                <TableCell className={tableStyles[tableStyle].cellClass}>{subnet.default_gateway}</TableCell>
+                <TableCell className={tableStyles[tableStyle].cellClass}>{subnet.netmask}</TableCell>
+                <TableCell className={tableStyles[tableStyle].cellClass}>
                   {subnet.current_devices} / {subnet.max_devices}
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                   <div className="flex gap-2 justify-end">
                     <Button size="sm" variant="outline" onClick={() => handleEdit(subnet)}>
                       <Edit className="h-3 w-3" />
@@ -197,6 +203,7 @@ export default function SubnetsPage() {
             ))}
           </TableBody>
         </Table>
+        </div>
 
         {subnets?.length === 0 && (
           <div className="text-center py-12">

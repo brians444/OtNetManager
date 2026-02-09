@@ -45,11 +45,11 @@ export default function NetworksPage() {
                   </CardHeader>
                   <CardContent>
                     <div className="space-y-2 text-sm">
-                      <div><strong>IP:</strong> {device.ip_address}</div>
+                      <div><strong>IP:</strong> {device.primary_ip || "N/A"}</div>
                       <div><strong>Tipo:</strong> {device.asset_type_name || "N/A"}</div>
-                      <div><strong>Ubicación:</strong> {device.location || "N/A"}</div>
-                      <div><strong>Sector:</strong> {device.sector || "N/A"}</div>
-                      <div><strong>Gateway:</strong> {device.default_gateway || "N/A"}</div>
+                      <div><strong>Ubicación:</strong> {device.location_name || "N/A"}</div>
+                      <div><strong>Sector:</strong> {device.sector_name || "N/A"}</div>
+                      <div><strong>Interfaces:</strong> {device.interfaces?.length || 0}</div>
                     </div>
                   </CardContent>
                 </Card>

@@ -109,11 +109,6 @@ class Device(Base):
   brand = Column(String(100))
   asset_type = Column(Integer, ForeignKey("asset_types.id", ondelete="SET NULL"))
   network_level = Column(Integer, ForeignKey("network_levels.id", ondelete="SET NULL"))
-  subnet_id = Column(Integer, ForeignKey("subnets.id", ondelete="SET NULL"))
-  mac_address = Column(String(17), index=True)
-  ip_address = Column(String(45), index=True)
-  default_gateway = Column(String(45))
-  netmask = Column(String(45))
   created_by = Column(Integer, ForeignKey("users.id"))
   created_at = Column(DateTime, server_default=func.now())
   updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
@@ -124,8 +119,29 @@ class Device(Base):
   instalacion_rel = relationship("Instalacion", backref="devices")
   asset_type_rel = relationship("AssetType", backref="devices")
   network_level_rel = relationship("NetworkLevel", backref="devices")
-  subnet_rel = relationship("Subnet", backref="devices")
   creator = relationship("User", backref="created_devices")
+  interfaces = relationship("DeviceInterface", back_populates="device", cascade="all, delete-orphan")
+
+
+class DeviceInterface(Base):
+  __tablename__ = "device_interfaces"
+
+  id = Column(Integer, primary_key=True, index=True)
+  device_id = Column(Integer, ForeignKey("devices.id", ondelete="CASCADE"), nullable=False)
+  name = Column(String(100), nullable=False)  # eth0, NIC1, Port 1, ens192...
+  ip_address = Column(String(45), index=True)
+  mac_address = Column(String(17), index=True)
+  subnet_id = Column(Integer, ForeignKey("subnets.id", ondelete="SET NULL"))
+  netmask = Column(String(45))
+  default_gateway = Column(String(45))
+  is_primary = Column(Boolean, default=False)
+  description = Column(Text)
+  created_at = Column(DateTime, server_default=func.now())
+  updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+  # Relationships
+  device = relationship("Device", back_populates="interfaces")
+  subnet_rel = relationship("Subnet", backref="device_interfaces")
 
 class Credential(Base):
   __tablename__ = "credentials"
@@ -175,7 +191,7 @@ class SwitchPort(Base):
   switch_id = Column(Integer, ForeignKey("switches.id", ondelete="CASCADE"), nullable=False)
   port_number = Column(String(50), nullable=False)
   vlan_id = Column(Integer, ForeignKey("vlans.id", ondelete="SET NULL"))
-  device_id = Column(Integer, ForeignKey("devices.id", ondelete="SET NULL"))
+  interface_id = Column(Integer, ForeignKey("device_interfaces.id", ondelete="SET NULL"))
   description = Column(String(500))
   created_at = Column(DateTime, server_default=func.now())
   updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
@@ -183,4 +199,4 @@ class SwitchPort(Base):
   # Relationships
   switch_rel = relationship("Switch", back_populates="ports")
   vlan_rel = relationship("Vlan", backref="switch_ports")
-  device_rel = relationship("Device", backref="switch_ports")
+  interface_rel = relationship("DeviceInterface", backref="switch_ports")

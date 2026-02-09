@@ -22,12 +22,48 @@ export interface Credential {
   created_at: string;
 }
 
+// Device Interface (multiple NICs per device)
+export interface DeviceInterface {
+  id: number;
+  device_id: number;
+  name: string;
+  ip_address: string | null;
+  mac_address: string | null;
+  subnet_id: number | null;
+  netmask: string | null;
+  default_gateway: string | null;
+  is_primary: boolean;
+  description: string | null;
+  created_at: string;
+  subnet_name: string | null;
+}
+
+export interface DeviceInterfaceCreate {
+  name: string;
+  ip_address?: string | null;
+  mac_address?: string | null;
+  subnet_id?: number | null;
+  netmask?: string | null;
+  default_gateway?: string | null;
+  is_primary?: boolean;
+  description?: string | null;
+}
+
+export interface DeviceInterfaceUpdate {
+  name?: string;
+  ip_address?: string | null;
+  mac_address?: string | null;
+  subnet_id?: number | null;
+  netmask?: string | null;
+  default_gateway?: string | null;
+  is_primary?: boolean;
+  description?: string | null;
+}
+
 export interface Device {
   id: number;
   name: string;
   hostname: string | null;
-  location: string | null;
-  sector: string | null;
   location_id: number | null;
   sector_id: number | null;
   instalacion_id: number | null;
@@ -36,20 +72,21 @@ export interface Device {
   brand: string | null;
   asset_type: number | null;
   network_level: number | null;
-  subnet_id: number | null;
-  mac_address: string | null;
-  ip_address: string;
-  default_gateway: string | null;
-  netmask: string | null;
+  is_public: boolean;
+  access_level: string;
   created_by: number;
   created_at: string;
   credentials: Credential[];
+  interfaces: DeviceInterface[];
   asset_type_name: string | null;
   network_level_name: string | null;
-  subnet_name: string | null;
-  location_name?: string | null;
-  sector_name?: string | null;
-  instalacion_name?: string | null;
+  location_name: string | null;
+  sector_name: string | null;
+  instalacion_name: string | null;
+  // Computed from primary interface
+  primary_ip: string | null;
+  primary_mac: string | null;
+  primary_subnet_name: string | null;
 }
 
 export interface DeviceCreate {
@@ -63,11 +100,8 @@ export interface DeviceCreate {
   brand?: string | null;
   asset_type?: number | null;
   network_level?: number | null;
-  subnet_id?: number | null;
-  mac_address?: string | null;
-  ip_address: string;
-  default_gateway?: string | null;
-  netmask?: string | null;
+  is_public?: boolean;
+  access_level?: string;
 }
 
 export interface DeviceUpdate {
@@ -81,11 +115,8 @@ export interface DeviceUpdate {
   brand?: string | null;
   asset_type?: number | null;
   network_level?: number | null;
-  subnet_id?: number | null;
-  mac_address?: string | null;
-  ip_address?: string | null;
-  default_gateway?: string | null;
-  netmask?: string | null;
+  is_public?: boolean;
+  access_level?: string;
 }
 
 export interface Subnet {
@@ -484,24 +515,27 @@ export interface SwitchPort {
   switch_id: number;
   port_number: string;
   vlan_id: number | null;
-  device_id: number | null;
+  interface_id: number | null;
   description: string | null;
   created_at: string;
   switch_name: string | null;
   vlan_name: string | null;
+  interface_name: string | null;
+  interface_ip: string | null;
+  device_id: number | null;
   device_name: string | null;
 }
 
 export interface SwitchPortCreate {
   port_number: string;
   vlan_id?: number | null;
-  device_id?: number | null;
+  interface_id?: number | null;
   description?: string | null;
 }
 
 export interface SwitchPortUpdate {
   port_number?: string;
   vlan_id?: number | null;
-  device_id?: number | null;
+  interface_id?: number | null;
   description?: string | null;
 }

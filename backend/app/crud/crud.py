@@ -1,6 +1,6 @@
 from sqlalchemy.orm import Session
 from typing import Optional, List
-from ..models.user import User, Device, Credential, AssetType, NetworkLevel, Subnet, Location, Sector, Instalacion, Switch, Vlan, SwitchPort
+from ..models.user import User, Device, DeviceInterface, Credential, AssetType, NetworkLevel, Subnet, Location, Sector, Instalacion, Switch, Vlan, SwitchPort
 
 def get_user(db: Session, user_id: int) -> Optional[User]:
   return db.query(User).filter(User.id == user_id).first()
@@ -365,3 +365,69 @@ def delete_switch_port(db: Session, port_id: int) -> bool:
     db.commit()
     return True
   return False
+
+# ========== DEVICE INTERFACES ==========
+
+def get_device_interfaces(db: Session, device_id: int) -> List[DeviceInterface]:
+  return db.query(DeviceInterface).filter(DeviceInterface.device_id == device_id).all()
+
+def get_device_interface(db: Session, interface_id: int) -> Optional[DeviceInterface]:
+  return db.query(DeviceInterface).filter(DeviceInterface.id == interface_id).first()
+
+def get_interface_by_ip(db: Session, ip_address: str) -> Optional[DeviceInterface]:
+  return db.query(DeviceInterface).filter(DeviceInterface.ip_address == ip_address).first()
+
+def get_interfaces_by_subnet(db: Session, subnet_id: int) -> List[DeviceInterface]:
+  return db.query(DeviceInterface).filter(DeviceInterface.subnet_id == subnet_id).all()
+
+def create_device_interface(db: Session, device_id: int, interface):
+  db_interface = DeviceInterface(**interface.model_dump(), device_id=device_id)
+  db.add(db_interface)
+  db.commit()
+  db.refresh(db_interface)
+  return db_interface
+
+def update_device_interface(db: Session, interface_id: int, interface):
+  db_interface = get_device_interface(db, interface_id=interface_id)
+  if db_interface:
+    update_data = interface.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+      setattr(db_interface, field, value)
+    db.commit()
+    db.refresh(db_interface)
+  return db_interface
+
+def delete_device_interface(db: Session, interface_id: int) -> bool:
+  db_interface = get_device_interface(db, interface_id=interface_id)
+  if db_interface:
+    db.delete(db_interface)
+    db.commit()
+    return True
+  return False
+
+def set_primary_interface(db: Session, device_id: int, interface_id: int) -> Optional[DeviceInterface]:
+  """Set an interface as primary and unset all others for the device."""
+  # First, unset all interfaces as primary for this device
+  db.query(DeviceInterface).filter(
+    DeviceInterface.device_id == device_id
+  ).update({"is_primary": False})
+
+  # Set the specified interface as primary
+  db_interface = db.query(DeviceInterface).filter(
+    DeviceInterface.id == interface_id,
+    DeviceInterface.device_id == device_id
+  ).first()
+
+  if db_interface:
+    db_interface.is_primary = True
+    db.commit()
+    db.refresh(db_interface)
+
+  return db_interface
+
+def get_primary_interface(db: Session, device_id: int) -> Optional[DeviceInterface]:
+  """Get the primary interface for a device."""
+  return db.query(DeviceInterface).filter(
+    DeviceInterface.device_id == device_id,
+    DeviceInterface.is_primary == True
+  ).first()

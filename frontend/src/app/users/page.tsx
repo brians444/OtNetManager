@@ -7,6 +7,7 @@ import { User } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Plus, Trash2, Edit } from "lucide-react";
 
 export default function UsersPage() {
@@ -15,6 +16,7 @@ export default function UsersPage() {
   const [showEditModal, setShowEditModal] = useState(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [formData, setFormData] = useState({ username: "", email: "", password: "", is_admin: false });
+  const { tableStyle, setTableStyle } = useTableStyle();
 
   const { data: currentUser } = useQuery({
     queryKey: ["me"],
@@ -82,33 +84,37 @@ export default function UsersPage() {
       <div className="container mx-auto p-6">
         <div className="flex justify-between items-center mb-6">
           <h1 className="text-3xl font-bold">Usuarios</h1>
-          {currentUser?.is_admin && (
-            <Button onClick={handleCreate}>
-              <Plus className="mr-2 h-4 w-4" /> Agregar Usuario
-            </Button>
-          )}
+          <div className="flex gap-2">
+            <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
+            {currentUser?.is_admin && (
+              <Button onClick={handleCreate}>
+                <Plus className="mr-2 h-4 w-4" /> Agregar Usuario
+              </Button>
+            )}
+          </div>
         </div>
 
-        <Table>
+        <div className="border rounded-md overflow-hidden">
+        <Table className={tableStyles[tableStyle].tableClass}>
           <TableHeader>
             <TableRow>
-              <TableHead>Usuario</TableHead>
-              <TableHead>Email</TableHead>
-              <TableHead>Estado</TableHead>
-              <TableHead>Admin</TableHead>
-              <TableHead>Creado</TableHead>
-              <TableHead className="text-right">Acciones</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>Usuario</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>Email</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>Estado</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>Admin</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>Creado</TableHead>
+              <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {users?.map((user) => (
-              <TableRow key={user.id}>
-                <TableCell className="font-medium">{user.username}</TableCell>
-                <TableCell>{user.email}</TableCell>
-                <TableCell>{user.is_active ? "Activo" : "Inactivo"}</TableCell>
-                <TableCell>{user.is_admin ? "Sí" : "No"}</TableCell>
-                <TableCell>{new Date(user.created_at).toLocaleDateString()}</TableCell>
-                <TableCell className="text-right">
+              <TableRow key={user.id} className={tableStyles[tableStyle].rowClass}>
+                <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{user.username}</TableCell>
+                <TableCell className={tableStyles[tableStyle].cellClass}>{user.email}</TableCell>
+                <TableCell className={tableStyles[tableStyle].cellClass}>{user.is_active ? "Activo" : "Inactivo"}</TableCell>
+                <TableCell className={tableStyles[tableStyle].cellClass}>{user.is_admin ? "Sí" : "No"}</TableCell>
+                <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(user.created_at).toLocaleDateString()}</TableCell>
+                <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                   <div className="flex gap-2 justify-end">
                     {/* Show edit button if admin OR if it's the current user */}
                     {(currentUser?.is_admin || currentUser?.id === user.id) && (
@@ -128,6 +134,7 @@ export default function UsersPage() {
             ))}
           </TableBody>
         </Table>
+        </div>
 
         {showCreateModal && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">

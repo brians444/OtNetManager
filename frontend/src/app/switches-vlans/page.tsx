@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Plus, Edit, Trash2, Cable, Network, Plug } from "lucide-react";
 
@@ -28,7 +29,10 @@ export default function SwitchesVlansPage() {
   // Form states
   const [switchForm, setSwitchForm] = useState<SwitchCreate>({ name: "", ip_address: "", model: "", location_id: null, description: "" });
   const [vlanForm, setVlanForm] = useState<VlanCreate>({ vlan_number: 1, name: "", subnet_id: null, description: "" });
-  const [portForm, setPortForm] = useState<SwitchPortCreate & { switch_id?: number }>({ port_number: "", vlan_id: null, device_id: null, description: "" });
+  const [portForm, setPortForm] = useState<SwitchPortCreate & { switch_id?: number }>({ port_number: "", vlan_id: null, interface_id: null, description: "" });
+
+  // Table style
+  const { tableStyle, setTableStyle } = useTableStyle();
 
   // Queries
   const { data: switches, isLoading: switchesLoading } = useQuery({
@@ -136,7 +140,7 @@ export default function SwitchesVlansPage() {
     onSuccess: () => {
       setShowPortModal(false);
       setSelectedPort(null);
-      setPortForm({ port_number: "", vlan_id: null, device_id: null, description: "" });
+      setPortForm({ port_number: "", vlan_id: null, interface_id: null, description: "" });
       queryClient.invalidateQueries({ queryKey: ["switch-ports-all"] });
       queryClient.invalidateQueries({ queryKey: ["switches"] });
     },
@@ -148,7 +152,7 @@ export default function SwitchesVlansPage() {
     onSuccess: () => {
       setShowPortModal(false);
       setSelectedPort(null);
-      setPortForm({ port_number: "", vlan_id: null, device_id: null, description: "" });
+      setPortForm({ port_number: "", vlan_id: null, interface_id: null, description: "" });
       queryClient.invalidateQueries({ queryKey: ["switch-ports-all"] });
     },
   });
@@ -211,7 +215,7 @@ export default function SwitchesVlansPage() {
 
   const handleCreatePort = () => {
     setSelectedPort(null);
-    setPortForm({ port_number: "", vlan_id: null, device_id: null, description: "" });
+    setPortForm({ port_number: "", vlan_id: null, interface_id: null, description: "" });
     setShowPortModal(true);
   };
 
@@ -220,7 +224,7 @@ export default function SwitchesVlansPage() {
     setPortForm({
       port_number: port.port_number,
       vlan_id: port.vlan_id,
-      device_id: port.device_id,
+      interface_id: port.interface_id,
       description: port.description || "",
       switch_id: port.switch_id,
     });
@@ -240,9 +244,12 @@ export default function SwitchesVlansPage() {
   return (
     <div className="min-h-screen bg-background">
       <div className="container mx-auto p-6">
-        <div className="flex items-center gap-3 mb-6">
-          <Cable className="h-8 w-8" />
-          <h1 className="text-3xl font-bold">Switches y VLANs</h1>
+        <div className="flex justify-between items-center mb-6">
+          <div className="flex items-center gap-3">
+            <Cable className="h-8 w-8" />
+            <h1 className="text-3xl font-bold">Switches y VLANs</h1>
+          </div>
+          <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
         </div>
 
         <Tabs defaultValue="switches" className="space-y-6">
@@ -279,28 +286,29 @@ export default function SwitchesVlansPage() {
                 </div>
               </CardHeader>
               <CardContent>
-                <Table>
+                <div className="border rounded-md overflow-hidden">
+                <Table className={tableStyles[tableStyle].tableClass}>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Nombre</TableHead>
-                      <TableHead>IP</TableHead>
-                      <TableHead>Modelo</TableHead>
-                      <TableHead>Ubicación</TableHead>
-                      <TableHead>Puertos</TableHead>
-                      <TableHead>Creado</TableHead>
-                      <TableHead className="text-right">Acciones</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Nombre</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>IP</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Modelo</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Ubicación</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Puertos</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Creado</TableHead>
+                      <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {switches?.map((sw) => (
-                      <TableRow key={sw.id}>
-                        <TableCell className="font-medium">{sw.name}</TableCell>
-                        <TableCell>{sw.ip_address || "-"}</TableCell>
-                        <TableCell>{sw.model || "-"}</TableCell>
-                        <TableCell>{sw.location_name || "-"}</TableCell>
-                        <TableCell>{sw.ports_count}</TableCell>
-                        <TableCell>{new Date(sw.created_at).toLocaleDateString()}</TableCell>
-                        <TableCell className="text-right">
+                      <TableRow key={sw.id} className={tableStyles[tableStyle].rowClass}>
+                        <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{sw.name}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{sw.ip_address || "-"}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{sw.model || "-"}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{sw.location_name || "-"}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{sw.ports_count}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(sw.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
                             <Button size="sm" variant="outline" onClick={() => handleEditSwitch(sw)}>
                               <Edit className="h-3 w-3" />
@@ -314,6 +322,7 @@ export default function SwitchesVlansPage() {
                     ))}
                   </TableBody>
                 </Table>
+                </div>
                 {switches?.length === 0 && (
                   <div className="text-center py-12">
                     <Cable className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
@@ -346,26 +355,27 @@ export default function SwitchesVlansPage() {
                 </div>
               </CardHeader>
               <CardContent>
-                <Table>
+                <div className="border rounded-md overflow-hidden">
+                <Table className={tableStyles[tableStyle].tableClass}>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>VLAN ID</TableHead>
-                      <TableHead>Nombre</TableHead>
-                      <TableHead>Subred</TableHead>
-                      <TableHead>Descripción</TableHead>
-                      <TableHead>Creada</TableHead>
-                      <TableHead className="text-right">Acciones</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>VLAN ID</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Nombre</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Subred</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Descripción</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Creada</TableHead>
+                      <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {vlans?.map((vlan) => (
-                      <TableRow key={vlan.id}>
-                        <TableCell className="font-medium">{vlan.vlan_number}</TableCell>
-                        <TableCell>{vlan.name}</TableCell>
-                        <TableCell>{vlan.subnet_name || "-"}</TableCell>
-                        <TableCell>{vlan.description || "-"}</TableCell>
-                        <TableCell>{new Date(vlan.created_at).toLocaleDateString()}</TableCell>
-                        <TableCell className="text-right">
+                      <TableRow key={vlan.id} className={tableStyles[tableStyle].rowClass}>
+                        <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{vlan.vlan_number}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{vlan.name}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{vlan.subnet_name || "-"}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{vlan.description || "-"}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(vlan.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
                             <Button size="sm" variant="outline" onClick={() => handleEditVlan(vlan)}>
                               <Edit className="h-3 w-3" />
@@ -379,6 +389,7 @@ export default function SwitchesVlansPage() {
                     ))}
                   </TableBody>
                 </Table>
+                </div>
                 {vlans?.length === 0 && (
                   <div className="text-center py-12">
                     <Network className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
@@ -411,28 +422,29 @@ export default function SwitchesVlansPage() {
                 </div>
               </CardHeader>
               <CardContent>
-                <Table>
+                <div className="border rounded-md overflow-hidden">
+                <Table className={tableStyles[tableStyle].tableClass}>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Switch</TableHead>
-                      <TableHead>Puerto</TableHead>
-                      <TableHead>VLAN</TableHead>
-                      <TableHead>Dispositivo</TableHead>
-                      <TableHead>Descripción</TableHead>
-                      <TableHead>Creado</TableHead>
-                      <TableHead className="text-right">Acciones</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Switch</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Puerto</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>VLAN</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Dispositivo</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Descripción</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Creado</TableHead>
+                      <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {allPorts?.map((port) => (
-                      <TableRow key={port.id}>
-                        <TableCell className="font-medium">{port.switch_name || "-"}</TableCell>
-                        <TableCell>{port.port_number}</TableCell>
-                        <TableCell>{port.vlan_name || "-"}</TableCell>
-                        <TableCell>{port.device_name || "-"}</TableCell>
-                        <TableCell>{port.description || "-"}</TableCell>
-                        <TableCell>{new Date(port.created_at).toLocaleDateString()}</TableCell>
-                        <TableCell className="text-right">
+                      <TableRow key={port.id} className={tableStyles[tableStyle].rowClass}>
+                        <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{port.switch_name || "-"}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{port.port_number}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{port.vlan_name || "-"}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{port.device_name || "-"}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{port.description || "-"}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(port.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
                             <Button size="sm" variant="outline" onClick={() => handleEditPort(port)}>
                               <Edit className="h-3 w-3" />
@@ -446,6 +458,7 @@ export default function SwitchesVlansPage() {
                     ))}
                   </TableBody>
                 </Table>
+                </div>
                 {(!allPorts || allPorts.length === 0) && !portsLoading && (
                   <div className="text-center py-12">
                     <Plug className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
@@ -685,21 +698,23 @@ export default function SwitchesVlansPage() {
                   </Select>
                 </div>
                 <div>
-                  <label className="text-sm font-medium">Dispositivo</label>
+                  <label className="text-sm font-medium">Interfaz de Red</label>
                   <Select
-                    value={portForm.device_id?.toString() || "none"}
-                    onValueChange={(value) => setPortForm({ ...portForm, device_id: value === "none" ? null : parseInt(value) })}
+                    value={portForm.interface_id?.toString() || "none"}
+                    onValueChange={(value) => setPortForm({ ...portForm, interface_id: value === "none" ? null : parseInt(value) })}
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar dispositivo" />
+                      <SelectValue placeholder="Seleccionar interfaz" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">Sin dispositivo</SelectItem>
-                      {devices?.map((device) => (
-                        <SelectItem key={device.id} value={device.id.toString()}>
-                          {device.name} ({device.ip_address})
-                        </SelectItem>
-                      ))}
+                      <SelectItem value="none">Sin interfaz</SelectItem>
+                      {devices?.flatMap((device) =>
+                        device.interfaces?.map((iface) => (
+                          <SelectItem key={iface.id} value={iface.id.toString()}>
+                            {device.name} - {iface.name} ({iface.ip_address || "Sin IP"})
+                          </SelectItem>
+                        )) || []
+                      )}
                     </SelectContent>
                   </Select>
                 </div>

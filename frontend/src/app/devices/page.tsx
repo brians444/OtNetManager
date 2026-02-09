@@ -3,47 +3,15 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { deviceService, subnetService, assetTypeService, networkLevelService, locationService, sectorService, instalacionService } from "@/lib/services";
-import { Device, DeviceCreate, DeviceUpdate, Subnet, AssetType, NetworkLevel, Location as LocationType, Sector, Instalacion, FreeIP, DevicePingResult } from "@/types";
+import { Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, Subnet, AssetType, NetworkLevel, Location as LocationType, Sector, Instalacion, FreeIP, DevicePingResult } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Eye, Trash2, Key, Edit, Wifi, WifiOff, Loader2, LayoutGrid, List, Table2, Rows3 } from "lucide-react";
-
-type TableStyle = "default" | "striped" | "bordered" | "compact";
-
-const tableStyles: Record<TableStyle, { name: string; icon: React.ReactNode; tableClass: string; rowClass: string; cellClass: string }> = {
-  default: {
-    name: "Estándar",
-    icon: <Table2 className="h-4 w-4" />,
-    tableClass: "",
-    rowClass: "hover:bg-muted/50",
-    cellClass: "py-3",
-  },
-  striped: {
-    name: "Alternado",
-    icon: <Rows3 className="h-4 w-4" />,
-    tableClass: "",
-    rowClass: "even:bg-muted/30 hover:bg-muted/50",
-    cellClass: "py-3",
-  },
-  bordered: {
-    name: "Con bordes",
-    icon: <LayoutGrid className="h-4 w-4" />,
-    tableClass: "[&_th]:border [&_td]:border",
-    rowClass: "hover:bg-muted/50",
-    cellClass: "py-3",
-  },
-  compact: {
-    name: "Compacto",
-    icon: <List className="h-4 w-4" />,
-    tableClass: "text-xs",
-    rowClass: "hover:bg-muted/50",
-    cellClass: "py-1.5 px-2",
-  },
-};
+import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
+import { Plus, Eye, Trash2, Key, Edit, Wifi, WifiOff, Loader2, Network, Star } from "lucide-react";
 
 export default function DevicesPage() {
   const queryClient = useQueryClient();
@@ -54,12 +22,17 @@ export default function DevicesPage() {
   const [showAddCredential, setShowAddCredential] = useState(false);
   const [newCredential, setNewCredential] = useState({ username: "", password: "", description: "" });
 
+  // Estado para interfaces de red
+  const [showInterfaces, setShowInterfaces] = useState<Device | null>(null);
+  const [showAddInterface, setShowAddInterface] = useState(false);
+  const [editingInterface, setEditingInterface] = useState<DeviceInterface | null>(null);
+
   // Estado para ping
   const [pingResults, setPingResults] = useState<Record<number, DevicePingResult>>({});
   const [pingLoading, setPingLoading] = useState<Record<number, boolean>>({});
 
   // Estado para estilo de tabla
-  const [tableStyle, setTableStyle] = useState<TableStyle>("default");
+  const { tableStyle, setTableStyle } = useTableStyle();
 
   // Estados para filtros
   const [filters, setFilters] = useState({
@@ -84,13 +57,18 @@ export default function DevicesPage() {
 
   // Filtrar dispositivos basado en los filtros activos
   const filteredDevices = devices?.filter(device => {
+    // Check if any interface matches the IP/MAC filter
+    const matchesIp = !filters.ip_address || (device.primary_ip && device.primary_ip.includes(filters.ip_address));
+    const matchesMac = !filters.mac_address || (device.primary_mac && device.primary_mac.toLowerCase().includes(filters.mac_address.toLowerCase()));
+    const matchesSubnet = !filters.subnet_id || device.interfaces?.some(i => i.subnet_id?.toString() === filters.subnet_id);
+
     return (
       (!filters.name || device.name.toLowerCase().includes(filters.name.toLowerCase())) &&
       (!filters.hostname || (device.hostname && device.hostname.toLowerCase().includes(filters.hostname.toLowerCase()))) &&
-      (!filters.ip_address || device.ip_address.includes(filters.ip_address)) &&
-      (!filters.mac_address || (device.mac_address && device.mac_address.toLowerCase().includes(filters.mac_address.toLowerCase()))) &&
+      matchesIp &&
+      matchesMac &&
       (!filters.network_level || device.network_level_name?.toLowerCase() === filters.network_level.toLowerCase()) &&
-      (!filters.subnet_id || device.subnet_id?.toString() === filters.subnet_id) &&
+      matchesSubnet &&
       (!filters.location_id || device.location_id?.toString() === filters.location_id) &&
       (!filters.sector_id || device.sector_id?.toString() === filters.sector_id) &&
       (!filters.instalacion_id || device.instalacion_id?.toString() === filters.instalacion_id) &&
@@ -207,7 +185,7 @@ export default function DevicesPage() {
         [device.id]: {
           device_id: device.id,
           device_name: device.name,
-          ip_address: device.ip_address,
+          ip_address: device.primary_ip || "",
           online: false,
           latency_ms: null,
           error: "Error de conexión"
@@ -250,20 +228,7 @@ export default function DevicesPage() {
         <div className="flex justify-between items-center mb-6">
           <h1 className="text-3xl font-bold">Dispositivos</h1>
           <div className="flex gap-2">
-            <div className="flex items-center border rounded-md">
-              {(Object.keys(tableStyles) as TableStyle[]).map((style) => (
-                <Button
-                  key={style}
-                  variant={tableStyle === style ? "secondary" : "ghost"}
-                  size="sm"
-                  className="h-9 px-2.5"
-                  onClick={() => setTableStyle(style)}
-                  title={tableStyles[style].name}
-                >
-                  {tableStyles[style].icon}
-                </Button>
-              ))}
-            </div>
+            <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
             <Button variant="outline" onClick={() => setShowFilters(!showFilters)}>
               <svg className="h-4 w-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
@@ -459,8 +424,8 @@ export default function DevicesPage() {
                 <TableHead className={tableStyles[tableStyle].cellClass}>Ubicación</TableHead>
                 <TableHead className={tableStyles[tableStyle].cellClass}>Locación</TableHead>
                 <TableHead className={tableStyles[tableStyle].cellClass}>Instalación</TableHead>
-                <TableHead className={tableStyles[tableStyle].cellClass}>IP / Máscara</TableHead>
-                <TableHead className={tableStyles[tableStyle].cellClass}>Gateway</TableHead>
+                <TableHead className={tableStyles[tableStyle].cellClass}>IP Primaria</TableHead>
+                <TableHead className={tableStyles[tableStyle].cellClass}>MAC</TableHead>
                 <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
               </TableRow>
             </TableHeader>
@@ -493,21 +458,32 @@ export default function DevicesPage() {
                   </TableCell>
                   <TableCell className={tableStyles[tableStyle].cellClass}>{device.asset_type_name || "-"}</TableCell>
                   <TableCell className={tableStyles[tableStyle].cellClass}>{device.network_level_name || "-"}</TableCell>
-                  <TableCell className={tableStyles[tableStyle].cellClass}>{device.subnet_name || "-"}</TableCell>
+                  <TableCell className={tableStyles[tableStyle].cellClass}>{device.primary_subnet_name || "-"}</TableCell>
                   <TableCell className={tableStyles[tableStyle].cellClass}>{device.location_name || "-"}</TableCell>
                   <TableCell className={tableStyles[tableStyle].cellClass}>{device.sector_name || "-"}</TableCell>
                   <TableCell className={tableStyles[tableStyle].cellClass}>{device.instalacion_name || "-"}</TableCell>
                   <TableCell className={`font-mono ${tableStyle === "compact" ? "text-xs" : "text-sm"} ${tableStyles[tableStyle].cellClass}`}>
-                    {device.ip_address}{device.netmask ? ` / ${device.netmask}` : ""}
+                    {device.primary_ip || "-"}
+                    {device.interfaces?.length > 1 && <span className="text-muted-foreground ml-1">(+{device.interfaces.length - 1})</span>}
                   </TableCell>
-                  <TableCell className={tableStyles[tableStyle].cellClass}>{device.default_gateway || "-"}</TableCell>
+                  <TableCell className={tableStyles[tableStyle].cellClass}>{device.primary_mac || "-"}</TableCell>
                   <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                     <div className="flex gap-1 justify-end">
                       <Button
                         size="sm"
                         variant="outline"
                         className="h-7 w-7 p-0"
+                        onClick={() => setShowInterfaces(device)}
+                        title="Interfaces de red"
+                      >
+                        <Network className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 w-7 p-0"
                         onClick={() => handleViewCredentials(device.id)}
+                        title="Credenciales"
                       >
                         <Key className="h-3 w-3" />
                       </Button>
@@ -516,6 +492,7 @@ export default function DevicesPage() {
                         variant="outline"
                         className="h-7 w-7 p-0"
                         onClick={() => handleEditDevice(device)}
+                        title="Editar"
                       >
                         <Edit className="h-3 w-3" />
                       </Button>
@@ -524,6 +501,7 @@ export default function DevicesPage() {
                         variant="destructive"
                         className="h-7 w-7 p-0"
                         onClick={() => handleDelete(device.id)}
+                        title="Eliminar"
                       >
                         <Trash2 className="h-3 w-3" />
                       </Button>
@@ -631,7 +609,6 @@ export default function DevicesPage() {
             <div className="bg-background p-6 rounded-lg shadow-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
               <h2 className="text-xl font-bold mb-4">Nuevo Dispositivo</h2>
               <CreateDeviceForm
-                subnets={subnets || []}
                 assetTypes={assetTypes || []}
                 networkLevels={networkLevels || []}
                 locations={locations || []}
@@ -640,7 +617,6 @@ export default function DevicesPage() {
                 onSuccess={() => {
                   setShowCreateModal(false);
                   queryClient.invalidateQueries({ queryKey: ["devices"] });
-                  queryClient.invalidateQueries({ queryKey: ["subnets"] });
                 }}
                 onCancel={() => setShowCreateModal(false)}
               />
@@ -654,7 +630,6 @@ export default function DevicesPage() {
               <h2 className="text-xl font-bold mb-4">Editar Dispositivo</h2>
               <EditDeviceForm
                 device={selectedDevice}
-                subnets={subnets || []}
                 assetTypes={assetTypes || []}
                 networkLevels={networkLevels || []}
                 locations={locations || []}
@@ -664,12 +639,134 @@ export default function DevicesPage() {
                   setShowEditModal(false);
                   setSelectedDevice(null);
                   queryClient.invalidateQueries({ queryKey: ["devices"] });
-                  queryClient.invalidateQueries({ queryKey: ["subnets"] });
                 }}
                 onCancel={() => {
                   setShowEditModal(false);
                   setSelectedDevice(null);
                 }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Modal de Interfaces de Red */}
+        {showInterfaces && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+            <div className="bg-background p-6 rounded-lg shadow-lg max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+              <div className="flex justify-between items-center mb-4">
+                <div>
+                  <h2 className="text-xl font-bold">Interfaces de Red</h2>
+                  <p className="text-sm text-muted-foreground">{showInterfaces.name}</p>
+                </div>
+                <div className="flex gap-2">
+                  <Button onClick={() => { setEditingInterface(null); setShowAddInterface(true); }}>
+                    <Plus className="h-4 w-4 mr-2" /> Agregar Interfaz
+                  </Button>
+                  <Button variant="outline" onClick={() => { setShowInterfaces(null); setShowAddInterface(false); setEditingInterface(null); }}>
+                    Cerrar
+                  </Button>
+                </div>
+              </div>
+
+              {showInterfaces.interfaces?.length === 0 ? (
+                <p className="text-muted-foreground text-center py-8">No hay interfaces configuradas</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Nombre</TableHead>
+                      <TableHead>IP</TableHead>
+                      <TableHead>MAC</TableHead>
+                      <TableHead>Subred</TableHead>
+                      <TableHead>Gateway</TableHead>
+                      <TableHead>Primaria</TableHead>
+                      <TableHead className="text-right">Acciones</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {showInterfaces.interfaces?.map((iface) => (
+                      <TableRow key={iface.id}>
+                        <TableCell className="font-medium">{iface.name}</TableCell>
+                        <TableCell className="font-mono">{iface.ip_address || "-"}</TableCell>
+                        <TableCell className="font-mono text-xs">{iface.mac_address || "-"}</TableCell>
+                        <TableCell>{iface.subnet_name || "-"}</TableCell>
+                        <TableCell className="font-mono">{iface.default_gateway || "-"}</TableCell>
+                        <TableCell>
+                          {iface.is_primary ? (
+                            <Badge className="bg-yellow-500/15 text-yellow-700 border-yellow-300">
+                              <Star className="h-3 w-3 mr-1 fill-current" /> Primaria
+                            </Badge>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 text-xs"
+                              onClick={async () => {
+                                await deviceService.setInterfacePrimary(showInterfaces.id, iface.id);
+                                queryClient.invalidateQueries({ queryKey: ["devices"] });
+                                const updated = await deviceService.getDevice(showInterfaces.id);
+                                setShowInterfaces(updated);
+                              }}
+                            >
+                              Hacer primaria
+                            </Button>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex gap-1 justify-end">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 w-7 p-0"
+                              onClick={() => { setEditingInterface(iface); setShowAddInterface(true); }}
+                            >
+                              <Edit className="h-3 w-3" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              className="h-7 w-7 p-0"
+                              onClick={async () => {
+                                if (confirm("¿Eliminar esta interfaz?")) {
+                                  await deviceService.deleteInterface(showInterfaces.id, iface.id);
+                                  queryClient.invalidateQueries({ queryKey: ["devices"] });
+                                  const updated = await deviceService.getDevice(showInterfaces.id);
+                                  setShowInterfaces(updated);
+                                }
+                              }}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Modal Agregar/Editar Interfaz */}
+        {showAddInterface && showInterfaces && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[60]">
+            <div className="bg-background p-6 rounded-lg shadow-lg max-w-lg w-full">
+              <h3 className="text-lg font-bold mb-4">
+                {editingInterface ? "Editar Interfaz" : "Nueva Interfaz"}
+              </h3>
+              <InterfaceForm
+                deviceId={showInterfaces.id}
+                existingInterface={editingInterface}
+                subnets={subnets || []}
+                onSuccess={async () => {
+                  setShowAddInterface(false);
+                  setEditingInterface(null);
+                  queryClient.invalidateQueries({ queryKey: ["devices"] });
+                  const updated = await deviceService.getDevice(showInterfaces.id);
+                  setShowInterfaces(updated);
+                }}
+                onCancel={() => { setShowAddInterface(false); setEditingInterface(null); }}
               />
             </div>
           </div>
@@ -694,7 +791,7 @@ export default function DevicesPage() {
   );
 }
 
-function CreateDeviceForm({ onSuccess, onCancel, subnets, assetTypes, networkLevels, locations, sectors, instalaciones }: { onSuccess: () => void; onCancel: () => void; subnets: Subnet[]; assetTypes: AssetType[]; networkLevels: NetworkLevel[]; locations: LocationType[]; sectors: Sector[]; instalaciones: Instalacion[] }) {
+function CreateDeviceForm({ onSuccess, onCancel, assetTypes, networkLevels, locations, sectors, instalaciones }: { onSuccess: () => void; onCancel: () => void; assetTypes: AssetType[]; networkLevels: NetworkLevel[]; locations: LocationType[]; sectors: Sector[]; instalaciones: Instalacion[] }) {
   const [formData, setFormData] = useState({
     name: "",
     hostname: "",
@@ -706,32 +803,7 @@ function CreateDeviceForm({ onSuccess, onCancel, subnets, assetTypes, networkLev
     brand: null as string | null,
     asset_type: null as number | null,
     network_level: null as number | null,
-    subnet_id: null as number | null,
-    mac_address: "",
-    ip_address: "",
-    default_gateway: "",
-    netmask: "",
   });
-  const [freeIPs, setFreeIPs] = useState<FreeIP[]>([]);
-  const [loadingFreeIPs, setLoadingFreeIPs] = useState(false);
-  const [ipMode, setIpMode] = useState<"select" | "manual">("select");
-
-  // Filter subnets by selected location
-  const filteredSubnets = formData.location_id
-    ? subnets.filter(s => s.location_id === formData.location_id)
-    : subnets;
-
-  const loadFreeIPs = async (subnetId: number) => {
-    setLoadingFreeIPs(true);
-    try {
-      const ips = await subnetService.getFreeIPs(subnetId, 100);
-      setFreeIPs(ips);
-    } catch {
-      setFreeIPs([]);
-    } finally {
-      setLoadingFreeIPs(false);
-    }
-  };
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -754,6 +826,9 @@ function CreateDeviceForm({ onSuccess, onCancel, subnets, assetTypes, networkLev
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      <p className="text-sm text-muted-foreground mb-4">
+        Después de crear el dispositivo, podrás agregar interfaces de red (IP, MAC, etc.) desde la vista de detalles.
+      </p>
       <div className="grid grid-cols-2 gap-4">
         <div>
           <label className="text-sm font-medium">Nombre *</label>
@@ -782,11 +857,7 @@ function CreateDeviceForm({ onSuccess, onCancel, subnets, assetTypes, networkLev
                 location_id: locationId,
                 sector_id: null,
                 instalacion_id: null,
-                subnet_id: null,
-                network_level: null,
-                ip_address: "",
               });
-              setFreeIPs([]);
             }}
           >
             <SelectTrigger>
@@ -849,18 +920,342 @@ function CreateDeviceForm({ onSuccess, onCancel, subnets, assetTypes, networkLev
           </Select>
         </div>
         <div>
+          <label className="text-sm font-medium">Asset Type</label>
+          <Select value={formData.asset_type?.toString() || ""} onValueChange={(value) => setFormData({ ...formData, asset_type: value ? parseInt(value) : null })}>
+            <SelectTrigger>
+              <SelectValue placeholder="Seleccionar tipo" />
+            </SelectTrigger>
+            <SelectContent>
+              {assetTypes.map((type) => (
+                <SelectItem key={type.id} value={type.id.toString()}>{type.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <label className="text-sm font-medium">Nivel de Red</label>
+          <Select value={formData.network_level?.toString() || ""} onValueChange={(value) => setFormData({ ...formData, network_level: value ? parseInt(value) : null })}>
+            <SelectTrigger>
+              <SelectValue placeholder="Seleccionar nivel" />
+            </SelectTrigger>
+            <SelectContent>
+              {networkLevels.map((nl) => (
+                <SelectItem key={nl.id} value={nl.id.toString()}>{nl.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <label className="text-sm font-medium">Model</label>
+          <Input
+            value={formData.model || ""}
+            onChange={(e) => setFormData({ ...formData, model: e.target.value })}
+          />
+        </div>
+        <div>
+          <label className="text-sm font-medium">Brand</label>
+          <Input
+            value={formData.brand || ""}
+            onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
+          />
+        </div>
+        <div className="col-span-2">
+          <label className="text-sm font-medium">Detalle</label>
+          <textarea
+            className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            value={formData.detail}
+            onChange={(e) => setFormData({ ...formData, detail: e.target.value })}
+            placeholder="Detalles adicionales del dispositivo"
+          />
+        </div>
+      </div>
+
+      <div className="flex gap-2 justify-end">
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancelar
+        </Button>
+        <Button type="submit" disabled={mutation.isPending}>
+          {mutation.isPending ? "Creando..." : "Crear Dispositivo"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function EditDeviceForm({ device, onSuccess, onCancel, assetTypes, networkLevels, locations, sectors, instalaciones }: { device: Device; onSuccess: () => void; onCancel: () => void; assetTypes: AssetType[]; networkLevels: NetworkLevel[]; locations: LocationType[]; sectors: Sector[]; instalaciones: Instalacion[] }) {
+  const [formData, setFormData] = useState({
+    name: device.name,
+    hostname: device.hostname || null,
+    model: device.model || null,
+    brand: device.brand || null,
+    asset_type: device.asset_type || null,
+    network_level: device.network_level || null,
+    location_id: device.location_id || null,
+    sector_id: device.sector_id || null,
+    instalacion_id: device.instalacion_id || null,
+    detail: device.detail || "",
+  });
+
+  const mutation = useMutation({
+    mutationFn: () => {
+      const cleanedData = Object.fromEntries(
+        Object.entries(formData).filter(([_, value]) =>
+          value !== "" && value !== null && value !== undefined
+        )
+      );
+      return deviceService.updateDevice(device.id, cleanedData as unknown as DeviceUpdate);
+    },
+    onSuccess: () => {
+      onSuccess();
+    },
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    mutation.mutate();
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <p className="text-sm text-muted-foreground mb-4">
+        Las interfaces de red (IP, MAC) se gestionan en la sección de Interfaces del dispositivo.
+      </p>
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className="text-sm font-medium">Nombre *</label>
+          <Input
+            value={formData.name}
+            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+            required
+          />
+        </div>
+        <div>
+          <label className="text-sm font-medium">Hostname</label>
+          <Input
+            placeholder="server01"
+            value={formData.hostname || ""}
+            onChange={(e) => setFormData({ ...formData, hostname: e.target.value })}
+          />
+        </div>
+        <div>
+          <label className="text-sm font-medium">Ubicación</label>
+          <Select
+            value={formData.location_id?.toString() || ""}
+            onValueChange={(value) => {
+              const locationId = value ? parseInt(value) : null;
+              setFormData({
+                ...formData,
+                location_id: locationId,
+                sector_id: null,
+                instalacion_id: null,
+              });
+            }}
+          >
+            <SelectTrigger>
+              <SelectValue placeholder="Seleccionar ubicación" />
+            </SelectTrigger>
+            <SelectContent>
+              {locations.map((location) => (
+                <SelectItem key={location.id} value={location.id.toString()}>
+                  {location.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <label className="text-sm font-medium">Locación</label>
+          <Select
+            value={formData.sector_id?.toString() || ""}
+            onValueChange={(value) => {
+              const sectorId = value ? parseInt(value) : null;
+              setFormData({ ...formData, sector_id: sectorId, instalacion_id: null });
+            }}
+            disabled={!formData.location_id}
+          >
+            <SelectTrigger>
+              <SelectValue placeholder={formData.location_id ? "Seleccionar locación" : "Seleccione primero una ubicación"} />
+            </SelectTrigger>
+            <SelectContent>
+              {sectors
+                .filter(sector => sector.location_id === formData.location_id)
+                .map((sector) => (
+                  <SelectItem key={sector.id} value={sector.id.toString()}>
+                    {sector.name}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <label className="text-sm font-medium">Instalación</label>
+          <Select
+            value={formData.instalacion_id?.toString() || ""}
+            onValueChange={(value) => {
+              setFormData({ ...formData, instalacion_id: value ? parseInt(value) : null });
+            }}
+            disabled={!formData.sector_id}
+          >
+            <SelectTrigger>
+              <SelectValue placeholder={formData.sector_id ? "Seleccionar instalación" : "Seleccione primero una locación"} />
+            </SelectTrigger>
+            <SelectContent>
+              {instalaciones
+                .filter(inst => inst.locacion_id === formData.sector_id)
+                .map((inst) => (
+                  <SelectItem key={inst.id} value={inst.id.toString()}>
+                    {inst.name}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <label className="text-sm font-medium">Asset Type</label>
+          <Select value={formData.asset_type?.toString() || ""} onValueChange={(value) => setFormData({ ...formData, asset_type: value ? parseInt(value) : null })}>
+            <SelectTrigger>
+              <SelectValue placeholder="Seleccionar tipo" />
+            </SelectTrigger>
+            <SelectContent>
+              {assetTypes.map((type) => (
+                <SelectItem key={type.id} value={type.id.toString()}>{type.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <label className="text-sm font-medium">Nivel de Red</label>
+          <Select value={formData.network_level?.toString() || ""} onValueChange={(value) => setFormData({ ...formData, network_level: value ? parseInt(value) : null })}>
+            <SelectTrigger>
+              <SelectValue placeholder="Seleccionar nivel" />
+            </SelectTrigger>
+            <SelectContent>
+              {networkLevels.map((nl) => (
+                <SelectItem key={nl.id} value={nl.id.toString()}>{nl.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <label className="text-sm font-medium">Model</label>
+          <Input
+            value={formData.model || ""}
+            onChange={(e) => setFormData({ ...formData, model: e.target.value })}
+          />
+        </div>
+        <div>
+          <label className="text-sm font-medium">Brand</label>
+          <Input
+            value={formData.brand || ""}
+            onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
+          />
+        </div>
+        <div className="col-span-2">
+          <label className="text-sm font-medium">Detalle</label>
+          <textarea
+            className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            value={formData.detail}
+            onChange={(e) => setFormData({ ...formData, detail: e.target.value })}
+            placeholder="Detalles adicionales del dispositivo"
+          />
+        </div>
+      </div>
+
+      <div className="flex gap-2 justify-end">
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancelar
+        </Button>
+        <Button type="submit" disabled={mutation.isPending}>
+          {mutation.isPending ? "Actualizando..." : "Actualizar Dispositivo"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function InterfaceForm({ deviceId, existingInterface, subnets, onSuccess, onCancel }: {
+  deviceId: number;
+  existingInterface: DeviceInterface | null;
+  subnets: Subnet[];
+  onSuccess: () => void;
+  onCancel: () => void;
+}) {
+  const [formData, setFormData] = useState({
+    name: existingInterface?.name || "",
+    ip_address: existingInterface?.ip_address || "",
+    mac_address: existingInterface?.mac_address || "",
+    subnet_id: existingInterface?.subnet_id || null as number | null,
+    netmask: existingInterface?.netmask || "",
+    default_gateway: existingInterface?.default_gateway || "",
+    is_primary: existingInterface?.is_primary || false,
+    description: existingInterface?.description || "",
+  });
+
+  const [freeIPs, setFreeIPs] = useState<FreeIP[]>([]);
+  const [loadingFreeIPs, setLoadingFreeIPs] = useState(false);
+  const [ipMode, setIpMode] = useState<"select" | "manual">(existingInterface?.ip_address ? "manual" : "select");
+
+  const loadFreeIPs = async (subnetId: number) => {
+    setLoadingFreeIPs(true);
+    try {
+      const ips = await subnetService.getFreeIPs(subnetId, 100);
+      setFreeIPs(ips);
+    } catch {
+      setFreeIPs([]);
+    } finally {
+      setLoadingFreeIPs(false);
+    }
+  };
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const data: DeviceInterfaceCreate = {
+        name: formData.name,
+        ip_address: formData.ip_address || null,
+        mac_address: formData.mac_address || null,
+        subnet_id: formData.subnet_id,
+        netmask: formData.netmask || null,
+        default_gateway: formData.default_gateway || null,
+        is_primary: formData.is_primary,
+        description: formData.description || null,
+      };
+      if (existingInterface) {
+        return deviceService.updateInterface(deviceId, existingInterface.id, data);
+      }
+      return deviceService.createInterface(deviceId, data);
+    },
+    onSuccess: () => {
+      onSuccess();
+    },
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    mutation.mutate();
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className="text-sm font-medium">Nombre de interfaz *</label>
+          <Input
+            placeholder="eth0, NIC1, ens192..."
+            value={formData.name}
+            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+            required
+          />
+        </div>
+        <div>
           <label className="text-sm font-medium">Subred</label>
           <Select
             value={formData.subnet_id?.toString() || ""}
             onValueChange={(value) => {
               const subnetId = value ? parseInt(value) : null;
               const selectedSubnet = subnets.find(s => s.id === subnetId);
-              // Auto-complete network level from subnet
-              const nlId = selectedSubnet?.network_level_id || null;
               setFormData({
                 ...formData,
                 subnet_id: subnetId,
-                network_level: nlId,
                 netmask: selectedSubnet?.netmask || formData.netmask,
                 default_gateway: selectedSubnet?.default_gateway || formData.default_gateway,
                 ip_address: "",
@@ -876,7 +1271,7 @@ function CreateDeviceForm({ onSuccess, onCancel, subnets, assetTypes, networkLev
               <SelectValue placeholder="Seleccionar subred" />
             </SelectTrigger>
             <SelectContent>
-              {filteredSubnets.map((subnet) => (
+              {subnets.map((subnet) => (
                 <SelectItem key={subnet.id} value={subnet.id.toString()}>
                   {subnet.name} ({subnet.subnet})
                 </SelectItem>
@@ -886,7 +1281,7 @@ function CreateDeviceForm({ onSuccess, onCancel, subnets, assetTypes, networkLev
         </div>
         <div className="col-span-2">
           <div className="flex items-center justify-between mb-1">
-            <label className="text-sm font-medium">IP Address *</label>
+            <label className="text-sm font-medium">IP Address</label>
             <div className="flex gap-1">
               <Button
                 type="button"
@@ -932,7 +1327,7 @@ function CreateDeviceForm({ onSuccess, onCancel, subnets, assetTypes, networkLev
                       ))}
                     </SelectContent>
                   </Select>
-                  <p className="text-xs text-muted-foreground mt-1">{freeIPs.length} IPs disponibles en la subred</p>
+                  <p className="text-xs text-muted-foreground mt-1">{freeIPs.length} IPs disponibles</p>
                 </>
               )}
             </div>
@@ -941,7 +1336,6 @@ function CreateDeviceForm({ onSuccess, onCancel, subnets, assetTypes, networkLev
               placeholder="192.168.1.1"
               value={formData.ip_address}
               onChange={(e) => setFormData({ ...formData, ip_address: e.target.value })}
-              required
             />
           )}
         </div>
@@ -957,7 +1351,7 @@ function CreateDeviceForm({ onSuccess, onCancel, subnets, assetTypes, networkLev
           <label className="text-sm font-medium">Netmask</label>
           <Input
             placeholder="255.255.255.0"
-            value={formData.netmask || ""}
+            value={formData.netmask}
             onChange={(e) => setFormData({ ...formData, netmask: e.target.value })}
           />
         </div>
@@ -965,53 +1359,26 @@ function CreateDeviceForm({ onSuccess, onCancel, subnets, assetTypes, networkLev
           <label className="text-sm font-medium">Default Gateway</label>
           <Input
             placeholder="192.168.1.254"
-            value={formData.default_gateway || ""}
+            value={formData.default_gateway}
             onChange={(e) => setFormData({ ...formData, default_gateway: e.target.value })}
           />
         </div>
-        <div>
-          <label className="text-sm font-medium">Asset Type</label>
-          <Select value={formData.asset_type?.toString() || ""} onValueChange={(value) => setFormData({ ...formData, asset_type: value ? parseInt(value) : null })}>
-            <SelectTrigger>
-              <SelectValue placeholder="Seleccionar tipo" />
-            </SelectTrigger>
-            <SelectContent>
-              {assetTypes.map((type) => (
-                <SelectItem key={type.id} value={type.id.toString()}>{type.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <label className="text-sm font-medium">Nivel de Red</label>
-          <Input
-            value={formData.network_level ? (networkLevels.find(nl => nl.id === formData.network_level)?.name || "") : ""}
-            placeholder="Se auto-completa desde la subred"
-            readOnly
-            className="bg-muted"
+        <div className="flex items-center gap-2 pt-6">
+          <input
+            type="checkbox"
+            id="is_primary"
+            checked={formData.is_primary}
+            onChange={(e) => setFormData({ ...formData, is_primary: e.target.checked })}
+            className="h-4 w-4"
           />
-        </div>
-        <div>
-          <label className="text-sm font-medium">Model</label>
-          <Input
-            value={formData.model || ""}
-            onChange={(e) => setFormData({ ...formData, model: e.target.value })}
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">Brand</label>
-          <Input
-            value={formData.brand || ""}
-            onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
-          />
+          <label htmlFor="is_primary" className="text-sm font-medium">Interfaz primaria</label>
         </div>
         <div className="col-span-2">
-          <label className="text-sm font-medium">Detalle</label>
-          <textarea
-            className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            value={formData.detail}
-            onChange={(e) => setFormData({ ...formData, detail: e.target.value })}
-            placeholder="Detalles adicionales del dispositivo"
+          <label className="text-sm font-medium">Descripción</label>
+          <Input
+            placeholder="Descripción opcional"
+            value={formData.description}
+            onChange={(e) => setFormData({ ...formData, description: e.target.value })}
           />
         </div>
       </div>
@@ -1021,265 +1388,7 @@ function CreateDeviceForm({ onSuccess, onCancel, subnets, assetTypes, networkLev
           Cancelar
         </Button>
         <Button type="submit" disabled={mutation.isPending}>
-          {mutation.isPending ? "Creando..." : "Crear Dispositivo"}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-function EditDeviceForm({ device, onSuccess, onCancel, subnets, assetTypes, networkLevels, locations, sectors, instalaciones }: { device: Device; onSuccess: () => void; onCancel: () => void; subnets: Subnet[]; assetTypes: AssetType[]; networkLevels: NetworkLevel[]; locations: LocationType[]; sectors: Sector[]; instalaciones: Instalacion[] }) {
-  const [formData, setFormData] = useState({
-    name: device.name,
-    hostname: device.hostname || null,
-    model: device.model || null,
-    brand: device.brand || null,
-    asset_type: device.asset_type || null,
-    network_level: device.network_level || null,
-    subnet_id: device.subnet_id || null,
-    mac_address: device.mac_address || null,
-    ip_address: device.ip_address,
-    default_gateway: device.default_gateway || null,
-    netmask: device.netmask || null,
-    location_id: device.location_id || null,
-    sector_id: device.sector_id || null,
-    instalacion_id: device.instalacion_id || null,
-    detail: device.detail || "",
-  });
-
-  // Filter subnets by selected location
-  const filteredSubnets = formData.location_id
-    ? subnets.filter(s => s.location_id === formData.location_id)
-    : subnets;
-
-  const mutation = useMutation({
-    mutationFn: () => {
-      const cleanedData = Object.fromEntries(
-        Object.entries(formData).filter(([_, value]) =>
-          value !== "" && value !== null && value !== undefined
-        )
-      );
-      return deviceService.updateDevice(device.id, cleanedData as unknown as DeviceUpdate);
-    },
-    onSuccess: () => {
-      onSuccess();
-    },
-  });
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    mutation.mutate();
-  };
-
-  return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="text-sm font-medium">Nombre *</label>
-          <Input
-            value={formData.name}
-            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-            required
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">Hostname</label>
-          <Input
-            placeholder="server01"
-            value={formData.hostname || ""}
-            onChange={(e) => setFormData({ ...formData, hostname: e.target.value })}
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">Ubicación</label>
-          <Select
-            value={formData.location_id?.toString() || ""}
-            onValueChange={(value) => {
-              const locationId = value ? parseInt(value) : null;
-              setFormData({
-                ...formData,
-                location_id: locationId,
-                sector_id: null,
-                instalacion_id: null,
-                subnet_id: null,
-                network_level: null,
-              });
-            }}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Seleccionar ubicación" />
-            </SelectTrigger>
-            <SelectContent>
-              {locations.map((location) => (
-                <SelectItem key={location.id} value={location.id.toString()}>
-                  {location.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <label className="text-sm font-medium">Locación</label>
-          <Select
-            value={formData.sector_id?.toString() || ""}
-            onValueChange={(value) => {
-              const sectorId = value ? parseInt(value) : null;
-              setFormData({ ...formData, sector_id: sectorId, instalacion_id: null });
-            }}
-            disabled={!formData.location_id}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={formData.location_id ? "Seleccionar locación" : "Seleccione primero una ubicación"} />
-            </SelectTrigger>
-            <SelectContent>
-              {sectors
-                .filter(sector => sector.location_id === formData.location_id)
-                .map((sector) => (
-                  <SelectItem key={sector.id} value={sector.id.toString()}>
-                    {sector.name}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <label className="text-sm font-medium">Instalación</label>
-          <Select
-            value={formData.instalacion_id?.toString() || ""}
-            onValueChange={(value) => {
-              setFormData({ ...formData, instalacion_id: value ? parseInt(value) : null });
-            }}
-            disabled={!formData.sector_id}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={formData.sector_id ? "Seleccionar instalación" : "Seleccione primero una locación"} />
-            </SelectTrigger>
-            <SelectContent>
-              {instalaciones
-                .filter(inst => inst.locacion_id === formData.sector_id)
-                .map((inst) => (
-                  <SelectItem key={inst.id} value={inst.id.toString()}>
-                    {inst.name}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <label className="text-sm font-medium">IP Address *</label>
-          <Input
-            placeholder="192.168.1.1"
-            value={formData.ip_address}
-            onChange={(e) => setFormData({ ...formData, ip_address: e.target.value })}
-            required
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">MAC Address</label>
-          <Input
-            placeholder="00:11:22:33:44:55"
-            value={formData.mac_address || ""}
-            onChange={(e) => setFormData({ ...formData, mac_address: e.target.value })}
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">Netmask</label>
-          <Input
-            placeholder="255.255.255.0"
-            value={formData.netmask || ""}
-            onChange={(e) => setFormData({ ...formData, netmask: e.target.value })}
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">Default Gateway</label>
-          <Input
-            placeholder="192.168.1.254"
-            value={formData.default_gateway || ""}
-            onChange={(e) => setFormData({ ...formData, default_gateway: e.target.value })}
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">Subred</label>
-          <Select
-            value={formData.subnet_id?.toString() || ""}
-            onValueChange={(value) => {
-              const subnetId = value ? parseInt(value) : null;
-              const selectedSubnet = subnets.find(s => s.id === subnetId);
-              const nlId = selectedSubnet?.network_level_id || null;
-              setFormData({
-                ...formData,
-                subnet_id: subnetId,
-                network_level: nlId,
-                netmask: selectedSubnet?.netmask || formData.netmask,
-                default_gateway: selectedSubnet?.default_gateway || formData.default_gateway
-              });
-            }}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Seleccionar subred" />
-            </SelectTrigger>
-            <SelectContent>
-              {filteredSubnets.map((subnet) => (
-                <SelectItem key={subnet.id} value={subnet.id.toString()}>
-                  {subnet.name} ({subnet.subnet})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <label className="text-sm font-medium">Asset Type</label>
-          <Select value={formData.asset_type?.toString() || ""} onValueChange={(value) => setFormData({ ...formData, asset_type: value ? parseInt(value) : null })}>
-            <SelectTrigger>
-              <SelectValue placeholder="Seleccionar tipo" />
-            </SelectTrigger>
-            <SelectContent>
-              {assetTypes.map((type) => (
-                <SelectItem key={type.id} value={type.id.toString()}>{type.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <label className="text-sm font-medium">Nivel de Red</label>
-          <Input
-            value={formData.network_level ? (networkLevels.find(nl => nl.id === formData.network_level)?.name || "") : ""}
-            placeholder="Se auto-completa desde la subred"
-            readOnly
-            className="bg-muted"
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">Model</label>
-          <Input
-            value={formData.model || ""}
-            onChange={(e) => setFormData({ ...formData, model: e.target.value })}
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">Brand</label>
-          <Input
-            value={formData.brand || ""}
-            onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
-          />
-        </div>
-        <div className="col-span-2">
-          <label className="text-sm font-medium">Detalle</label>
-          <textarea
-            className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            value={formData.detail}
-            onChange={(e) => setFormData({ ...formData, detail: e.target.value })}
-            placeholder="Detalles adicionales del dispositivo"
-          />
-        </div>
-      </div>
-
-      <div className="flex gap-2 justify-end">
-        <Button type="button" variant="outline" onClick={onCancel}>
-          Cancelar
-        </Button>
-        <Button type="submit" disabled={mutation.isPending}>
-          {mutation.isPending ? "Actualizando..." : "Actualizar Dispositivo"}
+          {mutation.isPending ? "Guardando..." : existingInterface ? "Actualizar" : "Crear"}
         </Button>
       </div>
     </form>

@@ -139,10 +139,10 @@ def create_switch_port(
     if not vlan:
       raise HTTPException(status_code=404, detail="VLAN not found")
 
-  if port.device_id:
-    device = crud.get_device(db, device_id=port.device_id)
-    if not device:
-      raise HTTPException(status_code=404, detail="Device not found")
+  if port.interface_id:
+    interface = crud.get_device_interface(db, port.interface_id)
+    if not interface:
+      raise HTTPException(status_code=404, detail="Interface not found")
 
   db_port = crud.create_switch_port(db, port=port, switch_id=switch_id)
   return _build_port_response(db, db_port)
@@ -173,6 +173,9 @@ def _build_switch_response(db: Session, sw):
 def _build_port_response(db: Session, port):
   switch_name = None
   vlan_name = None
+  interface_name = None
+  interface_ip = None
+  device_id = None
   device_name = None
 
   sw = crud.get_switch(db, switch_id=port.switch_id)
@@ -184,20 +187,28 @@ def _build_port_response(db: Session, port):
     if vlan:
       vlan_name = vlan.name
 
-  if port.device_id:
-    device = crud.get_device(db, device_id=port.device_id)
-    if device:
-      device_name = device.name
+  if port.interface_id:
+    interface = crud.get_device_interface(db, port.interface_id)
+    if interface:
+      interface_name = interface.name
+      interface_ip = interface.ip_address
+      device_id = interface.device_id
+      device = crud.get_device(db, device_id=interface.device_id)
+      if device:
+        device_name = device.name
 
   return {
     "id": port.id,
     "switch_id": port.switch_id,
     "port_number": port.port_number,
     "vlan_id": port.vlan_id,
-    "device_id": port.device_id,
+    "interface_id": port.interface_id,
     "description": port.description,
     "created_at": port.created_at,
     "switch_name": switch_name,
     "vlan_name": vlan_name,
+    "interface_name": interface_name,
+    "interface_ip": interface_ip,
+    "device_id": device_id,
     "device_name": device_name,
   }

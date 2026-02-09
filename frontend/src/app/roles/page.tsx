@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -54,6 +55,7 @@ export default function RolesPage() {
   const [assignRoleIds, setAssignRoleIds] = useState<number[]>([]);
 
   const [error, setError] = useState("");
+  const { tableStyle, setTableStyle } = useTableStyle();
 
   // Queries
   const { data: roles, isLoading: rolesLoading } = useQuery({
@@ -270,6 +272,7 @@ export default function RolesPage() {
       <div className="container mx-auto p-6">
         <div className="flex justify-between items-center mb-6">
           <h1 className="text-3xl font-bold">Roles y Permisos</h1>
+          <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
         </div>
 
         {/* Tabs */}
@@ -356,20 +359,20 @@ export default function RolesPage() {
 
         {/* ===== ASSIGN TAB ===== */}
         {activeTab === "assign" && (
-          <div className="border rounded-md">
-            <Table>
+          <div className="border rounded-md overflow-hidden">
+            <Table className={tableStyles[tableStyle].tableClass}>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Usuario</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Admin</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead className="text-right">Acciones</TableHead>
+                  <TableHead className={tableStyles[tableStyle].cellClass}>Usuario</TableHead>
+                  <TableHead className={tableStyles[tableStyle].cellClass}>Email</TableHead>
+                  <TableHead className={tableStyles[tableStyle].cellClass}>Admin</TableHead>
+                  <TableHead className={tableStyles[tableStyle].cellClass}>Estado</TableHead>
+                  <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {users?.map((user) => (
-                  <UserRow key={user.id} user={user} onAssign={openAssign} />
+                  <UserRow key={user.id} user={user} onAssign={openAssign} tableStyle={tableStyle} />
                 ))}
               </TableBody>
             </Table>
@@ -506,31 +509,31 @@ export default function RolesPage() {
 }
 
 // Separate component for user row to handle per-user role fetching
-function UserRow({ user, onAssign }: { user: any; onAssign: (userId: number, username: string) => void }) {
+function UserRow({ user, onAssign, tableStyle }: { user: any; onAssign: (userId: number, username: string) => void; tableStyle: keyof typeof tableStyles }) {
   const { data: userRoles } = useQuery({
     queryKey: ["user-roles", user.id],
     queryFn: () => roleService.getUserRoles(user.id),
   });
 
   return (
-    <TableRow>
-      <TableCell className="font-medium">{user.username}</TableCell>
-      <TableCell>{user.email}</TableCell>
-      <TableCell>
+    <TableRow className={tableStyles[tableStyle].rowClass}>
+      <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{user.username}</TableCell>
+      <TableCell className={tableStyles[tableStyle].cellClass}>{user.email}</TableCell>
+      <TableCell className={tableStyles[tableStyle].cellClass}>
         {user.is_admin ? (
           <Badge className="bg-primary">Admin</Badge>
         ) : (
           <Badge variant="outline">No</Badge>
         )}
       </TableCell>
-      <TableCell>
+      <TableCell className={tableStyles[tableStyle].cellClass}>
         {user.is_active ? (
           <Badge variant="outline" className="bg-green-500/15 text-green-700 border-green-300">Activo</Badge>
         ) : (
           <Badge variant="outline" className="bg-red-500/15 text-red-700 border-red-300">Inactivo</Badge>
         )}
       </TableCell>
-      <TableCell className="text-right">
+      <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
         <div className="flex items-center justify-end gap-2">
           <div className="flex flex-wrap gap-1">
             {userRoles?.roles.map((role) => (

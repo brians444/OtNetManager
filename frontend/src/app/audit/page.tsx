@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Badge } from "@/components/ui/badge";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
@@ -40,6 +41,7 @@ export default function AuditPage() {
     date_to: "",
   });
   const pageSize = 25;
+  const { tableStyle, setTableStyle } = useTableStyle();
 
   const buildParams = () => {
     const params: Record<string, any> = {
@@ -106,8 +108,11 @@ export default function AuditPage() {
       <div className="container mx-auto p-6">
         <div className="flex justify-between items-center mb-6">
           <h1 className="text-3xl font-bold">Auditoría</h1>
-          <div className="text-sm text-muted-foreground">
-            {countData && <span>{countData.count} registros totales</span>}
+          <div className="flex items-center gap-4">
+            <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
+            <div className="text-sm text-muted-foreground">
+              {countData && <span>{countData.count} registros totales</span>}
+            </div>
           </div>
         </div>
 
@@ -203,43 +208,43 @@ export default function AuditPage() {
           <div className="flex items-center justify-center py-12">Cargando...</div>
         ) : (
           <>
-            <div className="border rounded-md">
-              <Table>
+            <div className="border rounded-md overflow-hidden">
+              <Table className={tableStyles[tableStyle].tableClass}>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="py-2">Fecha</TableHead>
-                    <TableHead className="py-2">Usuario</TableHead>
-                    <TableHead className="py-2">Acción</TableHead>
-                    <TableHead className="py-2">Recurso</TableHead>
-                    <TableHead className="py-2">Nombre</TableHead>
-                    <TableHead className="py-2">Método</TableHead>
-                    <TableHead className="py-2">Endpoint</TableHead>
-                    <TableHead className="py-2">IP</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>Fecha</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>Usuario</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>Acción</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>Recurso</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>Nombre</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>Método</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>Endpoint</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>IP</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {logs?.map((log) => (
-                    <TableRow key={log.id}>
-                      <TableCell className="py-2 text-xs whitespace-nowrap">
+                    <TableRow key={log.id} className={tableStyles[tableStyle].rowClass}>
+                      <TableCell className={`text-xs whitespace-nowrap ${tableStyles[tableStyle].cellClass}`}>
                         {formatDate(log.created_at)}
                       </TableCell>
-                      <TableCell className="py-2">{log.username || "-"}</TableCell>
-                      <TableCell className="py-2">
+                      <TableCell className={tableStyles[tableStyle].cellClass}>{log.username || "-"}</TableCell>
+                      <TableCell className={tableStyles[tableStyle].cellClass}>
                         <Badge variant="outline" className={ACTION_COLORS[log.action] || ""}>
                           {log.action}
                         </Badge>
                       </TableCell>
-                      <TableCell className="py-2">
+                      <TableCell className={tableStyles[tableStyle].cellClass}>
                         {RESOURCE_LABELS[log.resource_type] || log.resource_type}
                       </TableCell>
-                      <TableCell className="py-2">{log.resource_name || "-"}</TableCell>
-                      <TableCell className="py-2">
+                      <TableCell className={tableStyles[tableStyle].cellClass}>{log.resource_name || "-"}</TableCell>
+                      <TableCell className={tableStyles[tableStyle].cellClass}>
                         <Badge variant="secondary">{log.http_method}</Badge>
                       </TableCell>
-                      <TableCell className="py-2 text-xs font-mono max-w-[200px] truncate">
+                      <TableCell className={`text-xs font-mono max-w-[200px] truncate ${tableStyles[tableStyle].cellClass}`}>
                         {log.endpoint}
                       </TableCell>
-                      <TableCell className="py-2 text-xs">{log.ip_address || "-"}</TableCell>
+                      <TableCell className={`text-xs ${tableStyles[tableStyle].cellClass}`}>{log.ip_address || "-"}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

@@ -1,5 +1,5 @@
 import api from "./api";
-import { User, Token, Device, DeviceCreate, DeviceUpdate, CredentialCreate, CredentialUpdate, Credential, AssetType, NetworkLevel, Subnet, SubnetCreate, SubnetUpdate, Location, LocationCreate, LocationUpdate, Sector, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate, DatabaseConfigResponse, DatabaseConfigUpdate, ConnectionTest, ImportPreview, ImportResponse, ExportResponse, AuditLog, SubnetIPInfo, FreeIP, IPValidationResponse, DevicePingResult, NetworkScanResponse, QuickAddDeviceRequest, Permission, Role, RoleCreate, RoleUpdate, UserWithRoles, UserPermissions, MyPermissions, Switch, SwitchCreate, SwitchUpdate, Vlan, VlanCreate, VlanUpdate, SwitchPort, SwitchPortCreate, SwitchPortUpdate } from "@/types";
+import { User, Token, Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, DeviceInterfaceUpdate, CredentialCreate, CredentialUpdate, Credential, AssetType, NetworkLevel, Subnet, SubnetCreate, SubnetUpdate, Location, LocationCreate, LocationUpdate, Sector, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate, DatabaseConfigResponse, DatabaseConfigUpdate, ConnectionTest, ImportPreview, ImportResponse, ExportResponse, AuditLog, SubnetIPInfo, FreeIP, IPValidationResponse, DevicePingResult, NetworkScanResponse, QuickAddDeviceRequest, Permission, Role, RoleCreate, RoleUpdate, UserWithRoles, UserPermissions, MyPermissions, Switch, SwitchCreate, SwitchUpdate, Vlan, VlanCreate, VlanUpdate, SwitchPort, SwitchPortCreate, SwitchPortUpdate } from "@/types";
 
 export const authService = {
   register: async (username: string, email: string, password: string, is_admin: boolean = false) => {
@@ -205,13 +205,44 @@ export const deviceService = {
     return response.data;
   },
 
-  pingDevice: async (deviceId: number) => {
-    const response = await api.get<DevicePingResult>(`/api/devices/${deviceId}/ping`);
+  pingDevice: async (deviceId: number, interfaceId?: number) => {
+    const params = interfaceId ? { interface_id: interfaceId } : {};
+    const response = await api.get<DevicePingResult>(`/api/devices/${deviceId}/ping`, { params });
     return response.data;
   },
 
   pingMultipleDevices: async (deviceIds: number[]) => {
     const response = await api.post<DevicePingResult[]>("/api/devices/ping-multiple", { device_ids: deviceIds });
+    return response.data;
+  },
+
+  // Interface methods
+  getInterfaces: async (deviceId: number) => {
+    const response = await api.get<DeviceInterface[]>(`/api/devices/${deviceId}/interfaces`);
+    return response.data;
+  },
+
+  getInterface: async (deviceId: number, interfaceId: number) => {
+    const response = await api.get<DeviceInterface>(`/api/devices/${deviceId}/interfaces/${interfaceId}`);
+    return response.data;
+  },
+
+  createInterface: async (deviceId: number, data: DeviceInterfaceCreate) => {
+    const response = await api.post<DeviceInterface>(`/api/devices/${deviceId}/interfaces`, data);
+    return response.data;
+  },
+
+  updateInterface: async (deviceId: number, interfaceId: number, data: DeviceInterfaceUpdate) => {
+    const response = await api.put<DeviceInterface>(`/api/devices/${deviceId}/interfaces/${interfaceId}`, data);
+    return response.data;
+  },
+
+  deleteInterface: async (deviceId: number, interfaceId: number) => {
+    await api.delete(`/api/devices/${deviceId}/interfaces/${interfaceId}`);
+  },
+
+  setInterfacePrimary: async (deviceId: number, interfaceId: number) => {
+    const response = await api.post<DeviceInterface>(`/api/devices/${deviceId}/interfaces/${interfaceId}/set-primary`);
     return response.data;
   },
 };

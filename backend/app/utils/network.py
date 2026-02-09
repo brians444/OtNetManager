@@ -6,7 +6,7 @@ from typing import List, Dict, Set, Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from sqlalchemy.orm import Session
 
-from ..models.user import Device
+from ..models.user import DeviceInterface
 
 
 def get_all_ips_in_subnet(cidr: str) -> List[str]:
@@ -19,12 +19,12 @@ def get_all_ips_in_subnet(cidr: str) -> List[str]:
 
 
 def get_used_ips_in_subnet(db: Session, subnet_id: int) -> Set[str]:
-  """Get set of IPs currently assigned to devices in a subnet"""
-  devices = db.query(Device.ip_address).filter(
-    Device.subnet_id == subnet_id,
-    Device.ip_address.isnot(None)
+  """Get set of IPs currently assigned to device interfaces in a subnet"""
+  interfaces = db.query(DeviceInterface.ip_address).filter(
+    DeviceInterface.subnet_id == subnet_id,
+    DeviceInterface.ip_address.isnot(None)
   ).all()
-  return {d.ip_address for d in devices if d.ip_address}
+  return {i.ip_address for i in interfaces if i.ip_address}
 
 
 def get_free_ips_in_subnet(db: Session, subnet_id: int, cidr: str, limit: int = 0) -> List[str]:

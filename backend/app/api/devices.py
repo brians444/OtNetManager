@@ -5,6 +5,7 @@ from typing import List
 from ..core.database import get_db
 from ..schemas.schemas import (
   DeviceCreate, DeviceUpdate, DeviceResponse,
+  DeviceInterfaceCreate, DeviceInterfaceUpdate, DeviceInterfaceResponse,
   CredentialCreate, CredentialUpdate, CredentialResponse,
   DevicePingResult, PingMultipleRequest
 )
@@ -12,15 +13,49 @@ from ..crud.crud import get_devices, get_device, create_device, update_device, d
 from ..crud import crud
 from ..core.deps import get_current_active_user
 from ..core.security import encrypt_sensitive_data, decrypt_sensitive_data
-from ..models.user import Credential
+from ..models.user import Credential, DeviceInterface
 from ..utils.network import ping_host, ping_multiple_hosts
 
 router = APIRouter()
+
+def enrich_interface(interface, db: Session) -> dict:
+  """Add subnet name to interface response"""
+  interface_dict = {
+    "id": interface.id,
+    "device_id": interface.device_id,
+    "name": interface.name,
+    "ip_address": interface.ip_address,
+    "mac_address": interface.mac_address,
+    "subnet_id": interface.subnet_id,
+    "netmask": interface.netmask,
+    "default_gateway": interface.default_gateway,
+    "is_primary": interface.is_primary,
+    "description": interface.description,
+    "created_at": interface.created_at,
+    "subnet_name": None,
+  }
+
+  if interface.subnet_id:
+    subnet = crud.get_subnet(db, interface.subnet_id)
+    if subnet:
+      interface_dict["subnet_name"] = subnet.name
+
+  return interface_dict
+
 
 def enrich_device(device, db: Session) -> dict:
   """Add related names to device response"""
   # Get credentials for this device
   credentials = db.query(Credential).filter(Credential.device_id == device.id).all()
+
+  # Get interfaces for this device
+  interfaces = crud.get_device_interfaces(db, device.id)
+  enriched_interfaces = [enrich_interface(iface, db) for iface in interfaces]
+
+  # Find primary interface
+  primary_interface = next((i for i in enriched_interfaces if i["is_primary"]), None)
+  if not primary_interface and enriched_interfaces:
+    primary_interface = enriched_interfaces[0]  # Fallback to first
 
   device_dict = {
     "id": device.id,
@@ -34,22 +69,21 @@ def enrich_device(device, db: Session) -> dict:
     "brand": device.brand,
     "asset_type": device.asset_type,
     "network_level": device.network_level,
-    "subnet_id": device.subnet_id,
-    "mac_address": device.mac_address,
-    "ip_address": device.ip_address,
-    "default_gateway": device.default_gateway,
-    "netmask": device.netmask,
     "created_by": device.created_by,
     "created_at": device.created_at,
     "is_public": device.is_public,
     "access_level": device.access_level,
     "credentials": credentials,
+    "interfaces": enriched_interfaces,
     "asset_type_name": None,
     "network_level_name": None,
-    "subnet_name": None,
     "location_name": None,
     "sector_name": None,
     "instalacion_name": None,
+    # Computed from primary interface
+    "primary_ip": primary_interface["ip_address"] if primary_interface else None,
+    "primary_mac": primary_interface["mac_address"] if primary_interface else None,
+    "primary_subnet_name": primary_interface["subnet_name"] if primary_interface else None,
   }
 
   if device.asset_type:
@@ -61,11 +95,6 @@ def enrich_device(device, db: Session) -> dict:
     network_level = crud.get_network_level(db, device.network_level)
     if network_level:
       device_dict["network_level_name"] = network_level.name
-
-  if device.subnet_id:
-    subnet = crud.get_subnet(db, device.subnet_id)
-    if subnet:
-      device_dict["subnet_name"] = subnet.name
 
   if device.location_id:
     location = crud.get_location(db, device.location_id)
@@ -136,6 +165,131 @@ def delete_existing_device(
   if not success:
     raise HTTPException(status_code=404, detail="Device not found")
   return None
+
+# ========== INTERFACES ==========
+
+@router.get("/{device_id}/interfaces", response_model=List[DeviceInterfaceResponse])
+def get_device_interfaces(
+  device_id: int,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_active_user)
+):
+  """Get all interfaces for a device"""
+  db_device = get_device(db, device_id=device_id)
+  if db_device is None:
+    raise HTTPException(status_code=404, detail="Device not found")
+
+  interfaces = crud.get_device_interfaces(db, device_id)
+  return [enrich_interface(iface, db) for iface in interfaces]
+
+@router.post("/{device_id}/interfaces", response_model=DeviceInterfaceResponse, status_code=status.HTTP_201_CREATED)
+def create_device_interface(
+  device_id: int,
+  interface: DeviceInterfaceCreate,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_active_user)
+):
+  """Add an interface to a device"""
+  db_device = get_device(db, device_id=device_id)
+  if db_device is None:
+    raise HTTPException(status_code=404, detail="Device not found")
+
+  # Check if IP is already in use
+  if interface.ip_address:
+    existing = crud.get_interface_by_ip(db, interface.ip_address)
+    if existing:
+      raise HTTPException(status_code=400, detail="IP address already in use")
+
+  # If this is the first interface or marked as primary, set it
+  existing_interfaces = crud.get_device_interfaces(db, device_id)
+  if not existing_interfaces or interface.is_primary:
+    # Unset other primaries if this one is primary
+    if interface.is_primary:
+      for iface in existing_interfaces:
+        if iface.is_primary:
+          iface.is_primary = False
+          db.commit()
+
+  # If no interfaces exist, make this one primary
+  if not existing_interfaces:
+    interface_data = interface.model_dump()
+    interface_data["is_primary"] = True
+    from ..schemas.schemas import DeviceInterfaceCreate as DIC
+    interface = DIC(**interface_data)
+
+  db_interface = crud.create_device_interface(db, device_id, interface)
+  return enrich_interface(db_interface, db)
+
+@router.get("/{device_id}/interfaces/{interface_id}", response_model=DeviceInterfaceResponse)
+def get_interface(
+  device_id: int,
+  interface_id: int,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_active_user)
+):
+  """Get a specific interface"""
+  db_interface = crud.get_device_interface(db, interface_id)
+  if db_interface is None or db_interface.device_id != device_id:
+    raise HTTPException(status_code=404, detail="Interface not found")
+  return enrich_interface(db_interface, db)
+
+@router.put("/{device_id}/interfaces/{interface_id}", response_model=DeviceInterfaceResponse)
+def update_interface(
+  device_id: int,
+  interface_id: int,
+  interface: DeviceInterfaceUpdate,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_active_user)
+):
+  """Update an interface"""
+  db_interface = crud.get_device_interface(db, interface_id)
+  if db_interface is None or db_interface.device_id != device_id:
+    raise HTTPException(status_code=404, detail="Interface not found")
+
+  # Check if new IP is already in use by another interface
+  if interface.ip_address and interface.ip_address != db_interface.ip_address:
+    existing = crud.get_interface_by_ip(db, interface.ip_address)
+    if existing and existing.id != interface_id:
+      raise HTTPException(status_code=400, detail="IP address already in use")
+
+  # Handle primary flag
+  if interface.is_primary:
+    crud.set_primary_interface(db, device_id, interface_id)
+
+  db_interface = crud.update_device_interface(db, interface_id, interface)
+  return enrich_interface(db_interface, db)
+
+@router.delete("/{device_id}/interfaces/{interface_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_interface(
+  device_id: int,
+  interface_id: int,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_active_user)
+):
+  """Delete an interface"""
+  db_interface = crud.get_device_interface(db, interface_id)
+  if db_interface is None or db_interface.device_id != device_id:
+    raise HTTPException(status_code=404, detail="Interface not found")
+
+  success = crud.delete_device_interface(db, interface_id)
+  if not success:
+    raise HTTPException(status_code=404, detail="Interface not found")
+  return None
+
+@router.post("/{device_id}/interfaces/{interface_id}/set-primary", response_model=DeviceInterfaceResponse)
+def set_interface_as_primary(
+  device_id: int,
+  interface_id: int,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_active_user)
+):
+  """Set an interface as the primary interface for the device"""
+  db_interface = crud.get_device_interface(db, interface_id)
+  if db_interface is None or db_interface.device_id != device_id:
+    raise HTTPException(status_code=404, detail="Interface not found")
+
+  db_interface = crud.set_primary_interface(db, device_id, interface_id)
+  return enrich_interface(db_interface, db)
 
 # ========== CREDENTIALS ==========
 
@@ -214,23 +368,37 @@ def delete_credential(
 @router.get("/{device_id}/ping", response_model=DevicePingResult)
 def ping_device(
   device_id: int,
+  interface_id: int = None,
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
-  """Ping a single device"""
+  """Ping a device (uses primary interface by default, or specific interface if provided)"""
   db_device = get_device(db, device_id=device_id)
   if db_device is None:
     raise HTTPException(status_code=404, detail="Device not found")
 
-  if not db_device.ip_address:
+  # Get the interface to ping
+  if interface_id:
+    db_interface = crud.get_device_interface(db, interface_id)
+    if db_interface is None or db_interface.device_id != device_id:
+      raise HTTPException(status_code=404, detail="Interface not found")
+  else:
+    # Get primary interface
+    db_interface = crud.get_primary_interface(db, device_id)
+    if not db_interface:
+      # Fallback to first interface
+      interfaces = crud.get_device_interfaces(db, device_id)
+      db_interface = interfaces[0] if interfaces else None
+
+  if not db_interface or not db_interface.ip_address:
     raise HTTPException(status_code=400, detail="Device has no IP address")
 
-  result = ping_host(db_device.ip_address, timeout=2)
+  result = ping_host(db_interface.ip_address, timeout=2)
 
   return DevicePingResult(
     device_id=db_device.id,
     device_name=db_device.name,
-    ip_address=db_device.ip_address,
+    ip_address=db_interface.ip_address,
     online=result["online"],
     latency_ms=result["latency_ms"],
     error=result["error"]
@@ -242,28 +410,34 @@ def ping_multiple_devices(
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
-  """Ping multiple devices"""
+  """Ping multiple devices (uses primary interface for each)"""
   devices_to_ping = []
   for device_id in body.device_ids:
     db_device = get_device(db, device_id=device_id)
-    if db_device and db_device.ip_address:
-      devices_to_ping.append(db_device)
+    if db_device:
+      # Get primary interface
+      primary = crud.get_primary_interface(db, device_id)
+      if not primary:
+        interfaces = crud.get_device_interfaces(db, device_id)
+        primary = interfaces[0] if interfaces else None
+      if primary and primary.ip_address:
+        devices_to_ping.append((db_device, primary))
 
   if not devices_to_ping:
     return []
 
-  ips = [d.ip_address for d in devices_to_ping]
+  ips = [iface.ip_address for _, iface in devices_to_ping]
   ping_results = ping_multiple_hosts(ips, max_workers=20, timeout=2)
 
   # Map ping results back to devices
   ip_to_result = {r["ip"]: r for r in ping_results}
   results = []
-  for device in devices_to_ping:
-    pr = ip_to_result.get(device.ip_address, {})
+  for device, interface in devices_to_ping:
+    pr = ip_to_result.get(interface.ip_address, {})
     results.append(DevicePingResult(
       device_id=device.id,
       device_name=device.name,
-      ip_address=device.ip_address,
+      ip_address=interface.ip_address,
       online=pr.get("online", False),
       latency_ms=pr.get("latency_ms"),
       error=pr.get("error")

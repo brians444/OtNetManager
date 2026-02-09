@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Plus, Edit, Trash2, MapPin, Building, Warehouse } from "lucide-react";
 
@@ -25,6 +26,9 @@ export default function LocationsSectorsPage() {
   const [locationForm, setLocationForm] = useState<LocationCreate>({ name: "", description: "" });
   const [sectorForm, setSectorForm] = useState<SectorCreate>({ name: "", location_id: null, description: "" });
   const [instalacionForm, setInstalacionForm] = useState<InstalacionCreate>({ name: "", locacion_id: null, description: "" });
+
+  // Table style
+  const { tableStyle, setTableStyle } = useTableStyle();
 
   const { data: locations, isLoading: locationsLoading } = useQuery({
     queryKey: ["locations"],
@@ -208,9 +212,12 @@ export default function LocationsSectorsPage() {
   return (
     <div className="min-h-screen bg-background">
       <div className="container mx-auto p-6">
-        <div className="flex items-center gap-3 mb-6">
-          <MapPin className="h-8 w-8" />
-          <h1 className="text-3xl font-bold">Ubicaciones</h1>
+        <div className="flex justify-between items-center mb-6">
+          <div className="flex items-center gap-3">
+            <MapPin className="h-8 w-8" />
+            <h1 className="text-3xl font-bold">Ubicaciones</h1>
+          </div>
+          <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
         </div>
 
         <Tabs defaultValue="locations" className="space-y-6">
@@ -246,26 +253,27 @@ export default function LocationsSectorsPage() {
                 </div>
               </CardHeader>
               <CardContent>
-                <Table>
+                <div className="border rounded-md overflow-hidden">
+                <Table className={tableStyles[tableStyle].tableClass}>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Nombre</TableHead>
-                      <TableHead>Descripción</TableHead>
-                      <TableHead>Locaciones</TableHead>
-                      <TableHead>Creada</TableHead>
-                      <TableHead className="text-right">Acciones</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Nombre</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Descripción</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Locaciones</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Creada</TableHead>
+                      <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {locations?.map((location) => (
-                      <TableRow key={location.id}>
-                        <TableCell className="font-medium">{location.name}</TableCell>
-                        <TableCell>{location.description || "-"}</TableCell>
-                        <TableCell>
+                      <TableRow key={location.id} className={tableStyles[tableStyle].rowClass}>
+                        <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{location.name}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{location.description || "-"}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>
                           {sectors?.filter(s => s.location_id === location.id).length || 0}
                         </TableCell>
-                        <TableCell>{new Date(location.created_at).toLocaleDateString()}</TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(location.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
                             <Button size="sm" variant="outline" onClick={() => handleEditLocation(location)}>
                               <Edit className="h-3 w-3" />
@@ -279,6 +287,7 @@ export default function LocationsSectorsPage() {
                     ))}
                   </TableBody>
                 </Table>
+                </div>
                 {locations?.length === 0 && (
                   <div className="text-center py-12">
                     <MapPin className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
@@ -310,28 +319,29 @@ export default function LocationsSectorsPage() {
                 </div>
               </CardHeader>
               <CardContent>
-                <Table>
+                <div className="border rounded-md overflow-hidden">
+                <Table className={tableStyles[tableStyle].tableClass}>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Nombre</TableHead>
-                      <TableHead>Ubicación</TableHead>
-                      <TableHead>Descripción</TableHead>
-                      <TableHead>Instalaciones</TableHead>
-                      <TableHead>Creada</TableHead>
-                      <TableHead className="text-right">Acciones</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Nombre</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Ubicación</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Descripción</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Instalaciones</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Creada</TableHead>
+                      <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {sectors?.map((sector) => (
-                      <TableRow key={sector.id}>
-                        <TableCell className="font-medium">{sector.name}</TableCell>
-                        <TableCell>{sector.location_name || "-"}</TableCell>
-                        <TableCell>{sector.description || "-"}</TableCell>
-                        <TableCell>
+                      <TableRow key={sector.id} className={tableStyles[tableStyle].rowClass}>
+                        <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{sector.name}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{sector.location_name || "-"}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{sector.description || "-"}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>
                           {instalaciones?.filter(i => i.locacion_id === sector.id).length || 0}
                         </TableCell>
-                        <TableCell>{new Date(sector.created_at).toLocaleDateString()}</TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(sector.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
                             <Button size="sm" variant="outline" onClick={() => handleEditSector(sector)}>
                               <Edit className="h-3 w-3" />
@@ -345,6 +355,7 @@ export default function LocationsSectorsPage() {
                     ))}
                   </TableBody>
                 </Table>
+                </div>
                 {sectors?.length === 0 && (
                   <div className="text-center py-12">
                     <Building className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
@@ -379,24 +390,25 @@ export default function LocationsSectorsPage() {
                 </div>
               </CardHeader>
               <CardContent>
-                <Table>
+                <div className="border rounded-md overflow-hidden">
+                <Table className={tableStyles[tableStyle].tableClass}>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Nombre</TableHead>
-                      <TableHead>Locación</TableHead>
-                      <TableHead>Descripción</TableHead>
-                      <TableHead>Creada</TableHead>
-                      <TableHead className="text-right">Acciones</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Nombre</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Locación</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Descripción</TableHead>
+                      <TableHead className={tableStyles[tableStyle].cellClass}>Creada</TableHead>
+                      <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {instalaciones?.map((instalacion) => (
-                      <TableRow key={instalacion.id}>
-                        <TableCell className="font-medium">{instalacion.name}</TableCell>
-                        <TableCell>{instalacion.locacion_name || "-"}</TableCell>
-                        <TableCell>{instalacion.description || "-"}</TableCell>
-                        <TableCell>{new Date(instalacion.created_at).toLocaleDateString()}</TableCell>
-                        <TableCell className="text-right">
+                      <TableRow key={instalacion.id} className={tableStyles[tableStyle].rowClass}>
+                        <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{instalacion.name}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{instalacion.locacion_name || "-"}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{instalacion.description || "-"}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(instalacion.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
                             <Button size="sm" variant="outline" onClick={() => handleEditInstalacion(instalacion)}>
                               <Edit className="h-3 w-3" />
@@ -410,6 +422,7 @@ export default function LocationsSectorsPage() {
                     ))}
                   </TableBody>
                 </Table>
+                </div>
                 {instalaciones?.length === 0 && (
                   <div className="text-center py-12">
                     <Warehouse className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />

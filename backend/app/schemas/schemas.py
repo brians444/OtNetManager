@@ -182,11 +182,33 @@ class DeviceBase(BaseModel):
   brand: Optional[str] = None
   asset_type: Optional[int] = None
   network_level: Optional[int] = None
-  subnet_id: Optional[int] = None
+
+class DeviceCreate(DeviceBase):
+  pass
+
+class DeviceUpdate(BaseModel):
+  name: Optional[str] = Field(None, min_length=1, max_length=100)
+  hostname: Optional[str] = None
+  location_id: Optional[int] = None
+  sector_id: Optional[int] = None
+  instalacion_id: Optional[int] = None
+  detail: Optional[str] = None
+  model: Optional[str] = None
+  brand: Optional[str] = None
+  asset_type: Optional[int] = None
+  network_level: Optional[int] = None
+
+
+# Device Interface Schemas
+class DeviceInterfaceBase(BaseModel):
+  name: str = Field(..., min_length=1, max_length=100)
+  ip_address: Optional[str] = Field(None, max_length=45)
   mac_address: Optional[str] = None
-  ip_address: str = Field(..., max_length=45)
-  default_gateway: Optional[str] = None
+  subnet_id: Optional[int] = None
   netmask: Optional[str] = None
+  default_gateway: Optional[str] = None
+  is_primary: bool = False
+  description: Optional[str] = None
 
   @field_validator('mac_address')
   @classmethod
@@ -198,12 +220,37 @@ class DeviceBase(BaseModel):
       raise ValueError('MAC address must be in format 00:11:22:33:44:55')
     return v
 
-class DeviceCreate(DeviceBase):
+class DeviceInterfaceCreate(DeviceInterfaceBase):
   pass
 
-class DeviceUpdate(DeviceBase):
-  name: Optional[str] = None
-  ip_address: Optional[str] = None
+class DeviceInterfaceUpdate(BaseModel):
+  name: Optional[str] = Field(None, min_length=1, max_length=100)
+  ip_address: Optional[str] = Field(None, max_length=45)
+  mac_address: Optional[str] = None
+  subnet_id: Optional[int] = None
+  netmask: Optional[str] = None
+  default_gateway: Optional[str] = None
+  is_primary: Optional[bool] = None
+  description: Optional[str] = None
+
+  @field_validator('mac_address')
+  @classmethod
+  def validate_mac_address(cls, v: Optional[str]) -> Optional[str]:
+    if v is None or v == '':
+      return None
+    import re
+    if not re.match(r'^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$', v):
+      raise ValueError('MAC address must be in format 00:11:22:33:44:55')
+    return v
+
+class DeviceInterfaceResponse(DeviceInterfaceBase):
+  id: int
+  device_id: int
+  created_at: datetime
+  subnet_name: Optional[str] = None
+
+  class Config:
+    from_attributes = True
 
 class CredentialBase(BaseModel):
   username: str = Field(..., min_length=1)
@@ -297,12 +344,16 @@ class DeviceResponse(DeviceBase):
   is_public: Optional[bool] = None
   access_level: Optional[str] = None
   credentials: List[CredentialResponse] = []
+  interfaces: List[DeviceInterfaceResponse] = []
   asset_type_name: Optional[str] = None
   network_level_name: Optional[str] = None
-  subnet_name: Optional[str] = None
   location_name: Optional[str] = None
   sector_name: Optional[str] = None
   instalacion_name: Optional[str] = None
+  # Computed from primary interface for backwards compatibility
+  primary_ip: Optional[str] = None
+  primary_mac: Optional[str] = None
+  primary_subnet_name: Optional[str] = None
 
   class Config:
     from_attributes = True
@@ -455,6 +506,7 @@ class QuickAddDeviceRequest(BaseModel):
   hostname: Optional[str] = None
   asset_type: Optional[int] = None
   network_level: Optional[int] = None
+  interface_name: str = "eth0"  # Default interface name
 
 # Switch Schemas
 class SwitchBase(BaseModel):
@@ -512,19 +564,19 @@ class SwitchPortBase(BaseModel):
   switch_id: int
   port_number: str = Field(..., min_length=1, max_length=50)
   vlan_id: Optional[int] = None
-  device_id: Optional[int] = None
+  interface_id: Optional[int] = None
   description: Optional[str] = None
 
 class SwitchPortCreate(BaseModel):
   port_number: str = Field(..., min_length=1, max_length=50)
   vlan_id: Optional[int] = None
-  device_id: Optional[int] = None
+  interface_id: Optional[int] = None
   description: Optional[str] = None
 
 class SwitchPortUpdate(BaseModel):
   port_number: Optional[str] = Field(None, min_length=1, max_length=50)
   vlan_id: Optional[int] = None
-  device_id: Optional[int] = None
+  interface_id: Optional[int] = None
   description: Optional[str] = None
 
 class SwitchPortResponse(BaseModel):
@@ -532,11 +584,14 @@ class SwitchPortResponse(BaseModel):
   switch_id: int
   port_number: str
   vlan_id: Optional[int] = None
-  device_id: Optional[int] = None
+  interface_id: Optional[int] = None
   description: Optional[str] = None
   created_at: datetime
   switch_name: Optional[str] = None
   vlan_name: Optional[str] = None
+  interface_name: Optional[str] = None
+  interface_ip: Optional[str] = None
+  device_id: Optional[int] = None
   device_name: Optional[str] = None
 
   class Config:
