@@ -2,6 +2,7 @@
 
 import { useState, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "@/i18n/i18n-provider";
 import { importExportService } from "@/lib/services";
 import { ImportPreview, ImportResponse, ExportResponse } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,7 @@ import {
 } from "lucide-react";
 
 export default function ImportExportPage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
   
@@ -146,31 +148,39 @@ export default function ImportExportPage() {
     }
   };
 
-  const entityIcons = {
+  const entityIcons: Record<string, any> = {
     devices: Database,
     subnets: FileSpreadsheet,
     users: Users,
+    locations: Database,
+    sectors: Database,
+    instalaciones: Database,
+    interfaces: Database,
+    switches: Database,
+    vlans: Database,
+    asset_types: Database,
+    network_levels: Database,
   };
 
-  const EntityIcon = entityIcons[selectedEntityType as keyof typeof entityIcons] || Database;
+  const EntityIcon = entityIcons[selectedEntityType] || Database;
 
   return (
     <div className="min-h-screen bg-background">
       <div className="container mx-auto p-6">
         <div className="flex items-center gap-3 mb-6">
           <Upload className="h-8 w-8" />
-          <h1 className="text-3xl font-bold">Importación y Exportación de Datos</h1>
+          <h1 className="text-3xl font-bold">{t("importExport.title")}</h1>
         </div>
 
         <Tabs defaultValue="import" className="space-y-6">
           <TabsList>
             <TabsTrigger value="import" className="flex items-center gap-2">
               <Upload className="h-4 w-4" />
-              Importar Datos
+              {t("importExport.import")}
             </TabsTrigger>
             <TabsTrigger value="export" className="flex items-center gap-2">
               <Download className="h-4 w-4" />
-              Exportar Datos
+              {t("importExport.export")}
             </TabsTrigger>
           </TabsList>
 
@@ -181,31 +191,39 @@ export default function ImportExportPage() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <Upload className="h-5 w-5" />
-                    Importar Datos
+                    {t("importExport.import")}
                   </CardTitle>
                   <CardDescription>
-                    Importe dispositivos, subredes o usuarios desde archivos CSV o JSON.
+                    {t("importExport.importDesc")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
                   {/* Selección de Entidad */}
                   <div>
-                    <label className="text-sm font-medium mb-2 block">Tipo de Entidad</label>
+                    <label className="text-sm font-medium mb-2 block">{t("importExport.entityType")}</label>
                     <Select value={selectedEntityType} onValueChange={setSelectedEntityType}>
                       <SelectTrigger>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="devices">Dispositivos</SelectItem>
-                        <SelectItem value="subnets">Subredes</SelectItem>
-                        <SelectItem value="users">Usuarios</SelectItem>
+                        <SelectItem value="devices">{t("importExport.entities.devices")}</SelectItem>
+                        <SelectItem value="subnets">{t("importExport.entities.subnets")}</SelectItem>
+                        <SelectItem value="users">{t("importExport.entities.users")}</SelectItem>
+                        <SelectItem value="locations">{t("importExport.entities.locations")}</SelectItem>
+                        <SelectItem value="sectors">{t("importExport.entities.sectors")}</SelectItem>
+                        <SelectItem value="instalaciones">{t("importExport.entities.instalaciones")}</SelectItem>
+                        <SelectItem value="interfaces">{t("importExport.entities.interfaces")}</SelectItem>
+                        <SelectItem value="switches">{t("importExport.entities.switches")}</SelectItem>
+                        <SelectItem value="vlans">{t("importExport.entities.vlans")}</SelectItem>
+                        <SelectItem value="asset_types">{t("importExport.entities.asset_types")}</SelectItem>
+                        <SelectItem value="network_levels">{t("importExport.entities.network_levels")}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
 
                   {/* Upload de Archivo */}
                   <div>
-                    <label className="text-sm font-medium mb-2 block">Archivo de Datos</label>
+                    <label className="text-sm font-medium mb-2 block">{t("importExport.dataFile")}</label>
                     <div
                       className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${
                         isDragging
@@ -441,7 +459,7 @@ export default function ImportExportPage() {
                   Exportar Datos
                 </CardTitle>
                 <CardDescription>
-                  Exporte dispositivos, subredes o usuarios a archivos CSV o JSON.
+                  Exporte datos a archivos CSV o JSON.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
@@ -457,6 +475,14 @@ export default function ImportExportPage() {
                         <SelectItem value="devices">Dispositivos</SelectItem>
                         <SelectItem value="subnets">Subredes</SelectItem>
                         <SelectItem value="users">Usuarios</SelectItem>
+                        <SelectItem value="locations">Ubicaciones</SelectItem>
+                        <SelectItem value="sectors">Locaciones (Sectores)</SelectItem>
+                        <SelectItem value="instalaciones">Instalaciones</SelectItem>
+                        <SelectItem value="interfaces">Interfaces de Red</SelectItem>
+                        <SelectItem value="switches">Switches</SelectItem>
+                        <SelectItem value="vlans">VLANs</SelectItem>
+                        <SelectItem value="asset_types">Tipos de Activo</SelectItem>
+                        <SelectItem value="network_levels">Niveles de Red</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

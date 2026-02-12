@@ -1,17 +1,20 @@
+import ipaddress
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from typing import List
 from ..core.database import get_db
 from ..schemas.schemas import (
   SubnetCreate, SubnetUpdate, SubnetResponse,
-  SubnetIPInfo, FreeIPResponse, IPValidationRequest, IPValidationResponse
+  SubnetIPInfo, FreeIPResponse, IPValidationRequest, IPValidationResponse,
+  IPAMEntry, IPAMResponse
 )
 from ..crud.crud import (
   get_subnets, get_subnet, create_subnet, update_subnet, delete_subnet,
   get_subnets_by_location, get_location, get_network_level
 )
 from ..core.deps import get_current_active_user
-from ..utils.network import get_all_ips_in_subnet, get_used_ips_in_subnet, get_free_ips_in_subnet, is_ip_in_subnet
+from ..models.user import DeviceInterface, Device
+from ..utils.network import get_all_ips_in_subnet, get_used_ips_in_subnet, get_free_ips_in_subnet, is_ip_in_subnet, ping_multiple_hosts
 
 router = APIRouter()
 
@@ -180,4 +183,181 @@ def validate_ip_in_subnet(
   return IPValidationResponse(
     ip_address=ip, valid=True, in_subnet=True, available=True,
     message=f"La IP {ip} está disponible"
+  )
+
+@router.get("/{subnet_id}/ipam", response_model=IPAMResponse)
+def get_subnet_ipam(
+  subnet_id: int,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_active_user)
+):
+  """Get full IPAM view for a subnet with all IPs and their status"""
+  db_subnet = get_subnet(db, subnet_id=subnet_id)
+  if db_subnet is None:
+    raise HTTPException(status_code=404, detail="Subnet not found")
+
+  cidr = db_subnet.subnet
+  try:
+    network = ipaddress.ip_network(cidr, strict=False)
+  except ValueError:
+    raise HTTPException(status_code=400, detail="Invalid subnet CIDR")
+
+  network_addr = str(network.network_address)
+  broadcast_addr = str(network.broadcast_address)
+  gateway = db_subnet.default_gateway
+
+  # Get used IPs with device/interface info via JOIN
+  used_interfaces = (
+    db.query(DeviceInterface, Device)
+    .join(Device, DeviceInterface.device_id == Device.id)
+    .filter(
+      DeviceInterface.subnet_id == subnet_id,
+      DeviceInterface.ip_address.isnot(None)
+    )
+    .all()
+  )
+  used_map = {}
+  for iface, device in used_interfaces:
+    used_map[iface.ip_address] = {
+      "device_name": device.name,
+      "device_id": device.id,
+      "interface_name": iface.name,
+      "mac_address": iface.mac_address,
+    }
+
+  # Build entries for all IPs in the network
+  entries = []
+  all_hosts = list(network.hosts())
+
+  for ip_obj in all_hosts:
+    ip_str = str(ip_obj)
+    if ip_str == gateway:
+      entry_status = "gateway"
+    elif ip_str in used_map:
+      entry_status = "used"
+    else:
+      entry_status = "free"
+
+    info = used_map.get(ip_str, {})
+    entries.append(IPAMEntry(
+      ip=ip_str,
+      status=entry_status,
+      device_name=info.get("device_name"),
+      device_id=info.get("device_id"),
+      interface_name=info.get("interface_name"),
+      mac_address=info.get("mac_address"),
+    ))
+
+  # Add network and broadcast as special entries
+  entries.insert(0, IPAMEntry(ip=network_addr, status="network"))
+  entries.append(IPAMEntry(ip=broadcast_addr, status="broadcast"))
+
+  total = len(all_hosts)
+  used = len(used_map)
+  free = total - used
+  # Don't count gateway as used if it's not assigned to a device
+  if gateway and gateway not in used_map:
+    free -= 1
+  usage_pct = round((used / total * 100), 2) if total > 0 else 0
+
+  return IPAMResponse(
+    subnet_id=subnet_id,
+    subnet_cidr=cidr,
+    subnet_name=db_subnet.name,
+    total_ips=total,
+    used_ips=used,
+    free_ips=free,
+    usage_percentage=usage_pct,
+    entries=entries,
+  )
+
+@router.post("/{subnet_id}/ipam/ping", response_model=IPAMResponse)
+def ping_subnet_ipam(
+  subnet_id: int,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_active_user)
+):
+  """Ping all IPs in a subnet and return IPAM view with online status"""
+  db_subnet = get_subnet(db, subnet_id=subnet_id)
+  if db_subnet is None:
+    raise HTTPException(status_code=404, detail="Subnet not found")
+
+  cidr = db_subnet.subnet
+  try:
+    network = ipaddress.ip_network(cidr, strict=False)
+  except ValueError:
+    raise HTTPException(status_code=400, detail="Invalid subnet CIDR")
+
+  network_addr = str(network.network_address)
+  broadcast_addr = str(network.broadcast_address)
+  gateway = db_subnet.default_gateway
+
+  # Get used IPs with device/interface info via JOIN
+  used_interfaces = (
+    db.query(DeviceInterface, Device)
+    .join(Device, DeviceInterface.device_id == Device.id)
+    .filter(
+      DeviceInterface.subnet_id == subnet_id,
+      DeviceInterface.ip_address.isnot(None)
+    )
+    .all()
+  )
+  used_map = {}
+  for iface, device in used_interfaces:
+    used_map[iface.ip_address] = {
+      "device_name": device.name,
+      "device_id": device.id,
+      "interface_name": iface.name,
+      "mac_address": iface.mac_address,
+    }
+
+  # Get all host IPs and ping them
+  all_hosts = list(network.hosts())
+  all_host_strs = [str(ip) for ip in all_hosts]
+  ping_results = ping_multiple_hosts(all_host_strs, max_workers=20, timeout=2)
+  ping_map = {pr["ip"]: pr for pr in ping_results}
+
+  # Build entries
+  entries = []
+  for ip_obj in all_hosts:
+    ip_str = str(ip_obj)
+    if ip_str == gateway:
+      entry_status = "gateway"
+    elif ip_str in used_map:
+      entry_status = "used"
+    else:
+      entry_status = "free"
+
+    info = used_map.get(ip_str, {})
+    pr = ping_map.get(ip_str, {})
+    entries.append(IPAMEntry(
+      ip=ip_str,
+      status=entry_status,
+      online=pr.get("online"),
+      latency_ms=pr.get("latency_ms"),
+      device_name=info.get("device_name"),
+      device_id=info.get("device_id"),
+      interface_name=info.get("interface_name"),
+      mac_address=info.get("mac_address"),
+    ))
+
+  entries.insert(0, IPAMEntry(ip=network_addr, status="network"))
+  entries.append(IPAMEntry(ip=broadcast_addr, status="broadcast"))
+
+  total = len(all_hosts)
+  used = len(used_map)
+  free = total - used
+  if gateway and gateway not in used_map:
+    free -= 1
+  usage_pct = round((used / total * 100), 2) if total > 0 else 0
+
+  return IPAMResponse(
+    subnet_id=subnet_id,
+    subnet_cidr=cidr,
+    subnet_name=db_subnet.name,
+    total_ips=total,
+    used_ips=used,
+    free_ips=free,
+    usage_percentage=usage_pct,
+    entries=entries,
   )

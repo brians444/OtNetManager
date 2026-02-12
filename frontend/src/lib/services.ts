@@ -1,5 +1,5 @@
 import api from "./api";
-import { User, Token, Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, DeviceInterfaceUpdate, CredentialCreate, CredentialUpdate, Credential, AssetType, NetworkLevel, Subnet, SubnetCreate, SubnetUpdate, Location, LocationCreate, LocationUpdate, Sector, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate, DatabaseConfigResponse, DatabaseConfigUpdate, ConnectionTest, ImportPreview, ImportResponse, ExportResponse, AuditLog, SubnetIPInfo, FreeIP, IPValidationResponse, DevicePingResult, NetworkScanResponse, QuickAddDeviceRequest, Permission, Role, RoleCreate, RoleUpdate, UserWithRoles, UserPermissions, MyPermissions, Switch, SwitchCreate, SwitchUpdate, Vlan, VlanCreate, VlanUpdate, SwitchPort, SwitchPortCreate, SwitchPortUpdate } from "@/types";
+import { User, Token, Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, DeviceInterfaceUpdate, CredentialCreate, CredentialUpdate, Credential, AssetType, NetworkLevel, Subnet, SubnetCreate, SubnetUpdate, Location, LocationCreate, LocationUpdate, Sector, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate, DatabaseConfigResponse, DatabaseConfigUpdate, ConnectionTest, ImportPreview, ImportResponse, ExportResponse, AuditLog, SubnetIPInfo, FreeIP, IPValidationResponse, DevicePingResult, NetworkScanResponse, QuickAddDeviceRequest, Permission, Role, RoleCreate, RoleUpdate, UserWithRoles, UserPermissions, MyPermissions, Switch, SwitchCreate, SwitchUpdate, Vlan, VlanCreate, VlanUpdate, SwitchPort, SwitchPortCreate, SwitchPortUpdate, DashboardStats, DevicesByLocation, DevicesByType, SubnetUsage, DeviceStatusSummary, RecentActivity, AlertSummary, AvailabilityHistory, SearchResponse, MonitoringStatusResponse, InterfaceHistoryResponse, MonitoringConfig, MonitoringConfigUpdate, AlertResponse, AlertConfigResponse, AlertConfigCreate, AlertConfigUpdate, BackupListResponse, BackupConfig, BackupConfigUpdate, CreateBackupResponse, IPAMResponse, DeviceNote, DeviceNoteCreate, DeviceHistory } from "@/types";
 
 export const authService = {
   register: async (username: string, email: string, password: string, is_admin: boolean = false) => {
@@ -147,6 +147,16 @@ export const subnetService = {
 
   getSubnetsByLocation: async (locationId: number) => {
     const response = await api.get<Subnet[]>(`/api/subnets/by-location/${locationId}`);
+    return response.data;
+  },
+
+  getIPAM: async (id: number) => {
+    const response = await api.get<IPAMResponse>(`/api/subnets/${id}/ipam`);
+    return response.data;
+  },
+
+  pingIPAM: async (id: number) => {
+    const response = await api.post<IPAMResponse>(`/api/subnets/${id}/ipam/ping`);
     return response.data;
   },
 };
@@ -595,5 +605,183 @@ export const vlanService = {
 
   deleteVlan: async (id: number) => {
     await api.delete(`/api/vlans/${id}`);
+  },
+};
+
+export const dashboardService = {
+  getStats: async () => {
+    const response = await api.get<DashboardStats>("/api/dashboard/stats");
+    return response.data;
+  },
+
+  getDevicesByLocation: async () => {
+    const response = await api.get<DevicesByLocation[]>("/api/dashboard/devices-by-location");
+    return response.data;
+  },
+
+  getDevicesByType: async () => {
+    const response = await api.get<DevicesByType[]>("/api/dashboard/devices-by-type");
+    return response.data;
+  },
+
+  getSubnetUsage: async () => {
+    const response = await api.get<SubnetUsage[]>("/api/dashboard/subnet-usage");
+    return response.data;
+  },
+
+  getDeviceStatus: async (limit: number = 20) => {
+    const response = await api.get<DeviceStatusSummary[]>("/api/dashboard/device-status", { params: { limit } });
+    return response.data;
+  },
+
+  getRecentActivity: async (limit: number = 10) => {
+    const response = await api.get<RecentActivity[]>("/api/dashboard/recent-activity", { params: { limit } });
+    return response.data;
+  },
+
+  getAlertsSummary: async (limit: number = 10) => {
+    const response = await api.get<AlertSummary[]>("/api/dashboard/alerts-summary", { params: { limit } });
+    return response.data;
+  },
+
+  getAvailabilityHistory: async (days: number = 7) => {
+    const response = await api.get<AvailabilityHistory[]>("/api/dashboard/availability-history", { params: { days } });
+    return response.data;
+  },
+};
+
+export const searchService = {
+  search: async (query: string, limit: number = 20) => {
+    const response = await api.get<SearchResponse>("/api/search", { params: { q: query, limit } });
+    return response.data;
+  },
+};
+
+export const monitoringService = {
+  getStatus: async () => {
+    const response = await api.get<MonitoringStatusResponse>("/api/monitoring/status");
+    return response.data;
+  },
+
+  getInterfaceHistory: async (interfaceId: number, hours: number = 24) => {
+    const response = await api.get<InterfaceHistoryResponse>(`/api/monitoring/history/${interfaceId}`, { params: { hours } });
+    return response.data;
+  },
+
+  pingInterface: async (interfaceId: number) => {
+    const response = await api.post<{ interface_id: number; ip_address: string; online: boolean; latency_ms: number | null; error: string | null }>(`/api/monitoring/ping/${interfaceId}`);
+    return response.data;
+  },
+
+  getConfig: async () => {
+    const response = await api.get<MonitoringConfig>("/api/monitoring/config");
+    return response.data;
+  },
+
+  updateConfig: async (data: MonitoringConfigUpdate) => {
+    const response = await api.put<MonitoringConfig>("/api/monitoring/config", data);
+    return response.data;
+  },
+};
+
+export const alertService = {
+  getAlerts: async (params: { status?: string; severity?: string; skip?: number; limit?: number } = {}) => {
+    const response = await api.get<AlertResponse[]>("/api/alerts", { params });
+    return response.data;
+  },
+
+  getAlert: async (id: number) => {
+    const response = await api.get<AlertResponse>(`/api/alerts/${id}`);
+    return response.data;
+  },
+
+  acknowledgeAlert: async (id: number) => {
+    const response = await api.post<AlertResponse>(`/api/alerts/${id}/acknowledge`);
+    return response.data;
+  },
+
+  resolveAlert: async (id: number) => {
+    const response = await api.post<AlertResponse>(`/api/alerts/${id}/resolve`);
+    return response.data;
+  },
+
+  getAlertConfigs: async () => {
+    const response = await api.get<AlertConfigResponse[]>("/api/alerts/configs");
+    return response.data;
+  },
+
+  createAlertConfig: async (data: AlertConfigCreate) => {
+    const response = await api.post<AlertConfigResponse>("/api/alerts/configs", data);
+    return response.data;
+  },
+
+  updateAlertConfig: async (id: number, data: AlertConfigUpdate) => {
+    const response = await api.put<AlertConfigResponse>(`/api/alerts/configs/${id}`, data);
+    return response.data;
+  },
+
+  deleteAlertConfig: async (id: number) => {
+    await api.delete(`/api/alerts/configs/${id}`);
+  },
+};
+
+export const backupService = {
+  getBackups: async (skip: number = 0, limit: number = 50) => {
+    const response = await api.get<BackupListResponse>("/api/backups", { params: { skip, limit } });
+    return response.data;
+  },
+
+  createBackup: async () => {
+    const response = await api.post<CreateBackupResponse>("/api/backups");
+    return response.data;
+  },
+
+  downloadBackup: async (id: number) => {
+    const response = await api.get(`/api/backups/${id}/download`, { responseType: "blob" });
+    return response.data;
+  },
+
+  deleteBackup: async (id: number) => {
+    await api.delete(`/api/backups/${id}`);
+  },
+
+  getConfig: async () => {
+    const response = await api.get<BackupConfig>("/api/backups/config");
+    return response.data;
+  },
+
+  updateConfig: async (data: BackupConfigUpdate) => {
+    const response = await api.put<BackupConfig>("/api/backups/config", data);
+    return response.data;
+  },
+};
+
+export const deviceNoteService = {
+  getNotes: async (deviceId: number) => {
+    const response = await api.get<DeviceNote[]>(`/api/devices/${deviceId}/notes`);
+    return response.data;
+  },
+
+  createNote: async (deviceId: number, data: DeviceNoteCreate) => {
+    const response = await api.post<DeviceNote>(`/api/devices/${deviceId}/notes`, data);
+    return response.data;
+  },
+
+  updateNote: async (noteId: number, data: DeviceNoteCreate) => {
+    const response = await api.put<DeviceNote>(`/api/device-notes/${noteId}`, data);
+    return response.data;
+  },
+
+  deleteNote: async (noteId: number) => {
+    await api.delete(`/api/device-notes/${noteId}`);
+  },
+};
+
+export const deviceHistoryService = {
+  getHistory: async (deviceId: number, skip: number = 0, limit: number = 50) => {
+    const response = await api.get<DeviceHistory[]>(`/api/devices/${deviceId}/history`, {
+      params: { skip, limit },
+    });
+    return response.data;
   },
 };

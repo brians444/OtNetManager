@@ -1,20 +1,47 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import time
+import logging
+import asyncio
 
 from .core.config import settings
 from .core.database import engine
-from .api import auth, devices, asset_types, network_levels, subnets, config, import_export, locations, audit, network_scan, roles, switches, vlans
+from .core.scheduler import start_scheduler, shutdown_scheduler
+# Import models first to ensure proper relationship loading
+from . import models  # noqa: F401
+from .api import auth, devices, asset_types, network_levels, subnets, config, import_export, locations, audit, network_scan, roles, switches, vlans, dashboard, search, monitoring, alerts, backups, device_notes, device_history, ws
 from .middleware.audit import AuditMiddleware
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+  # Startup
+  try:
+    logger.info("Starting scheduler...")
+    start_scheduler()
+    logger.info("Scheduler started successfully")
+  except Exception as e:
+    logger.error(f"Failed to start scheduler: {e}")
+  yield
+  # Shutdown
+  try:
+    logger.info("Shutting down scheduler...")
+    shutdown_scheduler()
+  except Exception as e:
+    logger.error(f"Error shutting down scheduler: {e}")
 
 app = FastAPI(
     title="IP Controller API",
     description="API for managing network devices and configurations",
-    version="1.0.0",
+    version="1.7.1",
     openapi_url="/api/openapi.json",
     docs_url="/api/docs",
     redoc_url="/api/redoc",
+    lifespan=lifespan,
 )
 
 # Add CORS middleware
@@ -51,6 +78,14 @@ app.include_router(network_scan.router, prefix="/api/network", tags=["network-sc
 app.include_router(roles.router, prefix="/api/roles", tags=["roles"])
 app.include_router(switches.router, prefix="/api/switches", tags=["switches"])
 app.include_router(vlans.router, prefix="/api/vlans", tags=["vlans"])
+app.include_router(dashboard.router, prefix="/api/dashboard", tags=["dashboard"])
+app.include_router(search.router, prefix="/api/search", tags=["search"])
+app.include_router(monitoring.router, prefix="/api/monitoring", tags=["monitoring"])
+app.include_router(alerts.router, prefix="/api/alerts", tags=["alerts"])
+app.include_router(backups.router, prefix="/api/backups", tags=["backups"])
+app.include_router(device_notes.router, prefix="/api", tags=["device-notes"])
+app.include_router(device_history.router, prefix="/api", tags=["device-history"])
+app.include_router(ws.router, tags=["websocket"])
 
 @app.get("/")
 def root():

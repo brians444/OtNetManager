@@ -8,12 +8,15 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Plus, Trash2, Edit } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "@/i18n/i18n-provider";
 
 export default function AssetTypesPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [selectedAssetType, setSelectedAssetType] = useState<AssetType | null>(null);
   const [formData, setFormData] = useState({ name: "", description: "" });
+
+  const { t } = useTranslation();
 
   const { data: assetTypes, isLoading, refetch } = useQuery({
     queryKey: ["asset-types"],
@@ -48,7 +51,7 @@ export default function AssetTypesPage() {
   };
 
   const handleDelete = async (id: number) => {
-    if (confirm("¿Estás seguro de eliminar este tipo?")) {
+    if (confirm(t("assetTypes.confirmDelete"))) {
       try {
         await assetTypeService.deleteAssetType(id);
         refetch();
@@ -66,18 +69,18 @@ export default function AssetTypesPage() {
     <div className="min-h-screen bg-background">
       <div className="container mx-auto p-6">
         <div className="flex justify-between items-center mb-6">
-          <h1 className="text-3xl font-bold">Tipos de Dispositivos</h1>
+          <h1 className="text-3xl font-bold">{t("assetTypes.title")}</h1>
           <Button onClick={handleCreate}>
-            <Plus className="mr-2 h-4 w-4" /> Agregar Tipo
+            <Plus className="mr-2 h-4 w-4" /> {t("assetTypes.addType")}
           </Button>
         </div>
 
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Nombre</TableHead>
-              <TableHead>Descripción</TableHead>
-              <TableHead className="text-right">Acciones</TableHead>
+              <TableHead>{t("common.name")}</TableHead>
+              <TableHead>{t("common.description")}</TableHead>
+              <TableHead className="text-right">{t("common.actions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -102,7 +105,7 @@ export default function AssetTypesPage() {
 
         {assetTypes?.length === 0 && (
           <div className="text-center py-12">
-            <p className="text-muted-foreground">No hay tipos de dispositivos registrados.</p>
+            <p className="text-muted-foreground">{t("assetTypes.noTypes")}</p>
           </div>
         )}
 
@@ -110,11 +113,11 @@ export default function AssetTypesPage() {
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
             <div className="bg-background p-6 rounded-lg shadow-lg max-w-md w-full">
               <h2 className="text-xl font-bold mb-4">
-                {selectedAssetType ? "Editar Tipo" : "Nuevo Tipo"}
+                {selectedAssetType ? t("assetTypes.editType") : t("assetTypes.newType")}
               </h2>
               <div className="space-y-4">
                 <div>
-                  <label className="text-sm font-medium">Nombre *</label>
+                  <label className="text-sm font-medium">{t("common.name")} *</label>
                   <Input
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -122,7 +125,7 @@ export default function AssetTypesPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium">Descripción</label>
+                  <label className="text-sm font-medium">{t("common.description")}</label>
                   <Input
                     value={formData.description}
                     onChange={(e) => setFormData({ ...formData, description: e.target.value })}
@@ -130,10 +133,10 @@ export default function AssetTypesPage() {
                 </div>
                 <div className="flex gap-2 justify-end">
                   <Button variant="outline" onClick={() => { setShowCreateModal(false); setShowEditModal(false); }}>
-                    Cancelar
+                    {t("common.cancel")}
                   </Button>
                   <Button onClick={handleSubmit}>
-                    {selectedAssetType ? "Actualizar" : "Crear"}
+                    {selectedAssetType ? t("common.update") : t("common.create")}
                   </Button>
                 </div>
               </div>

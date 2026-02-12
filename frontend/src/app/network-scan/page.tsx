@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Radar, Plus, Loader2 } from "lucide-react";
+import { useTranslation } from "@/i18n/i18n-provider";
 
 export default function NetworkScanPage() {
   const queryClient = useQueryClient();
@@ -21,6 +22,7 @@ export default function NetworkScanPage() {
   const [selectedIP, setSelectedIP] = useState<string>("");
   const [addForm, setAddForm] = useState({ name: "", hostname: "", asset_type: null as number | null, network_level: null as number | null });
   const [filterOnline, setFilterOnline] = useState<string>("all");
+  const { t } = useTranslation();
 
   const { data: subnets } = useQuery({
     queryKey: ["subnets"],
@@ -91,13 +93,13 @@ export default function NetworkScanPage() {
   return (
     <div className="min-h-screen bg-background">
       <div className="container mx-auto p-6">
-        <h1 className="text-3xl font-bold mb-6">Escaneo de Red</h1>
+        <h1 className="text-3xl font-bold mb-6">{t("networkScan.title")}</h1>
 
         <Card className="mb-6">
           <CardContent className="pt-6">
             <div className="flex gap-4 items-end">
               <div className="flex-1">
-                <label className="text-sm font-medium mb-1 block">Seleccionar Subred</label>
+                <label className="text-sm font-medium mb-1 block">{t("networkScan.selectSubnet")}</label>
                 <Select
                   value={selectedSubnetId?.toString() || ""}
                   onValueChange={(value) => {
@@ -106,7 +108,7 @@ export default function NetworkScanPage() {
                   }}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Seleccionar subred para escanear" />
+                    <SelectValue placeholder={t("networkScan.selectSubnetPlaceholder")} />
                   </SelectTrigger>
                   <SelectContent>
                     {subnets?.map((subnet) => (
@@ -124,12 +126,12 @@ export default function NetworkScanPage() {
                 {scanMutation.isPending ? (
                   <>
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Escaneando...
+                    {t("networkScan.scanning")}
                   </>
                 ) : (
                   <>
                     <Radar className="h-4 w-4 mr-2" />
-                    Escanear
+                    {t("networkScan.scan")}
                   </>
                 )}
               </Button>
@@ -142,7 +144,7 @@ export default function NetworkScanPage() {
             <CardContent className="pt-6">
               <div className="text-center">
                 <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" />
-                <p className="text-muted-foreground">Escaneando subred... Esto puede tardar unos momentos.</p>
+                <p className="text-muted-foreground">{t("networkScan.scanningMessage")}</p>
               </div>
             </CardContent>
           </Card>
@@ -153,31 +155,31 @@ export default function NetworkScanPage() {
             <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
               <Card>
                 <CardContent className="pt-4 pb-4">
-                  <p className="text-sm text-muted-foreground">IPs Escaneadas</p>
+                  <p className="text-sm text-muted-foreground">{t("networkScan.scannedIps")}</p>
                   <p className="text-2xl font-bold">{scanResult.scanned_ips}</p>
                 </CardContent>
               </Card>
               <Card>
                 <CardContent className="pt-4 pb-4">
-                  <p className="text-sm text-muted-foreground">En Línea</p>
+                  <p className="text-sm text-muted-foreground">{t("networkScan.onlineCount")}</p>
                   <p className="text-2xl font-bold text-green-600">{scanResult.online_count}</p>
                 </CardContent>
               </Card>
               <Card>
                 <CardContent className="pt-4 pb-4">
-                  <p className="text-sm text-muted-foreground">Sin Respuesta</p>
+                  <p className="text-sm text-muted-foreground">{t("networkScan.offlineCount")}</p>
                   <p className="text-2xl font-bold text-gray-500">{scanResult.offline_count}</p>
                 </CardContent>
               </Card>
               <Card>
                 <CardContent className="pt-4 pb-4">
-                  <p className="text-sm text-muted-foreground">Registrados</p>
+                  <p className="text-sm text-muted-foreground">{t("networkScan.registeredCount")}</p>
                   <p className="text-2xl font-bold text-blue-600">{scanResult.registered_count}</p>
                 </CardContent>
               </Card>
               <Card>
                 <CardContent className="pt-4 pb-4">
-                  <p className="text-sm text-muted-foreground">Nuevos</p>
+                  <p className="text-sm text-muted-foreground">{t("networkScan.newCount")}</p>
                   <p className="text-2xl font-bold text-orange-600">{scanResult.new_count}</p>
                 </CardContent>
               </Card>
@@ -189,28 +191,28 @@ export default function NetworkScanPage() {
                 size="sm"
                 onClick={() => setFilterOnline("all")}
               >
-                Todos ({scanResult.results.length})
+                {t("common.all")} ({scanResult.results.length})
               </Button>
               <Button
                 variant={filterOnline === "online" ? "default" : "outline"}
                 size="sm"
                 onClick={() => setFilterOnline("online")}
               >
-                En Línea ({scanResult.online_count})
+                {t("networkScan.onlineCount")} ({scanResult.online_count})
               </Button>
               <Button
                 variant={filterOnline === "offline" ? "default" : "outline"}
                 size="sm"
                 onClick={() => setFilterOnline("offline")}
               >
-                Sin Respuesta ({scanResult.offline_count})
+                {t("networkScan.offlineCount")} ({scanResult.offline_count})
               </Button>
               <Button
                 variant={filterOnline === "new" ? "default" : "outline"}
                 size="sm"
                 onClick={() => setFilterOnline("new")}
               >
-                Nuevos ({scanResult.new_count})
+                {t("networkScan.newCount")} ({scanResult.new_count})
               </Button>
             </div>
 
@@ -218,12 +220,12 @@ export default function NetworkScanPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="py-2">IP</TableHead>
-                    <TableHead className="py-2">Estado</TableHead>
-                    <TableHead className="py-2">Latencia</TableHead>
-                    <TableHead className="py-2">Registrado</TableHead>
-                    <TableHead className="py-2">Dispositivo</TableHead>
-                    <TableHead className="text-right py-2">Acciones</TableHead>
+                    <TableHead className="py-2">{t("networkScan.ip")}</TableHead>
+                    <TableHead className="py-2">{t("common.status")}</TableHead>
+                    <TableHead className="py-2">{t("networkScan.latency")}</TableHead>
+                    <TableHead className="py-2">{t("networkScan.registered")}</TableHead>
+                    <TableHead className="py-2">{t("networkScan.device")}</TableHead>
+                    <TableHead className="text-right py-2">{t("common.actions")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -245,7 +247,7 @@ export default function NetworkScanPage() {
                       <TableCell className="py-2">
                         {result.is_registered ? (
                           <Badge className="bg-blue-500/15 text-blue-700 border-blue-300" variant="outline">
-                            Registrado
+                            {t("networkScan.registered")}
                           </Badge>
                         ) : (
                           <span className="text-muted-foreground">-</span>
@@ -255,7 +257,7 @@ export default function NetworkScanPage() {
                       <TableCell className="text-right py-2">
                         {result.online && !result.is_registered && (
                           <Button size="sm" variant="outline" onClick={() => handleQuickAdd(result.ip)}>
-                            <Plus className="h-3 w-3 mr-1" /> Agregar
+                            <Plus className="h-3 w-3 mr-1" /> {t("networkScan.add")}
                           </Button>
                         )}
                       </TableCell>
@@ -267,7 +269,7 @@ export default function NetworkScanPage() {
 
             {filteredResults?.length === 0 && (
               <div className="text-center py-8">
-                <p className="text-muted-foreground">No se encontraron resultados con el filtro seleccionado.</p>
+                <p className="text-muted-foreground">{t("networkScan.noResults")}</p>
               </div>
             )}
           </>
@@ -276,7 +278,7 @@ export default function NetworkScanPage() {
         {showAddModal && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
             <div className="bg-background p-6 rounded-lg shadow-lg max-w-md w-full">
-              <h2 className="text-xl font-bold mb-4">Agregar Dispositivo</h2>
+              <h2 className="text-xl font-bold mb-4">{t("networkScan.addDevice")}</h2>
               <p className="text-sm text-muted-foreground mb-4">IP: <span className="font-mono font-bold">{selectedIP}</span></p>
               <form
                 onSubmit={(e) => {
@@ -286,11 +288,11 @@ export default function NetworkScanPage() {
                 className="space-y-4"
               >
                 <div>
-                  <label className="text-sm font-medium">Nombre *</label>
+                  <label className="text-sm font-medium">{t("common.name")} *</label>
                   <Input
                     value={addForm.name}
                     onChange={(e) => setAddForm({ ...addForm, name: e.target.value })}
-                    placeholder="Nombre del dispositivo"
+                    placeholder={t("networkScan.deviceName")}
                     required
                   />
                 </div>
@@ -303,13 +305,13 @@ export default function NetworkScanPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium">Tipo de Activo</label>
+                  <label className="text-sm font-medium">{t("devices.assetType")}</label>
                   <Select
                     value={addForm.asset_type?.toString() || ""}
                     onValueChange={(value) => setAddForm({ ...addForm, asset_type: value ? parseInt(value) : null })}
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar tipo" />
+                      <SelectValue placeholder={t("devices.selectType")} />
                     </SelectTrigger>
                     <SelectContent>
                       {assetTypes?.map((type) => (
@@ -321,13 +323,13 @@ export default function NetworkScanPage() {
                   </Select>
                 </div>
                 <div>
-                  <label className="text-sm font-medium">Nivel de Red</label>
+                  <label className="text-sm font-medium">{t("devices.networkLevel")}</label>
                   <Select
                     value={addForm.network_level?.toString() || ""}
                     onValueChange={(value) => setAddForm({ ...addForm, network_level: value ? parseInt(value) : null })}
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar nivel" />
+                      <SelectValue placeholder={t("devices.selectLevel")} />
                     </SelectTrigger>
                     <SelectContent>
                       {networkLevels?.map((level) => (
@@ -340,10 +342,10 @@ export default function NetworkScanPage() {
                 </div>
                 <div className="flex gap-2 justify-end">
                   <Button type="button" variant="outline" onClick={() => setShowAddModal(false)}>
-                    Cancelar
+                    {t("common.cancel")}
                   </Button>
                   <Button type="submit" disabled={quickAddMutation.isPending}>
-                    {quickAddMutation.isPending ? "Guardando..." : "Agregar"}
+                    {quickAddMutation.isPending ? t("common.saving") : t("networkScan.add")}
                   </Button>
                 </div>
               </form>

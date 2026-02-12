@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Badge } from "@/components/ui/badge";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useTranslation } from "@/i18n/i18n-provider";
 
 const ACTION_COLORS: Record<string, string> = {
   CREATE: "bg-green-500/15 text-green-700 border-green-300",
@@ -19,19 +20,20 @@ const ACTION_COLORS: Record<string, string> = {
   DELETE: "bg-red-500/15 text-red-700 border-red-300",
 };
 
-const RESOURCE_LABELS: Record<string, string> = {
-  device: "Dispositivo",
-  subnet: "Subred",
-  user: "Usuario",
-  asset_type: "Tipo de Activo",
-  network_level: "Nivel de Red",
-  location: "Ubicación",
-  sector: "Sector",
-  config: "Configuración",
-  network_scan: "Escaneo de Red",
+const RESOURCE_LABEL_KEYS: Record<string, string> = {
+  device: "audit.resourceLabels.device",
+  subnet: "audit.resourceLabels.subnet",
+  user: "audit.resourceLabels.user",
+  asset_type: "audit.resourceLabels.asset_type",
+  network_level: "audit.resourceLabels.network_level",
+  location: "audit.resourceLabels.location",
+  sector: "audit.resourceLabels.sector",
+  config: "audit.resourceLabels.config",
+  network_scan: "audit.resourceLabels.network_scan",
 };
 
 export default function AuditPage() {
+  const { t } = useTranslation();
   const [page, setPage] = useState(0);
   const [filters, setFilters] = useState({
     username: "",
@@ -107,11 +109,11 @@ export default function AuditPage() {
     <div className="min-h-screen bg-background">
       <div className="container mx-auto p-6">
         <div className="flex justify-between items-center mb-6">
-          <h1 className="text-3xl font-bold">Auditoría</h1>
+          <h1 className="text-3xl font-bold">{t("audit.title")}</h1>
           <div className="flex items-center gap-4">
             <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
             <div className="text-sm text-muted-foreground">
-              {countData && <span>{countData.count} registros totales</span>}
+              {countData && <span>{countData.count} {t("audit.totalRecords")}</span>}
             </div>
           </div>
         </div>
@@ -119,16 +121,16 @@ export default function AuditPage() {
         <Card className="mb-6">
           <CardContent className="pt-6">
             <div className="flex justify-between items-center mb-4">
-              <h3 className="text-lg font-semibold">Filtros</h3>
+              <h3 className="text-lg font-semibold">{t("audit.filters")}</h3>
               <Button variant="outline" size="sm" onClick={clearFilters}>
-                Limpiar filtros
+                {t("common.clearFilters")}
               </Button>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
               <div>
-                <label className="text-sm font-medium mb-1 block">Usuario</label>
+                <label className="text-sm font-medium mb-1 block">{t("audit.user")}</label>
                 <Input
-                  placeholder="Buscar usuario"
+                  placeholder={t("audit.searchUser")}
                   value={filters.username}
                   onChange={(e) => {
                     setFilters({ ...filters, username: e.target.value });
@@ -137,7 +139,7 @@ export default function AuditPage() {
                 />
               </div>
               <div>
-                <label className="text-sm font-medium mb-1 block">Acción</label>
+                <label className="text-sm font-medium mb-1 block">{t("audit.action")}</label>
                 <Select
                   value={filters.action}
                   onValueChange={(value) => {
@@ -146,7 +148,7 @@ export default function AuditPage() {
                   }}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Todas" />
+                    <SelectValue placeholder={t("audit.allActions")} />
                   </SelectTrigger>
                   <SelectContent>
                     {actionTypes?.map((action) => (
@@ -158,7 +160,7 @@ export default function AuditPage() {
                 </Select>
               </div>
               <div>
-                <label className="text-sm font-medium mb-1 block">Recurso</label>
+                <label className="text-sm font-medium mb-1 block">{t("audit.resource")}</label>
                 <Select
                   value={filters.resource_type}
                   onValueChange={(value) => {
@@ -167,19 +169,19 @@ export default function AuditPage() {
                   }}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Todos" />
+                    <SelectValue placeholder={t("audit.allResources")} />
                   </SelectTrigger>
                   <SelectContent>
                     {resourceTypes?.map((rt) => (
                       <SelectItem key={rt} value={rt}>
-                        {RESOURCE_LABELS[rt] || rt}
+                        {RESOURCE_LABEL_KEYS[rt] ? t(RESOURCE_LABEL_KEYS[rt]) : rt}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
               <div>
-                <label className="text-sm font-medium mb-1 block">Desde</label>
+                <label className="text-sm font-medium mb-1 block">{t("audit.from")}</label>
                 <Input
                   type="datetime-local"
                   value={filters.date_from}
@@ -190,7 +192,7 @@ export default function AuditPage() {
                 />
               </div>
               <div>
-                <label className="text-sm font-medium mb-1 block">Hasta</label>
+                <label className="text-sm font-medium mb-1 block">{t("audit.to")}</label>
                 <Input
                   type="datetime-local"
                   value={filters.date_to}
@@ -205,21 +207,21 @@ export default function AuditPage() {
         </Card>
 
         {isLoading ? (
-          <div className="flex items-center justify-center py-12">Cargando...</div>
+          <div className="flex items-center justify-center py-12">{t("common.loading")}</div>
         ) : (
           <>
             <div className="border rounded-md overflow-hidden">
               <Table className={tableStyles[tableStyle].tableClass}>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className={tableStyles[tableStyle].cellClass}>Fecha</TableHead>
-                    <TableHead className={tableStyles[tableStyle].cellClass}>Usuario</TableHead>
-                    <TableHead className={tableStyles[tableStyle].cellClass}>Acción</TableHead>
-                    <TableHead className={tableStyles[tableStyle].cellClass}>Recurso</TableHead>
-                    <TableHead className={tableStyles[tableStyle].cellClass}>Nombre</TableHead>
-                    <TableHead className={tableStyles[tableStyle].cellClass}>Método</TableHead>
-                    <TableHead className={tableStyles[tableStyle].cellClass}>Endpoint</TableHead>
-                    <TableHead className={tableStyles[tableStyle].cellClass}>IP</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>{t("common.date")}</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>{t("audit.user")}</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>{t("audit.action")}</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>{t("audit.resource")}</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>{t("common.name")}</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>{t("audit.method")}</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>{t("audit.endpoint")}</TableHead>
+                    <TableHead className={tableStyles[tableStyle].cellClass}>{t("audit.ip")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -235,7 +237,7 @@ export default function AuditPage() {
                         </Badge>
                       </TableCell>
                       <TableCell className={tableStyles[tableStyle].cellClass}>
-                        {RESOURCE_LABELS[log.resource_type] || log.resource_type}
+                        {RESOURCE_LABEL_KEYS[log.resource_type] ? t(RESOURCE_LABEL_KEYS[log.resource_type]) : log.resource_type}
                       </TableCell>
                       <TableCell className={tableStyles[tableStyle].cellClass}>{log.resource_name || "-"}</TableCell>
                       <TableCell className={tableStyles[tableStyle].cellClass}>
@@ -253,14 +255,14 @@ export default function AuditPage() {
 
             {logs?.length === 0 && (
               <div className="text-center py-12">
-                <p className="text-muted-foreground">No se encontraron registros de auditoría.</p>
+                <p className="text-muted-foreground">{t("audit.noRecords")}</p>
               </div>
             )}
 
             {totalPages > 1 && (
               <div className="flex items-center justify-between mt-4">
                 <p className="text-sm text-muted-foreground">
-                  Página {page + 1} de {totalPages}
+                  {t("common.page", { current: String(page + 1), total: String(totalPages) })}
                 </p>
                 <div className="flex gap-2">
                   <Button
@@ -270,7 +272,7 @@ export default function AuditPage() {
                     disabled={page === 0}
                   >
                     <ChevronLeft className="h-4 w-4" />
-                    Anterior
+                    {t("common.previous")}
                   </Button>
                   <Button
                     variant="outline"
@@ -278,7 +280,7 @@ export default function AuditPage() {
                     onClick={() => setPage(Math.min(totalPages - 1, page + 1))}
                     disabled={page >= totalPages - 1}
                   >
-                    Siguiente
+                    {t("common.next")}
                     <ChevronRight className="h-4 w-4" />
                   </Button>
                 </div>

@@ -309,7 +309,7 @@ class ImportPreview(BaseModel):
   items: List[ImportPreviewItem]
 
 class ImportRequest(BaseModel):
-  entity_type: str = Field(..., pattern=r"^(devices|subnets|users|locations|sectors|switches|vlans)$")
+  entity_type: str = Field(..., pattern=r"^(devices|subnets|users|locations|sectors|instalaciones|interfaces|switches|vlans|asset_types|network_levels)$")
   data: List[dict]
   merge_mode: bool = True  # True=merge, False=replace
   dry_run: bool = False  # True=preview only
@@ -322,7 +322,7 @@ class ImportResponse(BaseModel):
   errors: Optional[List[str]] = None
 
 class ExportRequest(BaseModel):
-  entity_type: str = Field(..., pattern=r"^(devices|subnets|users|locations|sectors|switches|vlans)$")
+  entity_type: str = Field(..., pattern=r"^(devices|subnets|users|locations|sectors|instalaciones|interfaces|switches|vlans|asset_types|network_levels)$")
   format: str = Field(..., pattern=r"^(csv|json)$")
   filters: Optional[dict] = None
 
@@ -461,6 +461,27 @@ class IPValidationResponse(BaseModel):
   in_subnet: bool
   available: bool
   message: str
+
+# IPAM Schemas
+class IPAMEntry(BaseModel):
+  ip: str
+  status: str  # "used", "free", "gateway", "network", "broadcast"
+  online: Optional[bool] = None
+  latency_ms: Optional[float] = None
+  device_name: Optional[str] = None
+  device_id: Optional[int] = None
+  interface_name: Optional[str] = None
+  mac_address: Optional[str] = None
+
+class IPAMResponse(BaseModel):
+  subnet_id: int
+  subnet_cidr: str
+  subnet_name: str
+  total_ips: int
+  used_ips: int
+  free_ips: int
+  usage_percentage: float
+  entries: List[IPAMEntry]
 
 # Ping Schemas
 class PingResult(BaseModel):

@@ -13,17 +13,18 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Plus, Pencil, Trash2, Shield, Users, KeyRound, X } from "lucide-react";
+import { useTranslation } from "@/i18n/i18n-provider";
 
-const CATEGORY_LABELS: Record<string, string> = {
-  device: "Dispositivos",
-  subnet: "Subredes",
-  user: "Usuarios",
-  credential: "Credenciales",
-  config: "Configuración",
-  audit: "Auditoría",
-  data: "Datos",
-  network: "Red",
-  admin: "Administración",
+const CATEGORY_LABEL_KEYS: Record<string, string> = {
+  device: "roles.categories.devices",
+  subnet: "roles.categories.subnets",
+  user: "roles.categories.users",
+  credential: "roles.categories.credentials",
+  config: "roles.categories.config",
+  audit: "roles.categories.audit",
+  data: "roles.categories.data",
+  network: "roles.categories.network",
+  admin: "roles.categories.admin",
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -41,6 +42,7 @@ const CATEGORY_COLORS: Record<string, string> = {
 type Tab = "roles" | "assign";
 
 export default function RolesPage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<Tab>("roles");
   const [showCreateDialog, setShowCreateDialog] = useState(false);
@@ -244,7 +246,7 @@ export default function RolesPage() {
                 onCheckedChange={() => selectAllCategory(category)}
               />
               <Badge variant="outline" className={CATEGORY_COLORS[category] || ""}>
-                {CATEGORY_LABELS[category] || category}
+                {CATEGORY_LABEL_KEYS[category] ? t(CATEGORY_LABEL_KEYS[category]) : category}
               </Badge>
               <span className="text-xs text-muted-foreground">
                 ({formPermissions.filter((id) => categoryPermIds.includes(id)).length}/{perms.length})
@@ -271,7 +273,7 @@ export default function RolesPage() {
     <div className="min-h-screen bg-background">
       <div className="container mx-auto p-6">
         <div className="flex justify-between items-center mb-6">
-          <h1 className="text-3xl font-bold">Roles y Permisos</h1>
+          <h1 className="text-3xl font-bold">{t("roles.title")}</h1>
           <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
         </div>
 
@@ -282,14 +284,14 @@ export default function RolesPage() {
             onClick={() => setActiveTab("roles")}
           >
             <KeyRound className="h-4 w-4 mr-2" />
-            Roles
+            {t("roles.rolesTab")}
           </Button>
           <Button
             variant={activeTab === "assign" ? "default" : "outline"}
             onClick={() => setActiveTab("assign")}
           >
             <Users className="h-4 w-4 mr-2" />
-            Asignar Roles
+            {t("roles.assignTab")}
           </Button>
         </div>
 
@@ -299,12 +301,12 @@ export default function RolesPage() {
             <div className="flex justify-end mb-4">
               <Button onClick={openCreate}>
                 <Plus className="h-4 w-4 mr-2" />
-                Nuevo Rol
+                {t("roles.newRole")}
               </Button>
             </div>
 
             {rolesLoading ? (
-              <div className="flex items-center justify-center py-12">Cargando...</div>
+              <div className="flex items-center justify-center py-12">{t("common.loading")}</div>
             ) : (
               <div className="grid gap-4">
                 {roles?.map((role) => (
@@ -314,18 +316,18 @@ export default function RolesPage() {
                         <div className="flex items-center gap-3">
                           <CardTitle className="text-lg">{role.name}</CardTitle>
                           {role.is_system === 1 && (
-                            <Badge variant="secondary">Sistema</Badge>
+                            <Badge variant="secondary">{t("roles.system")}</Badge>
                           )}
                         </div>
                         <div className="flex gap-2">
                           <Button variant="outline" size="sm" onClick={() => openEdit(role)}>
                             <Pencil className="h-4 w-4 mr-1" />
-                            Editar
+                            {t("common.edit")}
                           </Button>
                           {role.is_system !== 1 && (
                             <Button variant="destructive" size="sm" onClick={() => setShowDeleteDialog(role)}>
                               <Trash2 className="h-4 w-4 mr-1" />
-                              Eliminar
+                              {t("common.delete")}
                             </Button>
                           )}
                         </div>
@@ -346,7 +348,7 @@ export default function RolesPage() {
                           </Badge>
                         ))}
                         {role.permissions.length === 0 && (
-                          <span className="text-sm text-muted-foreground">Sin permisos asignados</span>
+                          <span className="text-sm text-muted-foreground">{t("roles.noPermissions")}</span>
                         )}
                       </div>
                     </CardContent>
@@ -363,11 +365,11 @@ export default function RolesPage() {
             <Table className={tableStyles[tableStyle].tableClass}>
               <TableHeader>
                 <TableRow>
-                  <TableHead className={tableStyles[tableStyle].cellClass}>Usuario</TableHead>
-                  <TableHead className={tableStyles[tableStyle].cellClass}>Email</TableHead>
-                  <TableHead className={tableStyles[tableStyle].cellClass}>Admin</TableHead>
-                  <TableHead className={tableStyles[tableStyle].cellClass}>Estado</TableHead>
-                  <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
+                  <TableHead className={tableStyles[tableStyle].cellClass}>{t("users.user")}</TableHead>
+                  <TableHead className={tableStyles[tableStyle].cellClass}>{t("users.email")}</TableHead>
+                  <TableHead className={tableStyles[tableStyle].cellClass}>{t("common.admin")}</TableHead>
+                  <TableHead className={tableStyles[tableStyle].cellClass}>{t("common.status")}</TableHead>
+                  <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>{t("common.actions")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -383,29 +385,29 @@ export default function RolesPage() {
         <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
           <DialogContent className="max-w-2xl">
             <DialogHeader>
-              <DialogTitle>Crear Nuevo Rol</DialogTitle>
+              <DialogTitle>{t("roles.createRole")}</DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
               {error && (
                 <div className="bg-destructive/15 text-destructive px-4 py-2 rounded text-sm">{error}</div>
               )}
               <div>
-                <label className="text-sm font-medium">Nombre</label>
-                <Input value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="Nombre del rol" />
+                <label className="text-sm font-medium">{t("common.name")}</label>
+                <Input value={formName} onChange={(e) => setFormName(e.target.value)} />
               </div>
               <div>
-                <label className="text-sm font-medium">Descripción</label>
-                <Input value={formDescription} onChange={(e) => setFormDescription(e.target.value)} placeholder="Descripción del rol" />
+                <label className="text-sm font-medium">{t("common.description")}</label>
+                <Input value={formDescription} onChange={(e) => setFormDescription(e.target.value)} />
               </div>
               <div>
-                <label className="text-sm font-medium block mb-2">Permisos</label>
+                <label className="text-sm font-medium block mb-2">{t("roles.permissions")}</label>
                 <PermissionSelector />
               </div>
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setShowCreateDialog(false)}>Cancelar</Button>
+              <Button variant="outline" onClick={() => setShowCreateDialog(false)}>{t("common.cancel")}</Button>
               <Button onClick={handleCreate} disabled={createMutation.isPending}>
-                {createMutation.isPending ? "Creando..." : "Crear Rol"}
+                {createMutation.isPending ? t("common.creating") : t("roles.createRole")}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -415,34 +417,33 @@ export default function RolesPage() {
         <Dialog open={!!editingRole} onOpenChange={(open) => !open && setEditingRole(null)}>
           <DialogContent className="max-w-2xl">
             <DialogHeader>
-              <DialogTitle>Editar Rol: {editingRole?.name}</DialogTitle>
+              <DialogTitle>{t("roles.editRole")}: {editingRole?.name}</DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
               {error && (
                 <div className="bg-destructive/15 text-destructive px-4 py-2 rounded text-sm">{error}</div>
               )}
               <div>
-                <label className="text-sm font-medium">Nombre</label>
+                <label className="text-sm font-medium">{t("common.name")}</label>
                 <Input
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
-                  placeholder="Nombre del rol"
                   disabled={editingRole?.is_system === 1}
                 />
               </div>
               <div>
-                <label className="text-sm font-medium">Descripción</label>
-                <Input value={formDescription} onChange={(e) => setFormDescription(e.target.value)} placeholder="Descripción del rol" />
+                <label className="text-sm font-medium">{t("common.description")}</label>
+                <Input value={formDescription} onChange={(e) => setFormDescription(e.target.value)} />
               </div>
               <div>
-                <label className="text-sm font-medium block mb-2">Permisos</label>
+                <label className="text-sm font-medium block mb-2">{t("roles.permissions")}</label>
                 <PermissionSelector />
               </div>
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setEditingRole(null)}>Cancelar</Button>
+              <Button variant="outline" onClick={() => setEditingRole(null)}>{t("common.cancel")}</Button>
               <Button onClick={handleUpdate} disabled={updateMutation.isPending}>
-                {updateMutation.isPending ? "Guardando..." : "Guardar Cambios"}
+                {updateMutation.isPending ? t("common.saving") : t("roles.saveChanges")}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -452,19 +453,18 @@ export default function RolesPage() {
         <Dialog open={!!showDeleteDialog} onOpenChange={(open) => !open && setShowDeleteDialog(null)}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Eliminar Rol</DialogTitle>
+              <DialogTitle>{t("roles.deleteRole")}</DialogTitle>
             </DialogHeader>
             <p>
-              ¿Estás seguro de que deseas eliminar el rol <strong>{showDeleteDialog?.name}</strong>?
-              Esta acción no se puede deshacer.
+              {t("roles.confirmDelete", { name: showDeleteDialog?.name || "" })}
             </p>
             {error && (
               <div className="bg-destructive/15 text-destructive px-4 py-2 rounded text-sm">{error}</div>
             )}
             <DialogFooter>
-              <Button variant="outline" onClick={() => setShowDeleteDialog(null)}>Cancelar</Button>
+              <Button variant="outline" onClick={() => setShowDeleteDialog(null)}>{t("common.cancel")}</Button>
               <Button variant="destructive" onClick={() => showDeleteDialog && deleteMutation.mutate(showDeleteDialog.id)} disabled={deleteMutation.isPending}>
-                {deleteMutation.isPending ? "Eliminando..." : "Eliminar"}
+                {deleteMutation.isPending ? t("common.deleting") : t("common.delete")}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -474,7 +474,7 @@ export default function RolesPage() {
         <Dialog open={!!showAssignDialog} onOpenChange={(open) => !open && setShowAssignDialog(null)}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Asignar Roles a: {showAssignDialog?.username}</DialogTitle>
+              <DialogTitle>{t("roles.assignRolesTo", { name: showAssignDialog?.username || "" })}</DialogTitle>
             </DialogHeader>
             <div className="space-y-3">
               {error && (
@@ -496,9 +496,9 @@ export default function RolesPage() {
               ))}
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setShowAssignDialog(null)}>Cancelar</Button>
+              <Button variant="outline" onClick={() => setShowAssignDialog(null)}>{t("common.cancel")}</Button>
               <Button onClick={handleAssign} disabled={assignMutation.isPending}>
-                {assignMutation.isPending ? "Asignando..." : "Guardar Roles"}
+                {assignMutation.isPending ? t("roles.assigning") : t("roles.saveRoles")}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -510,6 +510,7 @@ export default function RolesPage() {
 
 // Separate component for user row to handle per-user role fetching
 function UserRow({ user, onAssign, tableStyle }: { user: any; onAssign: (userId: number, username: string) => void; tableStyle: keyof typeof tableStyles }) {
+  const { t } = useTranslation();
   const { data: userRoles } = useQuery({
     queryKey: ["user-roles", user.id],
     queryFn: () => roleService.getUserRoles(user.id),
@@ -528,9 +529,9 @@ function UserRow({ user, onAssign, tableStyle }: { user: any; onAssign: (userId:
       </TableCell>
       <TableCell className={tableStyles[tableStyle].cellClass}>
         {user.is_active ? (
-          <Badge variant="outline" className="bg-green-500/15 text-green-700 border-green-300">Activo</Badge>
+          <Badge variant="outline" className="bg-green-500/15 text-green-700 border-green-300">{t("common.active")}</Badge>
         ) : (
-          <Badge variant="outline" className="bg-red-500/15 text-red-700 border-red-300">Inactivo</Badge>
+          <Badge variant="outline" className="bg-red-500/15 text-red-700 border-red-300">{t("common.inactive")}</Badge>
         )}
       </TableCell>
       <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
@@ -544,7 +545,7 @@ function UserRow({ user, onAssign, tableStyle }: { user: any; onAssign: (userId:
           </div>
           <Button variant="outline" size="sm" onClick={() => onAssign(user.id, user.username)}>
             <Shield className="h-4 w-4 mr-1" />
-            Roles
+            {t("roles.rolesTab")}
           </Button>
         </div>
       </TableCell>

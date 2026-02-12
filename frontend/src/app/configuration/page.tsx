@@ -2,8 +2,9 @@
 
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { configService } from "@/lib/services";
-import { DatabaseConfigResponse, DatabaseConfigUpdate, ConnectionTest } from "@/types";
+import { configService, backupService } from "@/lib/services";
+import { DatabaseConfigResponse, DatabaseConfigUpdate, ConnectionTest, BackupConfigUpdate } from "@/types";
+import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,15 +12,36 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Database, Shield, AlertTriangle, CheckCircle, Settings, Download, RefreshCw } from "lucide-react";
+import { Database, Shield, AlertTriangle, CheckCircle, Settings, Download, RefreshCw, Trash2, Clock, HardDrive, Calendar, Palette, PanelLeft, PanelTop, Sun, Moon } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useNavLayout } from "@/lib/use-nav-layout";
+import { useTheme } from "@/lib/use-theme";
+import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n/i18n-provider";
 
 export default function ConfigurationPage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [showRestartWarning, setShowRestartWarning] = useState(false);
+  const { layout: navLayout, setLayout: setNavLayout } = useNavLayout();
+  const { theme, setTheme } = useTheme();
 
   const { data: config, isLoading } = useQuery({
     queryKey: ["database-config"],
     queryFn: () => configService.getDatabaseConfig(),
+  });
+
+  // Backup queries
+  const { data: backupList, isLoading: backupsLoading } = useQuery({
+    queryKey: ["backups"],
+    queryFn: () => backupService.getBackups(),
+  });
+
+  const { data: backupConfig } = useQuery({
+    queryKey: ["backup-config"],
+    queryFn: () => backupService.getConfig(),
   });
 
   const [formData, setFormData] = useState<DatabaseConfigUpdate>({
@@ -76,13 +98,55 @@ export default function ConfigurationPage() {
   });
 
   const migrateMutation = useMutation({
-    mutationFn: (config: DatabaseConfigUpdate) => 
+    mutationFn: (config: DatabaseConfigUpdate) =>
       configService.migrateDatabase(config),
     onSuccess: (result) => {
       alert(result.message);
       setShowRestartWarning(true);
     },
   });
+
+  // New backup mutations
+  const createBackupMutation = useMutation({
+    mutationFn: () => backupService.createBackup(),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["backups"] });
+      alert(result.message);
+    },
+    onError: (error: Error) => {
+      alert(`Error: ${error.message}`);
+    },
+  });
+
+  const deleteBackupMutation = useMutation({
+    mutationFn: (id: number) => backupService.deleteBackup(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["backups"] });
+    },
+  });
+
+  const updateBackupConfigMutation = useMutation({
+    mutationFn: (data: BackupConfigUpdate) => backupService.updateConfig(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["backup-config"] });
+    },
+  });
+
+  const handleDownloadBackup = async (id: number, filename: string) => {
+    try {
+      const blob = await backupService.downloadBackup(id);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (error) {
+      alert("Error downloading backup");
+    }
+  };
 
   const handleTestConnection = async () => {
     setIsTesting(true);
@@ -98,7 +162,7 @@ export default function ConfigurationPage() {
   };
 
   const handleBackup = () => {
-    if (confirm("¿Estás seguro de crear un backup completo de la base de datos?")) {
+    if (confirm(t("config.confirmBackup"))) {
       backupMutation.mutate();
     }
   };
@@ -110,7 +174,7 @@ export default function ConfigurationPage() {
   };
 
   if (isLoading) {
-    return <div className="min-h-screen flex items-center justify-center">Loading...</div>;
+    return <div className="min-h-screen flex items-center justify-center">{t("common.loading")}</div>;
   }
 
   return (
@@ -118,7 +182,7 @@ export default function ConfigurationPage() {
       <div className="container mx-auto p-6">
         <div className="flex items-center gap-3 mb-6">
           <Settings className="h-8 w-8" />
-          <h1 className="text-3xl font-bold">Configuración del Sistema</h1>
+          <h1 className="text-3xl font-bold">{t("config.title")}</h1>
         </div>
 
         {/* Alerta de reinicio */}
@@ -126,7 +190,7 @@ export default function ConfigurationPage() {
           <Alert className="mb-6 border-orange-200 bg-orange-50">
             <RefreshCw className="h-4 w-4" />
             <AlertDescription className="text-orange-800">
-              <strong>¡Reinicio requerido!</strong> La configuración se aplicará después de reiniciar el servicio del backend.
+              <strong>{t("config.restartRequired")}</strong> {t("config.restartMessage")}
             </AlertDescription>
           </Alert>
         )}
@@ -135,11 +199,19 @@ export default function ConfigurationPage() {
           <TabsList>
             <TabsTrigger value="database" className="flex items-center gap-2">
               <Database className="h-4 w-4" />
-              Base de Datos
+              {t("config.database")}
             </TabsTrigger>
             <TabsTrigger value="backup" className="flex items-center gap-2">
               <Download className="h-4 w-4" />
-              Backup y Migración
+              {t("config.manualBackup")}
+            </TabsTrigger>
+            <TabsTrigger value="auto-backup" className="flex items-center gap-2">
+              <Calendar className="h-4 w-4" />
+              {t("config.autoBackups")}
+            </TabsTrigger>
+            <TabsTrigger value="appearance" className="flex items-center gap-2">
+              <Palette className="h-4 w-4" />
+              {t("config.appearance")}
             </TabsTrigger>
           </TabsList>
 
@@ -401,6 +473,312 @@ export default function ConfigurationPage() {
                 </CardContent>
               </Card>
             </div>
+          </TabsContent>
+
+          <TabsContent value="auto-backup">
+            <div className="space-y-6">
+              {/* Backup Configuration */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Settings className="h-5 w-5" />
+                    Configuración de Backup Automático
+                  </CardTitle>
+                  <CardDescription>
+                    Configura los backups automáticos programados
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {backupConfig && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <Label htmlFor="backup-enabled">Backup Automático</Label>
+                          <p className="text-sm text-muted-foreground">Habilitar backups programados</p>
+                        </div>
+                        <Switch
+                          id="backup-enabled"
+                          checked={backupConfig.enabled}
+                          onCheckedChange={(checked: boolean) =>
+                            updateBackupConfigMutation.mutate({ enabled: checked })
+                          }
+                        />
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <Label htmlFor="compress">Comprimir Backups</Label>
+                          <p className="text-sm text-muted-foreground">Usar compresión gzip</p>
+                        </div>
+                        <Switch
+                          id="compress"
+                          checked={backupConfig.compress}
+                          onCheckedChange={(checked: boolean) =>
+                            updateBackupConfigMutation.mutate({ compress: checked })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <Label>Programación (Cron)</Label>
+                        <Input
+                          value={backupConfig.schedule_cron}
+                          onChange={(e) =>
+                            updateBackupConfigMutation.mutate({ schedule_cron: e.target.value })
+                          }
+                          placeholder="0 2 * * *"
+                        />
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Default: 0 2 * * * (2:00 AM diario)
+                        </p>
+                      </div>
+                      <div>
+                        <Label>Retención (cantidad)</Label>
+                        <Input
+                          type="number"
+                          value={backupConfig.retention_count}
+                          onChange={(e) =>
+                            updateBackupConfigMutation.mutate({
+                              retention_count: parseInt(e.target.value) || 7
+                            })
+                          }
+                          min={1}
+                          max={100}
+                        />
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Número de backups a mantener
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Backup History */}
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <CardTitle className="flex items-center gap-2">
+                        <Clock className="h-5 w-5" />
+                        Historial de Backups
+                      </CardTitle>
+                      <CardDescription>
+                        {backupList?.total || 0} backups registrados
+                      </CardDescription>
+                    </div>
+                    <Button
+                      onClick={() => createBackupMutation.mutate()}
+                      disabled={createBackupMutation.isPending}
+                    >
+                      {createBackupMutation.isPending ? (
+                        <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                      ) : (
+                        <Download className="h-4 w-4 mr-2" />
+                      )}
+                      Crear Backup
+                    </Button>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  {backupsLoading ? (
+                    <div className="text-center text-muted-foreground py-8">
+                      Cargando backups...
+                    </div>
+                  ) : (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Archivo</TableHead>
+                          <TableHead>Tipo</TableHead>
+                          <TableHead>Tamaño</TableHead>
+                          <TableHead>Estado</TableHead>
+                          <TableHead>Creado por</TableHead>
+                          <TableHead>Fecha</TableHead>
+                          <TableHead>Acciones</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {!backupList?.backups || backupList.backups.length === 0 ? (
+                          <TableRow>
+                            <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
+                              No hay backups registrados
+                            </TableCell>
+                          </TableRow>
+                        ) : (
+                          backupList.backups.map((backup) => (
+                            <TableRow key={backup.id}>
+                              <TableCell className="font-mono text-sm max-w-[200px] truncate">
+                                {backup.filename}
+                              </TableCell>
+                              <TableCell>
+                                <Badge variant={backup.backup_type === "scheduled" ? "secondary" : "outline"}>
+                                  {backup.backup_type === "scheduled" ? "Programado" : "Manual"}
+                                </Badge>
+                              </TableCell>
+                              <TableCell>
+                                {backup.file_size_human || "-"}
+                              </TableCell>
+                              <TableCell>
+                                <Badge variant={backup.status === "completed" ? "default" : "destructive"}>
+                                  {backup.status === "completed" ? "Completado" : "Fallido"}
+                                </Badge>
+                              </TableCell>
+                              <TableCell>
+                                {backup.created_by_name || "Sistema"}
+                              </TableCell>
+                              <TableCell>
+                                {format(new Date(backup.created_at), "dd/MM/yyyy HH:mm")}
+                              </TableCell>
+                              <TableCell>
+                                <div className="flex items-center gap-2">
+                                  {backup.status === "completed" && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => handleDownloadBackup(backup.id, backup.filename)}
+                                    >
+                                      <Download className="h-4 w-4" />
+                                    </Button>
+                                  )}
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                      if (confirm("¿Eliminar este backup?")) {
+                                        deleteBackupMutation.mutate(backup.id);
+                                      }
+                                    }}
+                                    disabled={deleteBackupMutation.isPending}
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          ))
+                        )}
+                      </TableBody>
+                    </Table>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="appearance">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Palette className="h-5 w-5" />
+                  Apariencia
+                </CardTitle>
+                <CardDescription>
+                  Personaliza la apariencia de la interfaz
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                {/* Navigation Layout */}
+                <div>
+                  <Label className="text-base font-medium">Tipo de navegación</Label>
+                  <p className="text-sm text-muted-foreground mb-4">
+                    Elige entre barra de navegación superior o barra lateral
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <button
+                      onClick={() => setNavLayout("top")}
+                      className={cn(
+                        "border-2 rounded-lg p-4 text-left transition-colors",
+                        navLayout === "top"
+                          ? "border-primary bg-primary/5"
+                          : "border-muted hover:border-muted-foreground/30"
+                      )}
+                    >
+                      <div className="flex items-center gap-3 mb-3">
+                        <PanelTop className="h-5 w-5" />
+                        <span className="font-medium">Barra superior</span>
+                      </div>
+                      {/* Preview */}
+                      <div className="border rounded bg-muted/50 p-2 space-y-1">
+                        <div className="h-3 bg-foreground/20 rounded w-full" />
+                        <div className="h-16 bg-background rounded" />
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-2">
+                        Navegación horizontal clásica en la parte superior
+                      </p>
+                    </button>
+                    <button
+                      onClick={() => setNavLayout("sidebar")}
+                      className={cn(
+                        "border-2 rounded-lg p-4 text-left transition-colors",
+                        navLayout === "sidebar"
+                          ? "border-primary bg-primary/5"
+                          : "border-muted hover:border-muted-foreground/30"
+                      )}
+                    >
+                      <div className="flex items-center gap-3 mb-3">
+                        <PanelLeft className="h-5 w-5" />
+                        <span className="font-medium">Barra lateral</span>
+                      </div>
+                      {/* Preview */}
+                      <div className="border rounded bg-muted/50 p-2 flex gap-1">
+                        <div className="w-6 h-[4.5rem] bg-foreground/20 rounded shrink-0" />
+                        <div className="flex-1 h-[4.5rem] bg-background rounded" />
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-2">
+                        Navegación vertical colapsable a la izquierda
+                      </p>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Theme */}
+                <div className="border-t pt-6">
+                  <Label className="text-base font-medium">Tema</Label>
+                  <p className="text-sm text-muted-foreground mb-4">
+                    Elige entre modo claro u oscuro
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <button
+                      onClick={() => setTheme("light")}
+                      className={cn(
+                        "border-2 rounded-lg p-4 text-left transition-colors",
+                        theme === "light"
+                          ? "border-primary bg-primary/5"
+                          : "border-muted hover:border-muted-foreground/30"
+                      )}
+                    >
+                      <div className="flex items-center gap-3 mb-3">
+                        <Sun className="h-5 w-5" />
+                        <span className="font-medium">Claro</span>
+                      </div>
+                      <div className="border rounded p-2 bg-white">
+                        <div className="h-2 bg-gray-200 rounded w-full mb-1" />
+                        <div className="h-2 bg-gray-100 rounded w-3/4 mb-1" />
+                        <div className="h-2 bg-gray-200 rounded w-1/2" />
+                      </div>
+                    </button>
+                    <button
+                      onClick={() => setTheme("dark")}
+                      className={cn(
+                        "border-2 rounded-lg p-4 text-left transition-colors",
+                        theme === "dark"
+                          ? "border-primary bg-primary/5"
+                          : "border-muted hover:border-muted-foreground/30"
+                      )}
+                    >
+                      <div className="flex items-center gap-3 mb-3">
+                        <Moon className="h-5 w-5" />
+                        <span className="font-medium">Oscuro</span>
+                      </div>
+                      <div className="border rounded p-2 bg-gray-900">
+                        <div className="h-2 bg-gray-700 rounded w-full mb-1" />
+                        <div className="h-2 bg-gray-800 rounded w-3/4 mb-1" />
+                        <div className="h-2 bg-gray-700 rounded w-1/2" />
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
           </TabsContent>
         </Tabs>
       </div>

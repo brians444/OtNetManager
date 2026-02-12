@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Plus, Trash2, Edit } from "lucide-react";
+import { useTranslation } from "@/i18n/i18n-provider";
 
 export default function UsersPage() {
   const queryClient = useQueryClient();
@@ -17,6 +18,7 @@ export default function UsersPage() {
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [formData, setFormData] = useState({ username: "", email: "", password: "", is_admin: false });
   const { tableStyle, setTableStyle } = useTableStyle();
+  const { t } = useTranslation();
 
   const { data: currentUser } = useQuery({
     queryKey: ["me"],
@@ -65,7 +67,7 @@ export default function UsersPage() {
   };
 
   const handleDelete = async (id: number) => {
-    if (confirm("¿Estás seguro de eliminar este usuario?")) {
+    if (confirm(t("users.confirmDelete"))) {
       try {
         await authService.deleteUser(id);
         queryClient.invalidateQueries({ queryKey: ["users"] });
@@ -83,12 +85,12 @@ export default function UsersPage() {
     <div className="min-h-screen bg-background">
       <div className="container mx-auto p-6">
         <div className="flex justify-between items-center mb-6">
-          <h1 className="text-3xl font-bold">Usuarios</h1>
+          <h1 className="text-3xl font-bold">{t("users.title")}</h1>
           <div className="flex gap-2">
             <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
             {currentUser?.is_admin && (
               <Button onClick={handleCreate}>
-                <Plus className="mr-2 h-4 w-4" /> Agregar Usuario
+                <Plus className="mr-2 h-4 w-4" /> {t("users.addUser")}
               </Button>
             )}
           </div>
@@ -98,12 +100,12 @@ export default function UsersPage() {
         <Table className={tableStyles[tableStyle].tableClass}>
           <TableHeader>
             <TableRow>
-              <TableHead className={tableStyles[tableStyle].cellClass}>Usuario</TableHead>
-              <TableHead className={tableStyles[tableStyle].cellClass}>Email</TableHead>
-              <TableHead className={tableStyles[tableStyle].cellClass}>Estado</TableHead>
-              <TableHead className={tableStyles[tableStyle].cellClass}>Admin</TableHead>
-              <TableHead className={tableStyles[tableStyle].cellClass}>Creado</TableHead>
-              <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>{t("users.user")}</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>{t("users.email")}</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>{t("common.status")}</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>{t("common.admin")}</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>{t("common.created")}</TableHead>
+              <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>{t("common.actions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -111,8 +113,8 @@ export default function UsersPage() {
               <TableRow key={user.id} className={tableStyles[tableStyle].rowClass}>
                 <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{user.username}</TableCell>
                 <TableCell className={tableStyles[tableStyle].cellClass}>{user.email}</TableCell>
-                <TableCell className={tableStyles[tableStyle].cellClass}>{user.is_active ? "Activo" : "Inactivo"}</TableCell>
-                <TableCell className={tableStyles[tableStyle].cellClass}>{user.is_admin ? "Sí" : "No"}</TableCell>
+                <TableCell className={tableStyles[tableStyle].cellClass}>{user.is_active ? t("common.active") : t("common.inactive")}</TableCell>
+                <TableCell className={tableStyles[tableStyle].cellClass}>{user.is_admin ? t("common.yes") : t("common.no")}</TableCell>
                 <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(user.created_at).toLocaleDateString()}</TableCell>
                 <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                   <div className="flex gap-2 justify-end">
@@ -139,10 +141,10 @@ export default function UsersPage() {
         {showCreateModal && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
             <div className="bg-background p-6 rounded-lg shadow-lg max-w-md w-full">
-              <h2 className="text-xl font-bold mb-4">Nuevo Usuario</h2>
+              <h2 className="text-xl font-bold mb-4">{t("users.newUser")}</h2>
               <div className="space-y-4">
                 <div>
-                  <label className="text-sm font-medium">Usuario *</label>
+                  <label className="text-sm font-medium">{t("users.user")} *</label>
                   <Input
                     value={formData.username}
                     onChange={(e) => setFormData({ ...formData, username: e.target.value })}
@@ -150,7 +152,7 @@ export default function UsersPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium">Email *</label>
+                  <label className="text-sm font-medium">{t("users.email")} *</label>
                   <Input
                     type="email"
                     value={formData.email}
@@ -159,7 +161,7 @@ export default function UsersPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium">Contraseña *</label>
+                  <label className="text-sm font-medium">{t("users.password")} *</label>
                   <Input
                     type="password"
                     value={formData.password}
@@ -174,14 +176,14 @@ export default function UsersPage() {
                     checked={formData.is_admin}
                     onChange={(e) => setFormData({ ...formData, is_admin: e.target.checked })}
                   />
-                  <label htmlFor="is_admin" className="text-sm">Administrador</label>
+                  <label htmlFor="is_admin" className="text-sm">{t("users.isAdmin")}</label>
                 </div>
                 <div className="flex gap-2 justify-end">
                   <Button variant="outline" onClick={() => setShowCreateModal(false)}>
-                    Cancelar
+                    {t("common.cancel")}
                   </Button>
                   <Button onClick={handleSubmit}>
-                    Crear
+                    {t("common.create")}
                   </Button>
                 </div>
               </div>
@@ -192,10 +194,10 @@ export default function UsersPage() {
         {showEditModal && selectedUser && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
             <div className="bg-background p-6 rounded-lg shadow-lg max-w-md w-full">
-              <h2 className="text-xl font-bold mb-4">Editar Usuario</h2>
+              <h2 className="text-xl font-bold mb-4">{t("users.editUser")}</h2>
               <div className="space-y-4">
                 <div>
-                  <label className="text-sm font-medium">Usuario</label>
+                  <label className="text-sm font-medium">{t("users.user")}</label>
                   <Input
                     value={formData.username}
                     onChange={(e) => setFormData({ ...formData, username: e.target.value })}
@@ -203,7 +205,7 @@ export default function UsersPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium">Email</label>
+                  <label className="text-sm font-medium">{t("users.email")}</label>
                   <Input
                     type="email"
                     value={formData.email}
@@ -212,12 +214,12 @@ export default function UsersPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium">Nueva Contraseña (opcional)</label>
+                  <label className="text-sm font-medium">{t("users.newPassword")}</label>
                   <Input
                     type="password"
                     value={formData.password}
                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                    placeholder="Dejar en blanco para no cambiar"
+                    placeholder={t("users.newPasswordHint")}
                   />
                 </div>
                 {/* Only admins can change admin status */}
@@ -229,15 +231,15 @@ export default function UsersPage() {
                       checked={formData.is_admin}
                       onChange={(e) => setFormData({ ...formData, is_admin: e.target.checked })}
                     />
-                    <label htmlFor="edit_is_admin" className="text-sm">Administrador</label>
+                    <label htmlFor="edit_is_admin" className="text-sm">{t("users.isAdmin")}</label>
                   </div>
                 )}
                 <div className="flex gap-2 justify-end">
                   <Button variant="outline" onClick={() => setShowEditModal(false)}>
-                    Cancelar
+                    {t("common.cancel")}
                   </Button>
                   <Button onClick={handleSubmit}>
-                    Actualizar
+                    {t("common.update")}
                   </Button>
                 </div>
               </div>

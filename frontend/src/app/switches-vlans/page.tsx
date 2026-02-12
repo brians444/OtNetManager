@@ -12,8 +12,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Plus, Edit, Trash2, Cable, Network, Plug } from "lucide-react";
+import { useTranslation } from "@/i18n/i18n-provider";
 
 export default function SwitchesVlansPage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
 
   // Modal states
@@ -185,7 +187,7 @@ export default function SwitchesVlansPage() {
   };
 
   const handleDeleteSwitch = (id: number) => {
-    if (confirm("¿Estás seguro de eliminar este switch? Se eliminarán todos sus puertos.")) {
+    if (confirm(t("switchesVlans.confirmDeleteSwitch"))) {
       deleteSwitchMutation.mutate(id);
     }
   };
@@ -208,7 +210,7 @@ export default function SwitchesVlansPage() {
   };
 
   const handleDeleteVlan = (id: number) => {
-    if (confirm("¿Estás seguro de eliminar esta VLAN?")) {
+    if (confirm(t("switchesVlans.confirmDeleteVlan"))) {
       deleteVlanMutation.mutate(id);
     }
   };
@@ -232,13 +234,13 @@ export default function SwitchesVlansPage() {
   };
 
   const handleDeletePort = (id: number) => {
-    if (confirm("¿Estás seguro de eliminar este puerto?")) {
+    if (confirm(t("switchesVlans.confirmDeletePort"))) {
       deletePortMutation.mutate(id);
     }
   };
 
   if (switchesLoading || vlansLoading) {
-    return <div className="min-h-screen flex items-center justify-center">Loading...</div>;
+    return <div className="min-h-screen flex items-center justify-center">{t("common.loading")}</div>;
   }
 
   return (
@@ -247,7 +249,7 @@ export default function SwitchesVlansPage() {
         <div className="flex justify-between items-center mb-6">
           <div className="flex items-center gap-3">
             <Cable className="h-8 w-8" />
-            <h1 className="text-3xl font-bold">Switches y VLANs</h1>
+            <h1 className="text-3xl font-bold">{t("switchesVlans.title")}</h1>
           </div>
           <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
         </div>
@@ -256,15 +258,15 @@ export default function SwitchesVlansPage() {
           <TabsList>
             <TabsTrigger value="switches" className="flex items-center gap-2">
               <Cable className="h-4 w-4" />
-              Switches
+              {t("switchesVlans.switches")}
             </TabsTrigger>
             <TabsTrigger value="vlans" className="flex items-center gap-2">
               <Network className="h-4 w-4" />
-              VLANs
+              {t("switchesVlans.vlans")}
             </TabsTrigger>
             <TabsTrigger value="ports" className="flex items-center gap-2">
               <Plug className="h-4 w-4" />
-              Puertos
+              {t("switchesVlans.ports")}
             </TabsTrigger>
           </TabsList>
 

@@ -287,7 +287,7 @@ export interface ImportPreview {
 }
 
 export interface ImportRequest {
-  entity_type: "devices" | "subnets" | "users" | "locations" | "sectors" | "switches" | "vlans";
+  entity_type: "devices" | "subnets" | "users" | "locations" | "sectors" | "instalaciones" | "interfaces" | "switches" | "vlans" | "asset_types" | "network_levels";
   data: Record<string, any>[];
   merge_mode?: boolean;
   dry_run?: boolean;
@@ -302,7 +302,7 @@ export interface ImportResponse {
 }
 
 export interface ExportRequest {
-  entity_type: "devices" | "subnets" | "users" | "locations" | "sectors" | "switches" | "vlans";
+  entity_type: "devices" | "subnets" | "users" | "locations" | "sectors" | "instalaciones" | "interfaces" | "switches" | "vlans" | "asset_types" | "network_levels";
   format: "csv" | "json";
   filters?: Record<string, any>;
 }
@@ -538,4 +538,291 @@ export interface SwitchPortUpdate {
   vlan_id?: number | null;
   interface_id?: number | null;
   description?: string | null;
+}
+
+// Dashboard Types
+export interface DashboardStats {
+  total_devices: number;
+  total_subnets: number;
+  total_locations: number;
+  total_users: number;
+  total_switches: number;
+  total_vlans: number;
+  devices_online: number;
+  devices_offline: number;
+  devices_unknown: number;
+  active_alerts: number;
+}
+
+export interface DevicesByLocation {
+  location_id: number;
+  location_name: string;
+  count: number;
+}
+
+export interface DevicesByType {
+  type_id: number;
+  type_name: string;
+  count: number;
+}
+
+export interface SubnetUsage {
+  subnet_id: number;
+  subnet_name: string;
+  subnet_cidr: string;
+  max_devices: number;
+  current_devices: number;
+  usage_percentage: number;
+}
+
+export interface DeviceStatusSummary {
+  device_id: number;
+  device_name: string;
+  interface_id: number;
+  interface_name: string;
+  ip_address: string;
+  status: string;
+  last_check: string | null;
+  latency_ms: number | null;
+}
+
+export interface RecentActivity {
+  id: number;
+  action: string;
+  resource_type: string;
+  resource_name: string | null;
+  username: string | null;
+  created_at: string;
+}
+
+export interface AlertSummary {
+  id: number;
+  title: string;
+  severity: string;
+  status: string;
+  device_name: string;
+  interface_name: string;
+  ip_address: string;
+  created_at: string;
+}
+
+export interface AvailabilityHistory {
+  date: string;
+  online_percentage: number;
+  total_checks: number;
+  online_checks: number;
+}
+
+// Search Types
+export interface SearchResult {
+  type: string;
+  id: number;
+  title: string;
+  subtitle: string | null;
+  url: string;
+  match_field: string;
+  match_value: string;
+}
+
+export interface SearchResponse {
+  query: string;
+  total: number;
+  results: SearchResult[];
+}
+
+// Monitoring Types
+export interface InterfaceStatus {
+  interface_id: number;
+  device_id: number;
+  device_name: string;
+  interface_name: string;
+  ip_address: string;
+  status: string;
+  last_check: string | null;
+  latency_ms: number | null;
+}
+
+export interface MonitoringStatusResponse {
+  total_interfaces: number;
+  online: number;
+  offline: number;
+  unknown: number;
+  interfaces: InterfaceStatus[];
+}
+
+export interface StatusHistoryEntry {
+  id: number;
+  status: string;
+  latency_ms: number | null;
+  checked_at: string;
+}
+
+export interface InterfaceHistoryResponse {
+  interface_id: number;
+  device_name: string;
+  interface_name: string;
+  ip_address: string;
+  history: StatusHistoryEntry[];
+  uptime_percentage: number;
+}
+
+export interface MonitoringConfig {
+  id: number;
+  enabled: boolean;
+  ping_interval_seconds: number;
+  ping_timeout_seconds: number;
+  ping_count: number;
+  history_retention_days: number;
+}
+
+export interface MonitoringConfigUpdate {
+  enabled?: boolean;
+  ping_interval_seconds?: number;
+  ping_timeout_seconds?: number;
+  ping_count?: number;
+  history_retention_days?: number;
+}
+
+// Alert Types
+export interface AlertResponse {
+  id: number;
+  interface_id: number;
+  device_id: number;
+  device_name: string;
+  interface_name: string;
+  ip_address: string;
+  title: string;
+  message: string | null;
+  severity: string;
+  status: string;
+  acknowledged_by: number | null;
+  acknowledged_by_name: string | null;
+  acknowledged_at: string | null;
+  resolved_by: number | null;
+  resolved_by_name: string | null;
+  resolved_at: string | null;
+  created_at: string;
+}
+
+export interface AlertConfigResponse {
+  id: number;
+  name: string;
+  interface_id: number | null;
+  device_name: string | null;
+  interface_name: string | null;
+  enabled: boolean;
+  offline_threshold: number;
+  severity: string;
+  created_at: string;
+}
+
+export interface AlertConfigCreate {
+  name: string;
+  interface_id?: number | null;
+  enabled?: boolean;
+  offline_threshold?: number;
+  severity?: string;
+}
+
+export interface AlertConfigUpdate {
+  name?: string;
+  interface_id?: number | null;
+  enabled?: boolean;
+  offline_threshold?: number;
+  severity?: string;
+}
+
+// Backup Types
+export interface BackupResponse {
+  id: number;
+  filename: string;
+  file_size: number | null;
+  file_size_human: string | null;
+  backup_type: string;
+  status: string;
+  error_message: string | null;
+  created_by: number | null;
+  created_by_name: string | null;
+  created_at: string;
+}
+
+export interface BackupListResponse {
+  total: number;
+  backups: BackupResponse[];
+}
+
+export interface BackupConfig {
+  id: number;
+  enabled: boolean;
+  schedule_cron: string;
+  retention_count: number;
+  backup_directory: string;
+  compress: boolean;
+}
+
+export interface BackupConfigUpdate {
+  enabled?: boolean;
+  schedule_cron?: string;
+  retention_count?: number;
+  compress?: boolean;
+}
+
+export interface CreateBackupResponse {
+  success: boolean;
+  message: string;
+  backup: BackupResponse | null;
+}
+
+// Device Note Types
+export interface DeviceNote {
+  id: number;
+  device_id: number;
+  user_id: number | null;
+  username: string | null;
+  content: string;
+  created_at: string;
+  updated_at: string | null;
+}
+
+export interface DeviceNoteCreate {
+  content: string;
+}
+
+// Device History Types
+export interface FieldChange {
+  field: string;
+  old_value: any;
+  new_value: any;
+}
+
+export interface DeviceHistory {
+  id: number;
+  username: string | null;
+  action: string;
+  changes: FieldChange[];
+  details: Record<string, any> | null;
+  created_at: string;
+}
+
+// IPAM Types
+export interface IPAMEntry {
+  ip: string;
+  status: "used" | "free" | "gateway" | "network" | "broadcast";
+  online?: boolean | null;
+  latency_ms?: number | null;
+  device_name: string | null;
+  device_id: number | null;
+  interface_name: string | null;
+  mac_address: string | null;
+}
+
+export interface IPAMResponse {
+  subnet_id: number;
+  subnet_cidr: string;
+  subnet_name: string;
+  total_ips: number;
+  used_ips: number;
+  free_ips: number;
+  usage_percentage: number;
+  entries: IPAMEntry[];
 }

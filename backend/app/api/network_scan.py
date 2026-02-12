@@ -12,7 +12,7 @@ from ..utils.network import (
   get_all_ips_in_subnet, get_used_ips_in_subnet,
   ping_multiple_hosts
 )
-from ..models.user import Device
+from ..models.user import Device, DeviceInterface
 
 router = APIRouter()
 
@@ -30,9 +30,14 @@ def scan_subnet(
   all_ips = get_all_ips_in_subnet(db_subnet.subnet)
   used_ips = get_used_ips_in_subnet(db, subnet_id)
 
-  # Get all devices in this subnet for name lookup
-  devices = db.query(Device).filter(Device.subnet_id == subnet_id).all()
-  ip_to_device = {d.ip_address: d for d in devices if d.ip_address}
+  # Get all device interfaces in this subnet for name lookup
+  used_interfaces = (
+    db.query(DeviceInterface, Device)
+    .join(Device, DeviceInterface.device_id == Device.id)
+    .filter(DeviceInterface.subnet_id == subnet_id, DeviceInterface.ip_address.isnot(None))
+    .all()
+  )
+  ip_to_device = {iface.ip_address: device for iface, device in used_interfaces}
 
   # Ping all IPs
   ping_results = ping_multiple_hosts(all_ips, max_workers=20, timeout=2)
@@ -90,29 +95,47 @@ def quick_add_device(
   if db_subnet is None:
     raise HTTPException(status_code=404, detail="Subnet not found")
 
-  # Check if IP is already assigned
-  existing = db.query(Device).filter(Device.ip_address == body.ip_address).first()
+  # Check if IP is already assigned to any interface
+  existing = (
+    db.query(DeviceInterface)
+    .join(Device, DeviceInterface.device_id == Device.id)
+    .filter(DeviceInterface.ip_address == body.ip_address)
+    .first()
+  )
   if existing:
-    raise HTTPException(status_code=400, detail=f"IP {body.ip_address} already assigned to device '{existing.name}'")
+    device = db.query(Device).filter(Device.id == existing.device_id).first()
+    raise HTTPException(
+      status_code=400,
+      detail=f"IP {body.ip_address} already assigned to device '{device.name if device else 'unknown'}'"
+    )
 
   db_device = Device(
     name=body.name,
-    ip_address=body.ip_address,
     hostname=body.hostname,
-    subnet_id=body.subnet_id,
     asset_type=body.asset_type,
     network_level=body.network_level,
-    default_gateway=db_subnet.default_gateway,
-    netmask=db_subnet.netmask,
     created_by=current_user.id
   )
   db.add(db_device)
+  db.flush()
+
+  # Create the network interface for the device
+  db_iface = DeviceInterface(
+    device_id=db_device.id,
+    name=body.interface_name,
+    ip_address=body.ip_address,
+    subnet_id=body.subnet_id,
+    netmask=db_subnet.netmask,
+    default_gateway=db_subnet.default_gateway,
+    is_primary=True,
+  )
+  db.add(db_iface)
   db.commit()
   db.refresh(db_device)
 
   return {
     "id": db_device.id,
     "name": db_device.name,
-    "ip_address": db_device.ip_address,
+    "ip_address": body.ip_address,
     "message": f"Dispositivo '{db_device.name}' creado exitosamente"
   }

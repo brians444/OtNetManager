@@ -1,0 +1,280 @@
+"""Alerts API endpoints"""
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+from sqlalchemy import desc
+from datetime import datetime
+from typing import List, Optional
+
+from ..core.database import get_db
+from ..core.deps import get_current_user, get_current_admin_user
+from ..models.user import User, DeviceInterface
+from ..models.monitoring import Alert, AlertConfig, AlertStatus
+from ..schemas.monitoring import (
+  AlertResponse, AlertConfigResponse, AlertConfigCreate, AlertConfigUpdate
+)
+
+router = APIRouter()
+
+
+def enrich_alert(alert: Alert, db: Session) -> AlertResponse:
+  """Enrich alert with related entity names"""
+  iface = alert.interface
+  device = iface.device if iface else None
+
+  acknowledger = None
+  resolver = None
+  if alert.acknowledged_by:
+    ack_user = db.query(User).filter(User.id == alert.acknowledged_by).first()
+    acknowledger = ack_user.username if ack_user else None
+  if alert.resolved_by:
+    res_user = db.query(User).filter(User.id == alert.resolved_by).first()
+    resolver = res_user.username if res_user else None
+
+  return AlertResponse(
+    id=alert.id,
+    interface_id=alert.interface_id,
+    device_id=device.id if device else 0,
+    device_name=device.name if device else "Unknown",
+    interface_name=iface.name if iface else "Unknown",
+    ip_address=iface.ip_address if iface else "Unknown",
+    title=alert.title,
+    message=alert.message,
+    severity=alert.severity,
+    status=alert.status,
+    acknowledged_by=alert.acknowledged_by,
+    acknowledged_by_name=acknowledger,
+    acknowledged_at=alert.acknowledged_at,
+    resolved_by=alert.resolved_by,
+    resolved_by_name=resolver,
+    resolved_at=alert.resolved_at,
+    created_at=alert.created_at
+  )
+
+
+@router.get("", response_model=List[AlertResponse])
+def list_alerts(
+  status: Optional[str] = Query(None, description="Filter by status: active, acknowledged, resolved"),
+  severity: Optional[str] = Query(None, description="Filter by severity: info, warning, critical"),
+  skip: int = 0,
+  limit: int = 50,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_user)
+):
+  """List alerts with optional filters"""
+  query = db.query(Alert)
+
+  if status:
+    query = query.filter(Alert.status == status)
+  if severity:
+    query = query.filter(Alert.severity == severity)
+
+  alerts = query.order_by(desc(Alert.created_at)).offset(skip).limit(limit).all()
+  return [enrich_alert(a, db) for a in alerts]
+
+
+@router.get("/{alert_id}", response_model=AlertResponse)
+def get_alert(
+  alert_id: int,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_user)
+):
+  """Get a specific alert"""
+  alert = db.query(Alert).filter(Alert.id == alert_id).first()
+  if not alert:
+    raise HTTPException(status_code=404, detail="Alert not found")
+  return enrich_alert(alert, db)
+
+
+@router.post("/{alert_id}/acknowledge", response_model=AlertResponse)
+def acknowledge_alert(
+  alert_id: int,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_user)
+):
+  """Acknowledge an active alert"""
+  alert = db.query(Alert).filter(Alert.id == alert_id).first()
+  if not alert:
+    raise HTTPException(status_code=404, detail="Alert not found")
+
+  if alert.status != AlertStatus.ACTIVE.value:
+    raise HTTPException(status_code=400, detail="Alert is not active")
+
+  alert.status = AlertStatus.ACKNOWLEDGED.value
+  alert.acknowledged_by = current_user.id
+  alert.acknowledged_at = datetime.utcnow()
+
+  db.commit()
+  db.refresh(alert)
+
+  return enrich_alert(alert, db)
+
+
+@router.post("/{alert_id}/resolve", response_model=AlertResponse)
+def resolve_alert(
+  alert_id: int,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_user)
+):
+  """Resolve an alert"""
+  alert = db.query(Alert).filter(Alert.id == alert_id).first()
+  if not alert:
+    raise HTTPException(status_code=404, detail="Alert not found")
+
+  if alert.status == AlertStatus.RESOLVED.value:
+    raise HTTPException(status_code=400, detail="Alert is already resolved")
+
+  alert.status = AlertStatus.RESOLVED.value
+  alert.resolved_by = current_user.id
+  alert.resolved_at = datetime.utcnow()
+
+  db.commit()
+  db.refresh(alert)
+
+  return enrich_alert(alert, db)
+
+
+# Alert Configurations
+@router.get("/configs", response_model=List[AlertConfigResponse])
+def list_alert_configs(
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_user)
+):
+  """List alert configurations"""
+  configs = db.query(AlertConfig).all()
+
+  results = []
+  for c in configs:
+    device_name = None
+    interface_name = None
+    if c.interface_id:
+      iface = db.query(DeviceInterface).filter(DeviceInterface.id == c.interface_id).first()
+      if iface:
+        interface_name = iface.name
+        device_name = iface.device.name if iface.device else None
+
+    results.append(AlertConfigResponse(
+      id=c.id,
+      name=c.name,
+      interface_id=c.interface_id,
+      device_name=device_name,
+      interface_name=interface_name,
+      enabled=c.enabled,
+      offline_threshold=c.offline_threshold,
+      severity=c.severity,
+      created_at=c.created_at
+    ))
+
+  return results
+
+
+@router.post("/configs", response_model=AlertConfigResponse)
+def create_alert_config(
+  data: AlertConfigCreate,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_admin_user)
+):
+  """Create a new alert configuration (admin only)"""
+  # Validate interface if provided
+  if data.interface_id:
+    iface = db.query(DeviceInterface).filter(DeviceInterface.id == data.interface_id).first()
+    if not iface:
+      raise HTTPException(status_code=404, detail="Interface not found")
+
+  config = AlertConfig(
+    name=data.name,
+    interface_id=data.interface_id,
+    enabled=data.enabled,
+    offline_threshold=data.offline_threshold,
+    severity=data.severity
+  )
+  db.add(config)
+  db.commit()
+  db.refresh(config)
+
+  device_name = None
+  interface_name = None
+  if config.interface_id:
+    iface = db.query(DeviceInterface).filter(DeviceInterface.id == config.interface_id).first()
+    if iface:
+      interface_name = iface.name
+      device_name = iface.device.name if iface.device else None
+
+  return AlertConfigResponse(
+    id=config.id,
+    name=config.name,
+    interface_id=config.interface_id,
+    device_name=device_name,
+    interface_name=interface_name,
+    enabled=config.enabled,
+    offline_threshold=config.offline_threshold,
+    severity=config.severity,
+    created_at=config.created_at
+  )
+
+
+@router.put("/configs/{config_id}", response_model=AlertConfigResponse)
+def update_alert_config(
+  config_id: int,
+  data: AlertConfigUpdate,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_admin_user)
+):
+  """Update an alert configuration (admin only)"""
+  config = db.query(AlertConfig).filter(AlertConfig.id == config_id).first()
+  if not config:
+    raise HTTPException(status_code=404, detail="Alert config not found")
+
+  update_data = data.model_dump(exclude_unset=True)
+
+  # Validate interface if provided
+  if "interface_id" in update_data and update_data["interface_id"]:
+    iface = db.query(DeviceInterface).filter(DeviceInterface.id == update_data["interface_id"]).first()
+    if not iface:
+      raise HTTPException(status_code=404, detail="Interface not found")
+
+  for key, value in update_data.items():
+    setattr(config, key, value)
+
+  db.commit()
+  db.refresh(config)
+
+  device_name = None
+  interface_name = None
+  if config.interface_id:
+    iface = db.query(DeviceInterface).filter(DeviceInterface.id == config.interface_id).first()
+    if iface:
+      interface_name = iface.name
+      device_name = iface.device.name if iface.device else None
+
+  return AlertConfigResponse(
+    id=config.id,
+    name=config.name,
+    interface_id=config.interface_id,
+    device_name=device_name,
+    interface_name=interface_name,
+    enabled=config.enabled,
+    offline_threshold=config.offline_threshold,
+    severity=config.severity,
+    created_at=config.created_at
+  )
+
+
+@router.delete("/configs/{config_id}")
+def delete_alert_config(
+  config_id: int,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_admin_user)
+):
+  """Delete an alert configuration (admin only)"""
+  config = db.query(AlertConfig).filter(AlertConfig.id == config_id).first()
+  if not config:
+    raise HTTPException(status_code=404, detail="Alert config not found")
+
+  # Don't allow deleting the default config
+  if config.id == 1:
+    raise HTTPException(status_code=400, detail="Cannot delete the default alert config")
+
+  db.delete(config)
+  db.commit()
+
+  return {"message": "Alert config deleted"}

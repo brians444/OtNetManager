@@ -10,12 +10,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Plus, Trash2, Edit } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "@/i18n/i18n-provider";
 
 export default function SubnetsPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [selectedSubnet, setSelectedSubnet] = useState<Subnet | null>(null);
   const { tableStyle, setTableStyle } = useTableStyle();
+  const { t } = useTranslation();
   const [formData, setFormData] = useState({
     name: "",
     location_id: null as number | null,
@@ -71,27 +73,27 @@ export default function SubnetsPage() {
 
   const handleSubmit = async () => {
     if (!formData.name.trim()) {
-      alert("El nombre es requerido");
+      alert(t("subnets.nameRequired"));
       return;
     }
     if (!formData.subnet.trim()) {
-      alert("La subred es requerida");
+      alert(t("subnets.subnetRequired"));
       return;
     }
     if (!/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\/\d{1,2}$/.test(formData.subnet)) {
-      alert("Formato de subred inválido. Use formato CIDR (ej: 192.168.1.0/24)");
+      alert(t("subnets.invalidFormat"));
       return;
     }
     if (!formData.default_gateway.trim()) {
-      alert("El gateway es requerido");
+      alert(t("subnets.gatewayRequired"));
       return;
     }
     if (!formData.netmask.trim()) {
-      alert("La máscara es requerida");
+      alert(t("subnets.netmaskRequired"));
       return;
     }
     if (!formData.max_devices || formData.max_devices <= 0) {
-      alert("El máximo de dispositivos debe ser mayor a 0");
+      alert(t("subnets.maxDevicesRequired"));
       return;
     }
 
@@ -125,18 +127,18 @@ export default function SubnetsPage() {
       if (error.response?.data?.detail) {
         if (Array.isArray(error.response.data.detail)) {
           const errorMessages = error.response.data.detail.map((d: any) => d.msg).join(", ");
-          alert(`Error de validación: ${errorMessages}`);
+          alert(`${t("common.error")}: ${errorMessages}`);
         } else {
-          alert(`Error: ${error.response.data.detail}`);
+          alert(`${t("common.error")}: ${error.response.data.detail}`);
         }
       } else {
-        alert("Error al guardar la subred");
+        alert(t("common.error"));
       }
     }
   };
 
   const handleDelete = async (id: number) => {
-    if (confirm("¿Estás seguro de eliminar esta subred?")) {
+    if (confirm(t("subnets.confirmDelete"))) {
       try {
         await subnetService.deleteSubnet(id);
         refetch();

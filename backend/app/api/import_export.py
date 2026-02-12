@@ -20,14 +20,14 @@ router = APIRouter()
 SUPPORTED_ENTITIES = {
     "devices": {
         "model": "Device",
-        "required_fields": ["name", "ip_address"],
-        "optional_fields": ["hostname", "location", "sector", "model", "brand", "asset_type", "network_level", "subnet_id", "mac_address", "default_gateway", "netmask"],
+        "required_fields": ["name"],
+        "optional_fields": ["hostname", "location_id", "sector_id", "instalacion_id", "detail", "model", "brand", "asset_type", "network_level"],
         "table": "devices"
     },
     "subnets": {
         "model": "Subnet",
         "required_fields": ["name", "subnet", "max_devices"],
-        "optional_fields": ["location", "default_gateway", "netmask"],
+        "optional_fields": ["location", "location_id", "network_level_id", "default_gateway", "netmask"],
         "table": "subnets"
     },
     "users": {
@@ -35,7 +35,55 @@ SUPPORTED_ENTITIES = {
         "required_fields": ["username", "email", "password"],
         "optional_fields": ["is_active", "is_admin"],
         "table": "users"
-    }
+    },
+    "locations": {
+        "model": "Location",
+        "required_fields": ["name"],
+        "optional_fields": ["description"],
+        "table": "locations"
+    },
+    "sectors": {
+        "model": "Sector",
+        "required_fields": ["name", "location_id"],
+        "optional_fields": ["description"],
+        "table": "sectors"
+    },
+    "instalaciones": {
+        "model": "Instalacion",
+        "required_fields": ["name", "locacion_id"],
+        "optional_fields": ["description"],
+        "table": "instalaciones"
+    },
+    "interfaces": {
+        "model": "DeviceInterface",
+        "required_fields": ["device_id", "name"],
+        "optional_fields": ["ip_address", "mac_address", "subnet_id", "netmask", "default_gateway", "is_primary", "description"],
+        "table": "device_interfaces"
+    },
+    "switches": {
+        "model": "Switch",
+        "required_fields": ["name"],
+        "optional_fields": ["ip_address", "model", "location_id", "description"],
+        "table": "switches"
+    },
+    "vlans": {
+        "model": "Vlan",
+        "required_fields": ["vlan_number", "name"],
+        "optional_fields": ["subnet_id", "description"],
+        "table": "vlans"
+    },
+    "asset_types": {
+        "model": "AssetType",
+        "required_fields": ["name"],
+        "optional_fields": ["description"],
+        "table": "asset_types"
+    },
+    "network_levels": {
+        "model": "NetworkLevel",
+        "required_fields": ["name"],
+        "optional_fields": ["description"],
+        "table": "network_levels"
+    },
 }
 
 def validate_entity_data(entity_type: str, data: dict, db: Session) -> ImportPreviewItem:
@@ -65,28 +113,10 @@ def validate_entity_data(entity_type: str, data: dict, db: Session) -> ImportPre
     
     # Validaciones específicas por entidad
     warnings = []
-    
+
     if entity_type == "devices":
-        # Validar formato de IP
-        ip = data.get("ip_address", "")
-        if not is_valid_ip(ip):
-            return ImportPreviewItem(
-                row_number=data.get("_row_number", 0),
-                data=data,
-                status="error",
-                message=f"Formato de IP inválido: {ip}"
-            )
-        
-        # Validar MAC address si existe
-        mac = data.get("mac_address", "")
-        if mac and not is_valid_mac(mac):
-            warnings.append(f"Formato de MAC inválido: {mac}")
-        
-        # Verificar duplicados
-        existing = get_device_by_ip(db, ip)
-        if existing:
-            warnings.append(f"Dispositivo con IP {ip} ya existe")
-    
+        pass  # Basic validation via required fields
+
     elif entity_type == "subnets":
         # Validar formato de subnet CIDR
         subnet = data.get("subnet", "")
@@ -97,7 +127,7 @@ def validate_entity_data(entity_type: str, data: dict, db: Session) -> ImportPre
                 status="error",
                 message=f"Formato de subnet inválido: {subnet}"
             )
-    
+
     elif entity_type == "users":
         # Validar formato de email
         email = data.get("email", "")
@@ -108,11 +138,39 @@ def validate_entity_data(entity_type: str, data: dict, db: Session) -> ImportPre
                 status="error",
                 message=f"Formato de email inválido: {email}"
             )
-        
+
         # Verificar duplicados
         existing = get_user_by_username(db, data.get("username", ""))
         if existing:
             warnings.append(f"Usuario {data.get('username')} ya existe")
+
+    elif entity_type == "interfaces":
+        # Validar IP si se proporciona
+        ip = data.get("ip_address", "")
+        if ip and not is_valid_ip(ip):
+            return ImportPreviewItem(
+                row_number=data.get("_row_number", 0),
+                data=data,
+                status="error",
+                message=f"Formato de IP inválido: {ip}"
+            )
+        mac = data.get("mac_address", "")
+        if mac and not is_valid_mac(mac):
+            warnings.append(f"Formato de MAC inválido: {mac}")
+
+    elif entity_type == "vlans":
+        vlan_num = data.get("vlan_number", "")
+        try:
+            vn = int(vlan_num)
+            if vn < 1 or vn > 4094:
+                warnings.append(f"VLAN number {vn} fuera de rango (1-4094)")
+        except (ValueError, TypeError):
+            return ImportPreviewItem(
+                row_number=data.get("_row_number", 0),
+                data=data,
+                status="error",
+                message=f"vlan_number debe ser un número: {vlan_num}"
+            )
     
     return ImportPreviewItem(
         row_number=data.get("_row_number", 0),
@@ -299,62 +357,82 @@ async def import_data(
     errors = []
     
     try:
-        if entity_type == "devices":
-            from ..models.user import Device
-            if not merge_mode:
-                # Modo replace: eliminar dispositivos existentes
-                db.query(Device).delete()
-                db.commit()
-            
-            # Insertar nuevos dispositivos
-            for device_data in valid_data:
-                try:
-                    device = Device(**device_data)
-                    db.add(device)
-                    imported_count += 1
-                except Exception as e:
-                    errors.append(f"Error en fila {device_data.get('_row_number', '?')}: {str(e)}")
-            
-            db.commit()
-        
-        elif entity_type == "subnets":
-            from ..models.user import Subnet
-            if not merge_mode:
-                db.query(Subnet).delete()
-                db.commit()
-            
-            for subnet_data in valid_data:
-                try:
-                    subnet = Subnet(**subnet_data)
-                    db.add(subnet)
-                    imported_count += 1
-                except Exception as e:
-                    errors.append(f"Error en fila {subnet_data.get('_row_number', '?')}: {str(e)}")
-            
-            db.commit()
-        
-        elif entity_type == "users":
-            from ..models.user import User
+        from ..models.user import (
+            Device, Subnet, User, Location, Sector, Instalacion,
+            DeviceInterface, Switch, Vlan, AssetType, NetworkLevel
+        )
+
+        MODEL_MAP = {
+            "devices": Device,
+            "subnets": Subnet,
+            "users": User,
+            "locations": Location,
+            "sectors": Sector,
+            "instalaciones": Instalacion,
+            "interfaces": DeviceInterface,
+            "switches": Switch,
+            "vlans": Vlan,
+            "asset_types": AssetType,
+            "network_levels": NetworkLevel,
+        }
+
+        model_class = MODEL_MAP[entity_type]
+
+        # Users: special handling for password hashing
+        if entity_type == "users":
             from ..core.security import get_password_hash
-            
             if not merge_mode:
-                # No permitir eliminar todos los usuarios en modo replace
-                pass
-            
-            for user_data in valid_data:
+                pass  # Don't delete all users in replace mode
+
+            for row_data in valid_data:
                 try:
-                    # Hashear contraseña
-                    clean_user_data = user_data.copy()
-                    if "password" in clean_user_data:
-                        clean_user_data["hashed_password"] = get_password_hash(clean_user_data["password"])
-                        del clean_user_data["password"]
-                    
-                    user = User(**clean_user_data)
-                    db.add(user)
+                    clean = row_data.copy()
+                    if "password" in clean:
+                        clean["hashed_password"] = get_password_hash(clean["password"])
+                        del clean["password"]
+                    db.add(User(**clean))
                     imported_count += 1
                 except Exception as e:
-                    errors.append(f"Error en fila {user_data.get('_row_number', '?')}: {str(e)}")
-            
+                    errors.append(f"Error: {str(e)}")
+            db.commit()
+        else:
+            if not merge_mode:
+                db.query(model_class).delete()
+                db.commit()
+
+            # Cast integer fields for entities that need them
+            int_fields = set()
+            if entity_type == "sectors":
+                int_fields = {"location_id"}
+            elif entity_type == "instalaciones":
+                int_fields = {"locacion_id"}
+            elif entity_type == "interfaces":
+                int_fields = {"device_id", "subnet_id"}
+            elif entity_type == "vlans":
+                int_fields = {"vlan_number", "subnet_id"}
+            elif entity_type == "switches":
+                int_fields = {"location_id"}
+            elif entity_type == "subnets":
+                int_fields = {"max_devices", "location_id", "network_level_id"}
+            elif entity_type == "devices":
+                int_fields = {"location_id", "sector_id", "instalacion_id", "asset_type", "network_level"}
+
+            for row_data in valid_data:
+                try:
+                    clean = row_data.copy()
+                    # Cast integer fields
+                    for field in int_fields:
+                        if field in clean and clean[field] not in (None, ""):
+                            clean[field] = int(clean[field])
+                        elif field in clean and clean[field] == "":
+                            clean[field] = None
+                    # Handle boolean fields
+                    if entity_type == "interfaces" and "is_primary" in clean:
+                        clean["is_primary"] = str(clean["is_primary"]).lower() in ("true", "1", "yes")
+                    db.add(model_class(**clean))
+                    imported_count += 1
+                except Exception as e:
+                    errors.append(f"Error: {str(e)}")
             db.commit()
         
         return ImportResponse(

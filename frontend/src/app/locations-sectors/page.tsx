@@ -12,8 +12,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Plus, Edit, Trash2, MapPin, Building, Warehouse } from "lucide-react";
+import { useTranslation } from "@/i18n/i18n-provider";
 
 export default function LocationsSectorsPage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [showSectorModal, setShowSectorModal] = useState(false);
@@ -156,7 +158,7 @@ export default function LocationsSectorsPage() {
   };
 
   const handleDeleteLocation = (id: number) => {
-    if (confirm("¿Estás seguro de eliminar esta ubicación? Se eliminarán todas las locaciones asociadas.")) {
+    if (confirm(t("locationsSectors.confirmDeleteLocation"))) {
       deleteLocationMutation.mutate(id);
     }
   };
@@ -178,7 +180,7 @@ export default function LocationsSectorsPage() {
   };
 
   const handleDeleteSector = (id: number) => {
-    if (confirm("¿Estás seguro de eliminar esta locación?")) {
+    if (confirm(t("locationsSectors.confirmDeleteSector"))) {
       deleteSectorMutation.mutate(id);
     }
   };
@@ -200,13 +202,13 @@ export default function LocationsSectorsPage() {
   };
 
   const handleDeleteInstalacion = (id: number) => {
-    if (confirm("¿Estás seguro de eliminar esta instalación?")) {
+    if (confirm(t("locationsSectors.confirmDeleteInstallation"))) {
       deleteInstalacionMutation.mutate(id);
     }
   };
 
   if (locationsLoading || sectorsLoading || instalacionesLoading) {
-    return <div className="min-h-screen flex items-center justify-center">Loading...</div>;
+    return <div className="min-h-screen flex items-center justify-center">{t("common.loading")}</div>;
   }
 
   return (
@@ -215,7 +217,7 @@ export default function LocationsSectorsPage() {
         <div className="flex justify-between items-center mb-6">
           <div className="flex items-center gap-3">
             <MapPin className="h-8 w-8" />
-            <h1 className="text-3xl font-bold">Ubicaciones</h1>
+            <h1 className="text-3xl font-bold">{t("locationsSectors.title")}</h1>
           </div>
           <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
         </div>

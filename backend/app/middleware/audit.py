@@ -8,7 +8,7 @@ from typing import Optional, Tuple
 from ..core.database import SessionLocal
 from ..core.security import decode_token
 from ..models.audit_log import AuditLog
-from ..models.user import User
+from ..models.user import User, Device
 
 # Map endpoints to resource types
 RESOURCE_PATTERNS = [
@@ -100,6 +100,26 @@ class AuditMiddleware(BaseHTTPMiddleware):
     ip_address = request.client.host if request.client else None
     user_agent = request.headers.get("User-Agent", "")[:500]
 
+    # Capture before-state for device updates
+    before_state = None
+    if resource_type == "device" and resource_id and request.method in ("PUT", "PATCH"):
+      try:
+        db = SessionLocal()
+        device = db.query(Device).filter(Device.id == resource_id).first()
+        if device:
+          before_state = {
+            "name": device.name, "hostname": device.hostname,
+            "model": device.model, "brand": device.brand,
+            "detail": device.detail,
+            "asset_type": device.asset_type, "network_level": device.network_level,
+            "location_id": device.location_id, "sector_id": device.sector_id,
+            "instalacion_id": device.instalacion_id,
+            "is_public": device.is_public, "access_level": device.access_level,
+          }
+        db.close()
+      except Exception:
+        pass
+
     # Try to get request body for details
     details = None
     try:
@@ -123,6 +143,17 @@ class AuditMiddleware(BaseHTTPMiddleware):
     # Only log successful mutations (2xx status codes)
     if 200 <= response.status_code < 300:
       action = METHOD_ACTION_MAP.get(request.method, "UNKNOWN")
+
+      # Compute field-level changes for device updates
+      if before_state and details and isinstance(details, dict):
+        changes = []
+        for field, old_val in before_state.items():
+          if field in details:
+            new_val = details[field]
+            if str(old_val) != str(new_val):
+              changes.append({"field": field, "old_value": old_val, "new_value": new_val})
+        if changes:
+          details["changes"] = changes
 
       # Extract resource name from details if available
       resource_name = None

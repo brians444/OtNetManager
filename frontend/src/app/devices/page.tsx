@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { deviceService, subnetService, assetTypeService, networkLevelService, locationService, sectorService, instalacionService } from "@/lib/services";
+import { deviceService, subnetService, assetTypeService, networkLevelService, locationService, sectorService, instalacionService, authService } from "@/lib/services";
 import { Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, Subnet, AssetType, NetworkLevel, Location as LocationType, Sector, Instalacion, FreeIP, DevicePingResult } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,9 +11,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
-import { Plus, Eye, Trash2, Key, Edit, Wifi, WifiOff, Loader2, Network, Star } from "lucide-react";
+import { Plus, Eye, Trash2, Key, Edit, Wifi, WifiOff, Loader2, Network, Star, MessageSquare, History } from "lucide-react";
+import { DeviceNotes } from "@/components/device-notes";
+import { DeviceHistoryTimeline } from "@/components/device-history-timeline";
+import { useTranslation } from "@/i18n/i18n-provider";
 
 export default function DevicesPage() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -26,6 +30,11 @@ export default function DevicesPage() {
   const [showInterfaces, setShowInterfaces] = useState<Device | null>(null);
   const [showAddInterface, setShowAddInterface] = useState(false);
   const [editingInterface, setEditingInterface] = useState<DeviceInterface | null>(null);
+
+  // Estado para notas e historial
+  const [showNotesDevice, setShowNotesDevice] = useState<Device | null>(null);
+  const [showHistoryDevice, setShowHistoryDevice] = useState<Device | null>(null);
+  const [currentUser, setCurrentUser] = useState<{ id: number; is_admin: boolean } | null>(null);
 
   // Estado para ping
   const [pingResults, setPingResults] = useState<Record<number, DevicePingResult>>({});
@@ -58,8 +67,8 @@ export default function DevicesPage() {
   // Filtrar dispositivos basado en los filtros activos
   const filteredDevices = devices?.filter(device => {
     // Check if any interface matches the IP/MAC filter
-    const matchesIp = !filters.ip_address || (device.primary_ip && device.primary_ip.includes(filters.ip_address));
-    const matchesMac = !filters.mac_address || (device.primary_mac && device.primary_mac.toLowerCase().includes(filters.mac_address.toLowerCase()));
+    const matchesIp = !filters.ip_address || device.interfaces?.some(i => i.ip_address && i.ip_address.includes(filters.ip_address));
+    const matchesMac = !filters.mac_address || device.interfaces?.some(i => i.mac_address && i.mac_address.toLowerCase().includes(filters.mac_address.toLowerCase()));
     const matchesSubnet = !filters.subnet_id || device.interfaces?.some(i => i.subnet_id?.toString() === filters.subnet_id);
 
     return (
@@ -106,6 +115,16 @@ export default function DevicesPage() {
     queryKey: ["instalaciones"],
     queryFn: () => instalacionService.getInstalaciones(),
   });
+
+  // Get current user for notes permissions
+  const { data: me } = useQuery({
+    queryKey: ["me"],
+    queryFn: () => authService.getMe(),
+    staleTime: 300000,
+  });
+  if (me && !currentUser) {
+    setCurrentUser({ id: me.id, is_admin: me.is_admin });
+  }
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => deviceService.deleteDevice(id),
@@ -158,7 +177,7 @@ export default function DevicesPage() {
   };
 
   const handleDelete = (id: number) => {
-    if (confirm("¿Estás seguro de eliminar este dispositivo?")) {
+    if (confirm(t("devices.confirmDelete"))) {
       deleteMutation.mutate(id);
     }
   };
@@ -169,7 +188,7 @@ export default function DevicesPage() {
   };
 
   const handleDeleteCredential = (credentialId: number) => {
-    if (confirm("¿Estás seguro de eliminar esta credencial?")) {
+    if (confirm(t("devices.confirmDeleteCredential"))) {
       deleteCredentialMutation.mutate(credentialId);
     }
   };
@@ -188,7 +207,7 @@ export default function DevicesPage() {
           ip_address: device.primary_ip || "",
           online: false,
           latency_ms: null,
-          error: "Error de conexión"
+          error: t("common.error")
         }
       }));
     } finally {
@@ -219,24 +238,24 @@ export default function DevicesPage() {
   const hasActiveFilters = Object.values(filters).some(value => value !== "");
 
   if (isLoading) {
-    return <div className="min-h-screen flex items-center justify-center">Loading...</div>;
+    return <div className="min-h-screen flex items-center justify-center">{t("common.loading")}</div>;
   }
 
   return (
     <div className="min-h-screen bg-background">
       <div className="container mx-auto p-6">
         <div className="flex justify-between items-center mb-6">
-          <h1 className="text-3xl font-bold">Dispositivos</h1>
+          <h1 className="text-3xl font-bold">{t("devices.title")}</h1>
           <div className="flex gap-2">
             <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
             <Button variant="outline" onClick={() => setShowFilters(!showFilters)}>
               <svg className="h-4 w-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
               </svg>
-              Filtros {hasActiveFilters && <span className="ml-1 bg-primary text-primary-foreground rounded-full px-2 py-0.5 text-xs">{Object.values(filters).filter(v => v !== "").length}</span>}
+              {t("common.filter")} {hasActiveFilters && <span className="ml-1 bg-primary text-primary-foreground rounded-full px-2 py-0.5 text-xs">{Object.values(filters).filter(v => v !== "").length}</span>}
             </Button>
             <Button onClick={handleCreateDevice}>
-              <Plus className="mr-2 h-4 w-4" /> Agregar Dispositivo
+              <Plus className="mr-2 h-4 w-4" /> {t("devices.addDevice")}
             </Button>
           </div>
         </div>
@@ -469,6 +488,24 @@ export default function DevicesPage() {
                   <TableCell className={tableStyles[tableStyle].cellClass}>{device.primary_mac || "-"}</TableCell>
                   <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                     <div className="flex gap-1 justify-end">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 w-7 p-0"
+                        onClick={() => setShowNotesDevice(device)}
+                        title="Notas"
+                      >
+                        <MessageSquare className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 w-7 p-0"
+                        onClick={() => setShowHistoryDevice(device)}
+                        title="Historial"
+                      >
+                        <History className="h-3 w-3" />
+                      </Button>
                       <Button
                         size="sm"
                         variant="outline"
@@ -768,6 +805,46 @@ export default function DevicesPage() {
                 }}
                 onCancel={() => { setShowAddInterface(false); setEditingInterface(null); }}
               />
+            </div>
+          </div>
+        )}
+
+        {/* Modal de Notas */}
+        {showNotesDevice && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+            <div className="bg-background p-6 rounded-lg shadow-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+              <div className="flex justify-between items-center mb-4">
+                <div>
+                  <h2 className="text-xl font-bold">Notas</h2>
+                  <p className="text-sm text-muted-foreground">{showNotesDevice.name}</p>
+                </div>
+                <Button variant="outline" onClick={() => setShowNotesDevice(null)}>
+                  Cerrar
+                </Button>
+              </div>
+              <DeviceNotes
+                deviceId={showNotesDevice.id}
+                currentUserId={currentUser?.id || 0}
+                isAdmin={currentUser?.is_admin || false}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Modal de Historial */}
+        {showHistoryDevice && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+            <div className="bg-background p-6 rounded-lg shadow-lg max-w-3xl w-full max-h-[90vh] overflow-y-auto">
+              <div className="flex justify-between items-center mb-4">
+                <div>
+                  <h2 className="text-xl font-bold">Historial de Cambios</h2>
+                  <p className="text-sm text-muted-foreground">{showHistoryDevice.name}</p>
+                </div>
+                <Button variant="outline" onClick={() => setShowHistoryDevice(null)}>
+                  Cerrar
+                </Button>
+              </div>
+              <DeviceHistoryTimeline deviceId={showHistoryDevice.id} />
             </div>
           </div>
         )}
