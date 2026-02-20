@@ -1,0 +1,122 @@
+============================================================
+ OT Network Manager - Troubleshooting Guide
+============================================================
+
+COMMON ISSUES
+=============
+
+1. "This script must be run as Administrator"
+----------------------------------------------
+   Right-click the .bat file and select "Run as administrator",
+   or open an elevated Command Prompt first.
+
+2. Backend fails to start / port 8006 already in use
+-----------------------------------------------------
+   Check if another process is using port 8006:
+
+     netstat -ano | findstr :8006
+
+   Kill the process or change the port in config.yaml:
+   Edit C:\OtNetworkManager\app\backend\config.yaml
+   Change "port: 8006" to another port number.
+
+3. Frontend fails to start / port 3000 already in use
+------------------------------------------------------
+   Check if another process is using port 3000:
+
+     netstat -ano | findstr :3000
+
+   Kill the process or set a different port. To change
+   the frontend port, edit install-service.bat and change
+   PORT=3000 to another value. Also update CORS origins in
+   config.yaml.
+
+4. "Access Denied" or CORS errors in the browser
+--------------------------------------------------
+   The server IP may not be in the CORS allowed origins.
+   Edit C:\OtNetworkManager\app\backend\config.yaml and add
+   your access URL to cors_origins:
+
+     cors_origins:
+       - "http://localhost:3000"
+       - "http://192.168.1.100:3000"
+
+   Then restart the backend service.
+
+5. Database migration fails
+----------------------------
+   Check logs at C:\OtNetworkManager\logs\backend-stderr.log
+
+   If the database is corrupted, you can start fresh:
+     a. Stop services
+     b. Delete the .db file in app\backend\
+     c. Run:  runtime\python\python.exe -m alembic upgrade head
+        from the app\backend\ directory
+     d. Run create-admin.bat to create a new admin user
+     e. Start services
+
+6. Python dependency installation fails
+-----------------------------------------
+   The offline installer uses pre-downloaded wheel files.
+   If installation fails with "No matching distribution found":
+     - Verify all .whl files are in runtime\python-wheels\
+     - Ensure you built the bundle on the same architecture
+       (64-bit Windows)
+
+7. Services don't start after reboot
+--------------------------------------
+   Check the service status:
+
+     sc query OtNetworkManager-Backend
+     sc query OtNetworkManager-Frontend
+
+   Check logs:
+     C:\OtNetworkManager\logs\backend-stderr.log
+     C:\OtNetworkManager\logs\frontend-stderr.log
+
+   Try starting manually:
+     net start OtNetworkManager-Backend
+     net start OtNetworkManager-Frontend
+
+8. Cannot connect from another machine
+----------------------------------------
+   a. Verify Windows Firewall allows ports 3000 and 8006.
+      See INSTALLATION_GUIDE.txt for firewall commands.
+   b. Check that the server IP is correct: ipconfig
+   c. Test connectivity: ping <server-ip> from the client.
+   d. Verify CORS origins include the client's access URL.
+
+9. "Module not found" errors in backend
+-----------------------------------------
+   The Python path may not be configured correctly.
+   Verify that the python311._pth file in runtime\python\
+   contains these lines:
+
+     python311.zip
+     .
+     import site
+     Lib\site-packages
+
+10. Application is slow
+-------------------------
+    - SQLite is used by default, which is fine for small
+      deployments. For larger environments, consider
+      switching to PostgreSQL (see CONFIGURATION.txt).
+    - Check available disk space and RAM on the server.
+    - Review logs for recurring errors that may cause retries.
+
+LOG FILES
+=========
+
+  Backend stdout:  C:\OtNetworkManager\logs\backend-stdout.log
+  Backend stderr:  C:\OtNetworkManager\logs\backend-stderr.log
+  Frontend stdout: C:\OtNetworkManager\logs\frontend-stdout.log
+  Frontend stderr: C:\OtNetworkManager\logs\frontend-stderr.log
+
+  Log rotation is enabled (max 10 MB per file).
+
+GETTING HELP
+============
+
+  Check the project repository for updates and issue reports:
+  https://github.com/anthropics/claude-code/issues

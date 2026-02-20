@@ -1,0 +1,125 @@
+============================================================
+ OT Network Manager - Configuration Reference
+============================================================
+
+All backend configuration is in:
+  C:\OtNetworkManager\app\backend\config.yaml
+
+The installer generates this file with random secrets.
+You can edit it manually and restart the backend.
+
+============================================================
+ config.yaml Reference
+============================================================
+
+database:
+  type: sqlite                    # "sqlite" or "postgresql"
+  host: localhost                 # PostgreSQL host (ignored for sqlite)
+  port: 5432                     # PostgreSQL port (ignored for sqlite)
+  user: postgres                 # PostgreSQL user (ignored for sqlite)
+  password: ""                   # PostgreSQL password (ignored for sqlite)
+  name: ipcontroller             # Database name / filename (without .db)
+
+security:
+  jwt:
+    secret_key: "<random>"       # JWT signing key (auto-generated)
+    algorithm: "HS256"           # JWT algorithm (do not change)
+    access_token_expire_minutes: 15   # Access token lifetime
+    refresh_token_expire_days: 7      # Refresh token lifetime
+  encryption:
+    key: "<random>"              # AES-256-GCM key for credential encryption
+
+server:
+  host: 0.0.0.0                 # Listen address (0.0.0.0 = all interfaces)
+  port: 8006                    # Backend API port
+  cors_origins:                 # Allowed frontend origins
+    - "http://localhost:3000"
+    - "http://127.0.0.1:3000"
+    - "http://<server-ip>:3000"  # Added by installer
+
+rate_limit:
+  requests_per_minute: 100      # API rate limiting
+
+
+============================================================
+ Frontend Environment
+============================================================
+
+The frontend (Next.js standalone) reads environment variables:
+
+  NEXT_PUBLIC_API_URL   API backend URL
+                        Default: http://localhost:8000
+                        For production, this is baked at build time.
+
+  PORT                  Frontend listen port
+                        Default: 3000
+
+  HOSTNAME              Frontend listen address
+                        Default: 0.0.0.0
+
+When running as a service, these are set via NSSM environment
+configuration in install-service.bat.
+
+To change the API URL for the frontend, you need to rebuild
+the frontend bundle with the correct NEXT_PUBLIC_API_URL.
+
+============================================================
+ Switching to PostgreSQL
+============================================================
+
+  1. Install PostgreSQL on the server (separate installation).
+
+  2. Create a database:
+
+       CREATE DATABASE ipcontroller;
+
+  3. Edit config.yaml:
+
+       database:
+         type: postgresql
+         host: localhost
+         port: 5432
+         user: postgres
+         password: "your-password"
+         name: ipcontroller
+
+  4. Ensure psycopg2 is available (included in the wheels).
+
+  5. Run migrations:
+
+       cd C:\OtNetworkManager\app\backend
+       C:\OtNetworkManager\runtime\python\python.exe -m alembic upgrade head
+
+  6. Restart the backend service.
+
+============================================================
+ Changing Ports
+============================================================
+
+  To change the backend port:
+    1. Edit config.yaml: server.port
+    2. Restart backend service
+    3. If frontend needs to reach the new port, rebuild with
+       updated NEXT_PUBLIC_API_URL
+
+  To change the frontend port:
+    1. If using services:
+         nssm edit OtNetworkManager-Frontend
+         Change PORT in AppEnvironmentExtra
+    2. If using start.bat, edit the PORT variable
+    3. Update CORS origins in config.yaml to match
+    4. Restart both services
+
+============================================================
+ Security Notes
+============================================================
+
+  - Change default JWT secret and encryption keys (installer
+    generates random values automatically).
+  - Use HTTPS in production by placing a reverse proxy
+    (e.g., IIS with URL Rewrite) in front of the application.
+  - Restrict CORS origins to only the domains/IPs that need
+    access.
+  - The database file (SQLite) is stored in the backend
+    directory. Back it up regularly.
+  - Device credentials are encrypted with AES-256-GCM.

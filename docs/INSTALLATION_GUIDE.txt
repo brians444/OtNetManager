@@ -1,0 +1,108 @@
+============================================================
+ OT Network Manager - Installation Guide
+============================================================
+
+REQUIREMENTS
+============
+
+  - Windows Server 2016 / Windows 10 64-bit or later
+  - 2 GB RAM minimum (4 GB recommended)
+  - 500 MB free disk space
+  - Administrator privileges for installation
+  - No internet access required on the target server
+
+INSTALLATION STEPS
+==================
+
+  1. Copy the OtNetworkManager.zip file to the target server.
+
+  2. Extract the ZIP to a temporary location (e.g., C:\Temp\).
+
+  3. Open a Command Prompt as Administrator:
+     - Press Win+X, select "Command Prompt (Admin)"
+     - Or search for "cmd", right-click, "Run as administrator"
+
+  4. Navigate to the extracted folder and run the installer:
+
+       cd C:\Temp\OtNetworkManager\scripts
+       install.bat
+
+  5. Follow the prompts:
+     - Accept the default install directory (C:\OtNetworkManager)
+       or specify a custom path.
+     - Wait for the installation to complete.
+
+  6. Create an admin user:
+
+       C:\OtNetworkManager\create-admin.bat
+
+     Enter a username, email, and password (min 8 characters).
+
+  7. Start the application using ONE of these methods:
+
+     Method A - Manual start (for testing):
+
+       C:\OtNetworkManager\start.bat
+
+       This opens two command windows. Close them or run
+       stop.bat to stop.
+
+     Method B - Windows services (recommended for production):
+
+       C:\OtNetworkManager\install-service.bat
+
+       Services start automatically on boot.
+
+  8. Open a web browser and navigate to:
+
+       http://localhost:3000
+
+     Or from another machine on the network:
+
+       http://<server-ip>:3000
+
+FIREWALL CONFIGURATION
+======================
+
+  If other machines need to access the application, open these
+  ports in Windows Firewall:
+
+  - Port 3000 (TCP) - Web interface
+  - Port 8006 (TCP) - API (only if direct API access is needed)
+
+  To open port 3000:
+
+    netsh advfirewall firewall add rule name="OT Network Manager Web" ^
+      dir=in action=allow protocol=TCP localport=3000
+
+  To open port 8006:
+
+    netsh advfirewall firewall add rule name="OT Network Manager API" ^
+      dir=in action=allow protocol=TCP localport=8006
+
+REMOTE ACCESS
+=============
+
+  By default, both services listen on 0.0.0.0 (all interfaces).
+  Any machine on the same network can access the web interface
+  using the server's IP address and port 3000.
+
+  The installer automatically detects the server's IP and
+  configures CORS accordingly.
+
+UPDATING
+========
+
+  1. Stop services:   stop.bat  or  net stop OtNetworkManager-Backend
+  2. Back up the database: copy app\backend\*.db somewhere safe
+  3. Re-run install.bat (it will overwrite application files)
+  4. Start services:  start.bat  or  net start OtNetworkManager-Backend
+
+  Note: The database and config.yaml are preserved during updates
+  unless you choose to overwrite.
+
+UNINSTALLING
+============
+
+  1. Run uninstall-service.bat (if services were installed)
+  2. Delete the installation directory (e.g., C:\OtNetworkManager)
