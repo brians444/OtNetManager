@@ -21,7 +21,7 @@ SUPPORTED_ENTITIES = {
     "devices": {
         "model": "Device",
         "required_fields": ["name"],
-        "optional_fields": ["hostname", "location_id", "sector_id", "instalacion_id", "detail", "model", "brand", "asset_type"],
+        "optional_fields": ["hostname", "location_id", "sector_id", "instalacion_id", "detail", "model", "brand", "asset_type", "is_public", "access_level"],
         "table": "devices"
     },
     "subnets": {
@@ -83,6 +83,12 @@ SUPPORTED_ENTITIES = {
         "required_fields": ["name"],
         "optional_fields": ["description"],
         "table": "network_levels"
+    },
+    "switch_ports": {
+        "model": "SwitchPort",
+        "required_fields": ["switch_id", "port_number"],
+        "optional_fields": ["vlan_id", "interface_id", "description"],
+        "table": "switch_ports"
     },
 }
 
@@ -359,7 +365,7 @@ async def import_data(
     try:
         from ..models.user import (
             Device, Subnet, User, Location, Sector, Instalacion,
-            DeviceInterface, Switch, Vlan, AssetType, NetworkLevel
+            DeviceInterface, Switch, Vlan, AssetType, NetworkLevel, SwitchPort
         )
 
         MODEL_MAP = {
@@ -374,6 +380,7 @@ async def import_data(
             "vlans": Vlan,
             "asset_types": AssetType,
             "network_levels": NetworkLevel,
+            "switch_ports": SwitchPort,
         }
 
         model_class = MODEL_MAP[entity_type]
@@ -390,6 +397,9 @@ async def import_data(
                     if "password" in clean:
                         clean["hashed_password"] = get_password_hash(clean["password"])
                         del clean["password"]
+                    # Filter out unknown columns for compatibility with old CSVs
+                    valid_columns = {c.key for c in User.__table__.columns}
+                    clean = {k: v for k, v in clean.items() if k in valid_columns}
                     db.add(User(**clean))
                     imported_count += 1
                 except Exception as e:
@@ -416,6 +426,8 @@ async def import_data(
                 int_fields = {"max_devices", "location_id", "network_level_id"}
             elif entity_type == "devices":
                 int_fields = {"location_id", "sector_id", "instalacion_id", "asset_type"}
+            elif entity_type == "switch_ports":
+                int_fields = {"switch_id", "vlan_id", "interface_id"}
 
             for row_data in valid_data:
                 try:
@@ -429,6 +441,11 @@ async def import_data(
                     # Handle boolean fields
                     if entity_type == "interfaces" and "is_primary" in clean:
                         clean["is_primary"] = str(clean["is_primary"]).lower() in ("true", "1", "yes")
+                    if entity_type == "devices" and "is_public" in clean:
+                        clean["is_public"] = str(clean["is_public"]).lower() in ("true", "1", "yes")
+                    # Filter out unknown columns for compatibility with old CSVs
+                    valid_columns = {c.key for c in model_class.__table__.columns}
+                    clean = {k: v for k, v in clean.items() if k in valid_columns}
                     db.add(model_class(**clean))
                     imported_count += 1
                 except Exception as e:
