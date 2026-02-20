@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { subnetService, deviceService, assetTypeService, networkLevelService, locationService, sectorService, instalacionService } from "@/lib/services";
+import { subnetService, deviceService, assetTypeService, locationService, sectorService, instalacionService } from "@/lib/services";
 import { IPAMEntry, IPAMResponse, Subnet } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -552,7 +552,6 @@ function QuickCreateDeviceModal({
     model: "",
     brand: "",
     asset_type: null as number | null,
-    network_level: null as number | null,
     interface_name: "eth0",
   });
   const [error, setError] = useState<string | null>(null);
@@ -560,11 +559,6 @@ function QuickCreateDeviceModal({
   const { data: assetTypes } = useQuery({
     queryKey: ["asset-types"],
     queryFn: () => assetTypeService.getAssetTypes(),
-  });
-
-  const { data: networkLevels } = useQuery({
-    queryKey: ["network-levels"],
-    queryFn: () => networkLevelService.getNetworkLevels(),
   });
 
   const { data: locations } = useQuery({
@@ -594,7 +588,6 @@ function QuickCreateDeviceModal({
       if (formData.model) deviceData.model = formData.model;
       if (formData.brand) deviceData.brand = formData.brand;
       if (formData.asset_type) deviceData.asset_type = formData.asset_type;
-      if (formData.network_level) deviceData.network_level = formData.network_level;
 
       const device = await deviceService.createDevice(deviceData as any);
 
@@ -603,8 +596,6 @@ function QuickCreateDeviceModal({
         name: formData.interface_name || "eth0",
         ip_address: ip,
         subnet_id: subnet.id,
-        netmask: subnet.netmask,
-        default_gateway: subnet.default_gateway,
         is_primary: true,
       });
 
@@ -742,19 +733,6 @@ function QuickCreateDeviceModal({
                 <SelectContent>
                   {assetTypes?.map((type) => (
                     <SelectItem key={type.id} value={type.id.toString()}>{type.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <label className="text-sm font-medium">{t("devices.networkLevel")}</label>
-              <Select value={formData.network_level?.toString() || ""} onValueChange={(value) => setFormData({ ...formData, network_level: value ? parseInt(value) : null })}>
-                <SelectTrigger>
-                  <SelectValue placeholder={t("devices.selectLevel")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {networkLevels?.map((nl) => (
-                    <SelectItem key={nl.id} value={nl.id.toString()}>{nl.name}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>

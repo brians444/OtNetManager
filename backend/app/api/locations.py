@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from ..core.database import get_db
-from ..core.deps import get_current_active_user
+from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access
 from ..crud import crud
 from ..schemas.schemas import (
   LocationCreate, LocationUpdate, LocationResponse,
@@ -21,13 +21,15 @@ def get_all_instalaciones(
   locacion_id: Optional[int] = Query(None, description="Filter instalaciones by locacion"),
   skip: int = 0,
   limit: int = 100,
-  db: Session = Depends(get_db)
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_active_user)
 ):
   """Get all instalaciones, optionally filtered by locacion"""
+  allowed_ids = get_allowed_location_ids(db, current_user)
   if locacion_id:
     instalaciones = crud.get_instalaciones_by_locacion(db, locacion_id=locacion_id)
   else:
-    instalaciones = crud.get_instalaciones(db, skip=skip, limit=limit)
+    instalaciones = crud.get_instalaciones(db, skip=skip, limit=limit, allowed_location_ids=allowed_ids)
 
   result = []
   for inst in instalaciones:
@@ -47,11 +49,22 @@ def get_all_instalaciones(
   return result
 
 @router.get("/instalaciones/{instalacion_id}", response_model=InstalacionResponse)
-def get_instalacion(instalacion_id: int, db: Session = Depends(get_db)):
+def get_instalacion(
+  instalacion_id: int,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_active_user)
+):
   """Get a specific instalacion by ID"""
   inst = crud.get_instalacion(db, instalacion_id=instalacion_id)
   if not inst:
     raise HTTPException(status_code=404, detail="Instalacion not found")
+
+  # Check location access via parent sector
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if allowed_ids is not None and inst.locacion_id:
+    sector = crud.get_sector(db, sector_id=inst.locacion_id)
+    if sector and not check_location_access(allowed_ids, sector.location_id):
+      raise HTTPException(status_code=403, detail="No access to this location")
 
   result = {
     "id": inst.id,
@@ -78,6 +91,9 @@ def create_instalacion(
     locacion = crud.get_sector(db, sector_id=instalacion.locacion_id)
     if not locacion:
       raise HTTPException(status_code=404, detail="Locacion not found")
+    allowed_ids = get_allowed_location_ids(db, current_user)
+    if not check_location_access(allowed_ids, locacion.location_id):
+      raise HTTPException(status_code=403, detail="No access to this location")
 
   db_inst = crud.create_instalacion(db, instalacion=instalacion)
   result = {
@@ -107,9 +123,16 @@ def update_instalacion(
     if not locacion:
       raise HTTPException(status_code=404, detail="Locacion not found")
 
-  db_inst = crud.update_instalacion(db, instalacion_id=instalacion_id, instalacion=instalacion)
-  if not db_inst:
+  existing = crud.get_instalacion(db, instalacion_id=instalacion_id)
+  if not existing:
     raise HTTPException(status_code=404, detail="Instalacion not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if existing.locacion_id:
+    parent_sector = crud.get_sector(db, sector_id=existing.locacion_id)
+    if parent_sector and not check_location_access(allowed_ids, parent_sector.location_id):
+      raise HTTPException(status_code=403, detail="No access to this location")
+
+  db_inst = crud.update_instalacion(db, instalacion_id=instalacion_id, instalacion=instalacion)
 
   result = {
     "id": db_inst.id,
@@ -132,8 +155,15 @@ def delete_instalacion(
   current_user: User = Depends(get_current_active_user)
 ):
   """Delete an instalacion"""
-  if not crud.delete_instalacion(db, instalacion_id=instalacion_id):
+  existing = crud.get_instalacion(db, instalacion_id=instalacion_id)
+  if not existing:
     raise HTTPException(status_code=404, detail="Instalacion not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if existing.locacion_id:
+    parent_sector = crud.get_sector(db, sector_id=existing.locacion_id)
+    if parent_sector and not check_location_access(allowed_ids, parent_sector.location_id):
+      raise HTTPException(status_code=403, detail="No access to this location")
+  crud.delete_instalacion(db, instalacion_id=instalacion_id)
   return None
 
 # ========== SECTORS ==========
@@ -144,13 +174,17 @@ def get_all_sectors(
   location_id: Optional[int] = Query(None, description="Filter sectors by location"),
   skip: int = 0,
   limit: int = 100,
-  db: Session = Depends(get_db)
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_active_user)
 ):
   """Get all sectors, optionally filtered by location"""
+  allowed_ids = get_allowed_location_ids(db, current_user)
   if location_id:
+    if not check_location_access(allowed_ids, location_id):
+      raise HTTPException(status_code=403, detail="No access to this location")
     sectors = crud.get_sectors_by_location(db, location_id=location_id)
   else:
-    sectors = crud.get_sectors(db, skip=skip, limit=limit)
+    sectors = crud.get_sectors(db, skip=skip, limit=limit, allowed_location_ids=allowed_ids)
 
   result = []
   for sector in sectors:
@@ -170,11 +204,19 @@ def get_all_sectors(
   return result
 
 @router.get("/sectors/{sector_id}", response_model=SectorResponse)
-def get_sector(sector_id: int, db: Session = Depends(get_db)):
+def get_sector(
+  sector_id: int,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_active_user)
+):
   """Get a specific sector by ID"""
   sector = crud.get_sector(db, sector_id=sector_id)
   if not sector:
     raise HTTPException(status_code=404, detail="Sector not found")
+
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, sector.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
 
   result = {
     "id": sector.id,
@@ -201,6 +243,10 @@ def create_sector(
     location = crud.get_location(db, location_id=sector.location_id)
     if not location:
       raise HTTPException(status_code=404, detail="Location not found")
+
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, sector.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
 
   db_sector = crud.create_sector(db, sector=sector)
   result = {
@@ -230,9 +276,14 @@ def update_sector(
     if not location:
       raise HTTPException(status_code=404, detail="Location not found")
 
-  db_sector = crud.update_sector(db, sector_id=sector_id, sector=sector)
-  if not db_sector:
+  existing = crud.get_sector(db, sector_id=sector_id)
+  if not existing:
     raise HTTPException(status_code=404, detail="Sector not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, existing.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
+
+  db_sector = crud.update_sector(db, sector_id=sector_id, sector=sector)
 
   result = {
     "id": db_sector.id,
@@ -255,8 +306,13 @@ def delete_sector(
   current_user: User = Depends(get_current_active_user)
 ):
   """Delete a sector"""
-  if not crud.delete_sector(db, sector_id=sector_id):
+  existing = crud.get_sector(db, sector_id=sector_id)
+  if not existing:
     raise HTTPException(status_code=404, detail="Sector not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, existing.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
+  crud.delete_sector(db, sector_id=sector_id)
   return None
 
 # ========== LOCATIONS ==========
@@ -265,17 +321,26 @@ def delete_sector(
 def get_all_locations(
   skip: int = 0,
   limit: int = 100,
-  db: Session = Depends(get_db)
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_active_user)
 ):
   """Get all locations"""
-  return crud.get_locations(db, skip=skip, limit=limit)
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  return crud.get_locations(db, skip=skip, limit=limit, allowed_location_ids=allowed_ids)
 
 @router.get("/{location_id}", response_model=LocationResponse)
-def get_location(location_id: int, db: Session = Depends(get_db)):
+def get_location(
+  location_id: int,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_active_user)
+):
   """Get a specific location by ID"""
   location = crud.get_location(db, location_id=location_id)
   if not location:
     raise HTTPException(status_code=404, detail="Location not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, location.id):
+    raise HTTPException(status_code=403, detail="No access to this location")
   return location
 
 @router.post("", response_model=LocationResponse, status_code=status.HTTP_201_CREATED)
@@ -285,7 +350,14 @@ def create_location(
   current_user: User = Depends(get_current_active_user)
 ):
   """Create a new location"""
-  return crud.create_location(db, location=location)
+  db_location = crud.create_location(db, location=location)
+  # Auto-assign the created location to the creator
+  from ..models.permissions import user_locations
+  db.execute(user_locations.insert().values(
+    user_id=current_user.id, location_id=db_location.id
+  ))
+  db.commit()
+  return db_location
 
 @router.put("/{location_id}", response_model=LocationResponse)
 def update_location(
@@ -295,9 +367,13 @@ def update_location(
   current_user: User = Depends(get_current_active_user)
 ):
   """Update an existing location"""
-  db_location = crud.update_location(db, location_id=location_id, location=location)
-  if not db_location:
+  existing = crud.get_location(db, location_id=location_id)
+  if not existing:
     raise HTTPException(status_code=404, detail="Location not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, existing.id):
+    raise HTTPException(status_code=403, detail="No access to this location")
+  db_location = crud.update_location(db, location_id=location_id, location=location)
   return db_location
 
 @router.delete("/{location_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -307,6 +383,11 @@ def delete_location(
   current_user: User = Depends(get_current_active_user)
 ):
   """Delete a location"""
-  if not crud.delete_location(db, location_id=location_id):
+  existing = crud.get_location(db, location_id=location_id)
+  if not existing:
     raise HTTPException(status_code=404, detail="Location not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, existing.id):
+    raise HTTPException(status_code=403, detail="No access to this location")
+  crud.delete_location(db, location_id=location_id)
   return None

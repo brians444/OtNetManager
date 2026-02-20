@@ -30,12 +30,13 @@ export interface DeviceInterface {
   ip_address: string | null;
   mac_address: string | null;
   subnet_id: number | null;
-  netmask: string | null;
-  default_gateway: string | null;
   is_primary: boolean;
   description: string | null;
   created_at: string;
   subnet_name: string | null;
+  subnet_netmask: string | null;
+  subnet_gateway: string | null;
+  subnet_network_level_name: string | null;
 }
 
 export interface DeviceInterfaceCreate {
@@ -43,8 +44,6 @@ export interface DeviceInterfaceCreate {
   ip_address?: string | null;
   mac_address?: string | null;
   subnet_id?: number | null;
-  netmask?: string | null;
-  default_gateway?: string | null;
   is_primary?: boolean;
   description?: string | null;
 }
@@ -54,8 +53,6 @@ export interface DeviceInterfaceUpdate {
   ip_address?: string | null;
   mac_address?: string | null;
   subnet_id?: number | null;
-  netmask?: string | null;
-  default_gateway?: string | null;
   is_primary?: boolean;
   description?: string | null;
 }
@@ -71,7 +68,6 @@ export interface Device {
   model: string | null;
   brand: string | null;
   asset_type: number | null;
-  network_level: number | null;
   is_public: boolean;
   access_level: string;
   created_by: number;
@@ -99,7 +95,6 @@ export interface DeviceCreate {
   model?: string | null;
   brand?: string | null;
   asset_type?: number | null;
-  network_level?: number | null;
   is_public?: boolean;
   access_level?: string;
 }
@@ -114,7 +109,6 @@ export interface DeviceUpdate {
   model?: string | null;
   brand?: string | null;
   asset_type?: number | null;
-  network_level?: number | null;
   is_public?: boolean;
   access_level?: string;
 }
@@ -122,7 +116,6 @@ export interface DeviceUpdate {
 export interface Subnet {
   id: number;
   name: string;
-  location: string;
   location_id: number | null;
   network_level_id: number | null;
   subnet: string;
@@ -137,7 +130,6 @@ export interface Subnet {
 
 export interface SubnetCreate {
   name: string;
-  location?: string;
   location_id?: number | null;
   network_level_id?: number | null;
   subnet: string;
@@ -148,7 +140,6 @@ export interface SubnetCreate {
 
 export interface SubnetUpdate {
   name?: string;
-  location?: string;
   location_id?: number | null;
   network_level_id?: number | null;
   subnet?: string;
@@ -400,7 +391,6 @@ export interface QuickAddDeviceRequest {
   subnet_id: number;
   hostname?: string;
   asset_type?: number;
-  network_level?: number;
 }
 
 // Permission & Role Types
@@ -446,6 +436,19 @@ export interface UserPermissions {
   user_id: number;
   username: string;
   permissions: string[];
+}
+
+export interface UserLocationAssign {
+  location_ids: number[];
+}
+
+export interface UserWithLocations {
+  id: number;
+  username: string;
+  email: string;
+  is_active: boolean;
+  is_admin: boolean;
+  locations: Location[];
 }
 
 export interface MyPermissions {

@@ -183,7 +183,7 @@ export default function SubnetsPage() {
             {subnets?.map((subnet) => (
               <TableRow key={subnet.id} className={tableStyles[tableStyle].rowClass}>
                 <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{subnet.name}</TableCell>
-                <TableCell className={tableStyles[tableStyle].cellClass}>{subnet.location_name || subnet.location || "-"}</TableCell>
+                <TableCell className={tableStyles[tableStyle].cellClass}>{subnet.location_name || "-"}</TableCell>
                 <TableCell className={tableStyles[tableStyle].cellClass}>{subnet.network_level_name || "-"}</TableCell>
                 <TableCell className={`font-mono ${tableStyles[tableStyle].cellClass}`}>{subnet.subnet}</TableCell>
                 <TableCell className={tableStyles[tableStyle].cellClass}>{subnet.default_gateway}</TableCell>

@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Optional
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
@@ -67,6 +67,29 @@ def get_user_permissions(db: Session, user_id: int) -> List[str]:
     .all()
   )
   return [p[0] for p in perms]
+
+def get_allowed_location_ids(db: Session, user) -> Optional[List[int]]:
+  """Get list of location IDs a user can access.
+  Returns None if no restriction (admin or no assignments).
+  Returns list of IDs if user has specific assignments."""
+  if user.is_admin:
+    return None
+  from ..models.permissions import user_locations
+  rows = db.query(user_locations.c.location_id).filter(
+    user_locations.c.user_id == user.id
+  ).all()
+  if not rows:
+    return None
+  return [r[0] for r in rows]
+
+def check_location_access(allowed_ids: Optional[List[int]], resource_location_id: Optional[int]) -> bool:
+  """Check if user can access a resource given its location_id.
+  None allowed_ids = unrestricted. None resource_location_id = visible to all."""
+  if allowed_ids is None:
+    return True
+  if resource_location_id is None:
+    return True
+  return resource_location_id in allowed_ids
 
 def require_permission(permission_name: str):
   """Dependency factory that checks if user has a specific permission"""

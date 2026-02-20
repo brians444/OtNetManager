@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
 from ..core.database import get_db
-from ..core.deps import get_current_active_user, get_current_admin_user
+from ..core.deps import get_current_active_user, get_current_admin_user, get_allowed_location_ids, check_location_access
 from ..crud import crud
 from ..schemas.schemas import (
   SwitchCreate, SwitchUpdate, SwitchResponse,
@@ -46,21 +46,30 @@ def delete_switch_port(
 def get_all_switches(
   skip: int = 0,
   limit: int = 100,
-  db: Session = Depends(get_db)
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_active_user)
 ):
   """Get all switches"""
-  switches = crud.get_switches(db, skip=skip, limit=limit)
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  switches = crud.get_switches(db, skip=skip, limit=limit, allowed_location_ids=allowed_ids)
   result = []
   for sw in switches:
     result.append(_build_switch_response(db, sw))
   return result
 
 @router.get("/{switch_id}", response_model=SwitchResponse)
-def get_switch(switch_id: int, db: Session = Depends(get_db)):
+def get_switch(
+  switch_id: int,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_active_user)
+):
   """Get a specific switch by ID"""
   sw = crud.get_switch(db, switch_id=switch_id)
   if not sw:
     raise HTTPException(status_code=404, detail="Switch not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, sw.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
   return _build_switch_response(db, sw)
 
 @router.post("", response_model=SwitchResponse, status_code=status.HTTP_201_CREATED)
@@ -74,6 +83,10 @@ def create_switch(
     location = crud.get_location(db, location_id=switch.location_id)
     if not location:
       raise HTTPException(status_code=404, detail="Location not found")
+
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, switch.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
 
   db_switch = crud.create_switch(db, switch=switch)
   return _build_switch_response(db, db_switch)
@@ -91,9 +104,14 @@ def update_switch(
     if not location:
       raise HTTPException(status_code=404, detail="Location not found")
 
-  db_switch = crud.update_switch(db, switch_id=switch_id, switch=switch)
-  if not db_switch:
+  existing = crud.get_switch(db, switch_id=switch_id)
+  if not existing:
     raise HTTPException(status_code=404, detail="Switch not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, existing.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
+
+  db_switch = crud.update_switch(db, switch_id=switch_id, switch=switch)
   return _build_switch_response(db, db_switch)
 
 @router.delete("/{switch_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -103,8 +121,13 @@ def delete_switch(
   current_user: User = Depends(get_current_admin_user)
 ):
   """Delete a switch"""
-  if not crud.delete_switch(db, switch_id=switch_id):
+  existing = crud.get_switch(db, switch_id=switch_id)
+  if not existing:
     raise HTTPException(status_code=404, detail="Switch not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, existing.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
+  crud.delete_switch(db, switch_id=switch_id)
   return None
 
 # ========== SWITCH PORTS (nested under switch) ==========

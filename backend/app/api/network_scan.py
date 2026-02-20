@@ -113,7 +113,6 @@ def quick_add_device(
     name=body.name,
     hostname=body.hostname,
     asset_type=body.asset_type,
-    network_level=body.network_level,
     created_by=current_user.id
   )
   db.add(db_device)
@@ -125,8 +124,6 @@ def quick_add_device(
     name=body.interface_name,
     ip_address=body.ip_address,
     subnet_id=body.subnet_id,
-    netmask=db_subnet.netmask,
-    default_gateway=db_subnet.default_gateway,
     is_primary=True,
   )
   db.add(db_iface)

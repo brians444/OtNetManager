@@ -4,12 +4,14 @@ from typing import List
 
 from ..core.database import get_db
 from ..core.deps import get_current_admin_user, get_current_active_user, get_user_permissions
-from ..models.permissions import Permission, Role, role_permissions, user_roles
+from ..models.permissions import Permission, Role, role_permissions, user_roles, user_locations
 from ..models.user import User
 from ..schemas.schemas import (
   PermissionResponse, RoleCreate, RoleUpdate, RoleResponse,
-  UserRoleAssign, UserWithRolesResponse, UserPermissionsResponse
+  UserRoleAssign, UserWithRolesResponse, UserPermissionsResponse,
+  UserLocationAssign, UserWithLocationsResponse
 )
+from ..models.user import Location
 
 router = APIRouter()
 
@@ -194,4 +196,73 @@ def get_my_permissions(
     "username": current_user.username,
     "is_admin": current_user.is_admin,
     "permissions": perms
+  }
+
+# ========== USER-LOCATION ASSIGNMENTS ==========
+
+@router.get("/users/{user_id}/locations", response_model=UserWithLocationsResponse)
+def get_user_locations(
+  user_id: int,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_active_user)
+):
+  """Get a user with their assigned locations"""
+  user = db.query(User).filter(User.id == user_id).first()
+  if not user:
+    raise HTTPException(status_code=404, detail="User not found")
+
+  locations = (
+    db.query(Location)
+    .join(user_locations, Location.id == user_locations.c.location_id)
+    .filter(user_locations.c.user_id == user_id)
+    .all()
+  )
+
+  return {
+    "id": user.id,
+    "username": user.username,
+    "email": user.email,
+    "is_active": user.is_active,
+    "is_admin": user.is_admin,
+    "locations": locations,
+  }
+
+@router.put("/users/{user_id}/locations", response_model=UserWithLocationsResponse)
+def assign_user_locations(
+  user_id: int,
+  body: UserLocationAssign,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_admin_user)
+):
+  """Assign locations to a user (admin only). Replaces all existing assignments."""
+  user = db.query(User).filter(User.id == user_id).first()
+  if not user:
+    raise HTTPException(status_code=404, detail="User not found")
+
+  # Clear existing location assignments
+  db.execute(user_locations.delete().where(user_locations.c.user_id == user_id))
+
+  # Assign new locations
+  for loc_id in body.location_ids:
+    location = db.query(Location).filter(Location.id == loc_id).first()
+    if location:
+      db.execute(user_locations.insert().values(user_id=user_id, location_id=loc_id))
+
+  db.commit()
+
+  # Return updated user with locations
+  locations = (
+    db.query(Location)
+    .join(user_locations, Location.id == user_locations.c.location_id)
+    .filter(user_locations.c.user_id == user_id)
+    .all()
+  )
+
+  return {
+    "id": user.id,
+    "username": user.username,
+    "email": user.email,
+    "is_active": user.is_active,
+    "is_admin": user.is_admin,
+    "locations": locations,
   }

@@ -18,6 +18,14 @@ user_roles = Table(
   Column('role_id', Integer, ForeignKey('roles.id', ondelete='CASCADE'), primary_key=True),
 )
 
+# Association table: user <-> location (location-based access control)
+user_locations = Table(
+  'user_locations',
+  Base.metadata,
+  Column('user_id', Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True),
+  Column('location_id', Integer, ForeignKey('locations.id', ondelete='CASCADE'), primary_key=True),
+)
+
 class Permission(Base):
   __tablename__ = "permissions"
 

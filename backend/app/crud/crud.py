@@ -1,4 +1,5 @@
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 from typing import Optional, List
 from ..models.user import User, Device, DeviceInterface, Credential, AssetType, NetworkLevel, Subnet, Location, Sector, Instalacion, Switch, Vlan, SwitchPort
 
@@ -34,8 +35,11 @@ def delete_user(db: Session, user_id: int) -> bool:
     return True
   return False
 
-def get_devices(db: Session, skip: int = 0, limit: int = 100) -> List[Device]:
-  return db.query(Device).offset(skip).limit(limit).all()
+def get_devices(db: Session, skip: int = 0, limit: int = 100, allowed_location_ids: Optional[List[int]] = None) -> List[Device]:
+  query = db.query(Device)
+  if allowed_location_ids is not None:
+    query = query.filter(or_(Device.location_id.in_(allowed_location_ids), Device.location_id.is_(None)))
+  return query.offset(skip).limit(limit).all()
 
 def get_device(db: Session, device_id: int) -> Optional[Device]:
   return db.query(Device).filter(Device.id == device_id).first()
@@ -127,8 +131,11 @@ def delete_network_level(db: Session, network_level_id: int) -> bool:
     return True
   return False
 
-def get_subnets(db: Session, skip: int = 0, limit: int = 100) -> List[Subnet]:
-  return db.query(Subnet).offset(skip).limit(limit).all()
+def get_subnets(db: Session, skip: int = 0, limit: int = 100, allowed_location_ids: Optional[List[int]] = None) -> List[Subnet]:
+  query = db.query(Subnet)
+  if allowed_location_ids is not None:
+    query = query.filter(or_(Subnet.location_id.in_(allowed_location_ids), Subnet.location_id.is_(None)))
+  return query.offset(skip).limit(limit).all()
 
 def get_subnet(db: Session, subnet_id: int) -> Optional[Subnet]:
   return db.query(Subnet).filter(Subnet.id == subnet_id).first()
@@ -158,8 +165,11 @@ def delete_subnet(db: Session, subnet_id: int) -> bool:
     return True
   return False
 
-def get_locations(db: Session, skip: int = 0, limit: int = 100) -> List[Location]:
-  return db.query(Location).offset(skip).limit(limit).all()
+def get_locations(db: Session, skip: int = 0, limit: int = 100, allowed_location_ids: Optional[List[int]] = None) -> List[Location]:
+  query = db.query(Location)
+  if allowed_location_ids is not None:
+    query = query.filter(Location.id.in_(allowed_location_ids))
+  return query.offset(skip).limit(limit).all()
 
 def get_location(db: Session, location_id: int) -> Optional[Location]:
   return db.query(Location).filter(Location.id == location_id).first()
@@ -189,8 +199,11 @@ def delete_location(db: Session, location_id: int) -> bool:
     return True
   return False
 
-def get_sectors(db: Session, skip: int = 0, limit: int = 100) -> List[Sector]:
-  return db.query(Sector).offset(skip).limit(limit).all()
+def get_sectors(db: Session, skip: int = 0, limit: int = 100, allowed_location_ids: Optional[List[int]] = None) -> List[Sector]:
+  query = db.query(Sector)
+  if allowed_location_ids is not None:
+    query = query.filter(or_(Sector.location_id.in_(allowed_location_ids), Sector.location_id.is_(None)))
+  return query.offset(skip).limit(limit).all()
 
 def get_sectors_by_location(db: Session, location_id: int) -> List[Sector]:
   return db.query(Sector).filter(Sector.location_id == location_id).all()
@@ -225,8 +238,13 @@ def delete_sector(db: Session, sector_id: int) -> bool:
 
 # ========== INSTALACIONES ==========
 
-def get_instalaciones(db: Session, skip: int = 0, limit: int = 100) -> List[Instalacion]:
-  return db.query(Instalacion).offset(skip).limit(limit).all()
+def get_instalaciones(db: Session, skip: int = 0, limit: int = 100, allowed_location_ids: Optional[List[int]] = None) -> List[Instalacion]:
+  query = db.query(Instalacion)
+  if allowed_location_ids is not None:
+    query = query.join(Sector, Instalacion.locacion_id == Sector.id).filter(
+      or_(Sector.location_id.in_(allowed_location_ids), Sector.location_id.is_(None))
+    )
+  return query.offset(skip).limit(limit).all()
 
 def get_instalaciones_by_locacion(db: Session, locacion_id: int) -> List[Instalacion]:
   return db.query(Instalacion).filter(Instalacion.locacion_id == locacion_id).all()
@@ -266,8 +284,11 @@ def get_subnets_by_location(db: Session, location_id: int) -> List[Subnet]:
 
 # ========== SWITCHES ==========
 
-def get_switches(db: Session, skip: int = 0, limit: int = 100) -> List[Switch]:
-  return db.query(Switch).offset(skip).limit(limit).all()
+def get_switches(db: Session, skip: int = 0, limit: int = 100, allowed_location_ids: Optional[List[int]] = None) -> List[Switch]:
+  query = db.query(Switch)
+  if allowed_location_ids is not None:
+    query = query.filter(or_(Switch.location_id.in_(allowed_location_ids), Switch.location_id.is_(None)))
+  return query.offset(skip).limit(limit).all()
 
 def get_switch(db: Session, switch_id: int) -> Optional[Switch]:
   return db.query(Switch).filter(Switch.id == switch_id).first()

@@ -438,7 +438,6 @@ export default function DevicesPage() {
                 <TableHead className={tableStyles[tableStyle].cellClass}>Hostname</TableHead>
                 <TableHead className={tableStyles[tableStyle].cellClass}>Estado</TableHead>
                 <TableHead className={tableStyles[tableStyle].cellClass}>Tipo</TableHead>
-                <TableHead className={tableStyles[tableStyle].cellClass}>Nivel</TableHead>
                 <TableHead className={tableStyles[tableStyle].cellClass}>Subred</TableHead>
                 <TableHead className={tableStyles[tableStyle].cellClass}>Ubicación</TableHead>
                 <TableHead className={tableStyles[tableStyle].cellClass}>Locación</TableHead>
@@ -476,7 +475,6 @@ export default function DevicesPage() {
                     )}
                   </TableCell>
                   <TableCell className={tableStyles[tableStyle].cellClass}>{device.asset_type_name || "-"}</TableCell>
-                  <TableCell className={tableStyles[tableStyle].cellClass}>{device.network_level_name || "-"}</TableCell>
                   <TableCell className={tableStyles[tableStyle].cellClass}>{device.primary_subnet_name || "-"}</TableCell>
                   <TableCell className={tableStyles[tableStyle].cellClass}>{device.location_name || "-"}</TableCell>
                   <TableCell className={tableStyles[tableStyle].cellClass}>{device.sector_name || "-"}</TableCell>
@@ -647,7 +645,6 @@ export default function DevicesPage() {
               <h2 className="text-xl font-bold mb-4">Nuevo Dispositivo</h2>
               <CreateDeviceForm
                 assetTypes={assetTypes || []}
-                networkLevels={networkLevels || []}
                 locations={locations || []}
                 sectors={sectors || []}
                 instalaciones={instalaciones || []}
@@ -668,7 +665,6 @@ export default function DevicesPage() {
               <EditDeviceForm
                 device={selectedDevice}
                 assetTypes={assetTypes || []}
-                networkLevels={networkLevels || []}
                 locations={locations || []}
                 sectors={sectors || []}
                 instalaciones={instalaciones || []}
@@ -727,7 +723,7 @@ export default function DevicesPage() {
                         <TableCell className="font-mono">{iface.ip_address || "-"}</TableCell>
                         <TableCell className="font-mono text-xs">{iface.mac_address || "-"}</TableCell>
                         <TableCell>{iface.subnet_name || "-"}</TableCell>
-                        <TableCell className="font-mono">{iface.default_gateway || "-"}</TableCell>
+                        <TableCell className="font-mono">{iface.subnet_gateway || "-"}</TableCell>
                         <TableCell>
                           {iface.is_primary ? (
                             <Badge className="bg-yellow-500/15 text-yellow-700 border-yellow-300">
@@ -868,7 +864,7 @@ export default function DevicesPage() {
   );
 }
 
-function CreateDeviceForm({ onSuccess, onCancel, assetTypes, networkLevels, locations, sectors, instalaciones }: { onSuccess: () => void; onCancel: () => void; assetTypes: AssetType[]; networkLevels: NetworkLevel[]; locations: LocationType[]; sectors: Sector[]; instalaciones: Instalacion[] }) {
+function CreateDeviceForm({ onSuccess, onCancel, assetTypes, locations, sectors, instalaciones }: { onSuccess: () => void; onCancel: () => void; assetTypes: AssetType[]; locations: LocationType[]; sectors: Sector[]; instalaciones: Instalacion[] }) {
   const [formData, setFormData] = useState({
     name: "",
     hostname: "",
@@ -879,7 +875,6 @@ function CreateDeviceForm({ onSuccess, onCancel, assetTypes, networkLevels, loca
     model: null as string | null,
     brand: null as string | null,
     asset_type: null as number | null,
-    network_level: null as number | null,
   });
 
   const mutation = useMutation({
@@ -1010,19 +1005,6 @@ function CreateDeviceForm({ onSuccess, onCancel, assetTypes, networkLevels, loca
           </Select>
         </div>
         <div>
-          <label className="text-sm font-medium">Nivel de Red</label>
-          <Select value={formData.network_level?.toString() || ""} onValueChange={(value) => setFormData({ ...formData, network_level: value ? parseInt(value) : null })}>
-            <SelectTrigger>
-              <SelectValue placeholder="Seleccionar nivel" />
-            </SelectTrigger>
-            <SelectContent>
-              {networkLevels.map((nl) => (
-                <SelectItem key={nl.id} value={nl.id.toString()}>{nl.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
           <label className="text-sm font-medium">Model</label>
           <Input
             value={formData.model || ""}
@@ -1059,14 +1041,13 @@ function CreateDeviceForm({ onSuccess, onCancel, assetTypes, networkLevels, loca
   );
 }
 
-function EditDeviceForm({ device, onSuccess, onCancel, assetTypes, networkLevels, locations, sectors, instalaciones }: { device: Device; onSuccess: () => void; onCancel: () => void; assetTypes: AssetType[]; networkLevels: NetworkLevel[]; locations: LocationType[]; sectors: Sector[]; instalaciones: Instalacion[] }) {
+function EditDeviceForm({ device, onSuccess, onCancel, assetTypes, locations, sectors, instalaciones }: { device: Device; onSuccess: () => void; onCancel: () => void; assetTypes: AssetType[]; locations: LocationType[]; sectors: Sector[]; instalaciones: Instalacion[] }) {
   const [formData, setFormData] = useState({
     name: device.name,
     hostname: device.hostname || null,
     model: device.model || null,
     brand: device.brand || null,
     asset_type: device.asset_type || null,
-    network_level: device.network_level || null,
     location_id: device.location_id || null,
     sector_id: device.sector_id || null,
     instalacion_id: device.instalacion_id || null,
@@ -1201,19 +1182,6 @@ function EditDeviceForm({ device, onSuccess, onCancel, assetTypes, networkLevels
           </Select>
         </div>
         <div>
-          <label className="text-sm font-medium">Nivel de Red</label>
-          <Select value={formData.network_level?.toString() || ""} onValueChange={(value) => setFormData({ ...formData, network_level: value ? parseInt(value) : null })}>
-            <SelectTrigger>
-              <SelectValue placeholder="Seleccionar nivel" />
-            </SelectTrigger>
-            <SelectContent>
-              {networkLevels.map((nl) => (
-                <SelectItem key={nl.id} value={nl.id.toString()}>{nl.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
           <label className="text-sm font-medium">Model</label>
           <Input
             value={formData.model || ""}
@@ -1262,8 +1230,6 @@ function InterfaceForm({ deviceId, existingInterface, subnets, onSuccess, onCanc
     ip_address: existingInterface?.ip_address || "",
     mac_address: existingInterface?.mac_address || "",
     subnet_id: existingInterface?.subnet_id || null as number | null,
-    netmask: existingInterface?.netmask || "",
-    default_gateway: existingInterface?.default_gateway || "",
     is_primary: existingInterface?.is_primary || false,
     description: existingInterface?.description || "",
   });
@@ -1291,8 +1257,6 @@ function InterfaceForm({ deviceId, existingInterface, subnets, onSuccess, onCanc
         ip_address: formData.ip_address || null,
         mac_address: formData.mac_address || null,
         subnet_id: formData.subnet_id,
-        netmask: formData.netmask || null,
-        default_gateway: formData.default_gateway || null,
         is_primary: formData.is_primary,
         description: formData.description || null,
       };
@@ -1329,12 +1293,9 @@ function InterfaceForm({ deviceId, existingInterface, subnets, onSuccess, onCanc
             value={formData.subnet_id?.toString() || ""}
             onValueChange={(value) => {
               const subnetId = value ? parseInt(value) : null;
-              const selectedSubnet = subnets.find(s => s.id === subnetId);
               setFormData({
                 ...formData,
                 subnet_id: subnetId,
-                netmask: selectedSubnet?.netmask || formData.netmask,
-                default_gateway: selectedSubnet?.default_gateway || formData.default_gateway,
                 ip_address: "",
               });
               if (subnetId) {
@@ -1422,22 +1383,6 @@ function InterfaceForm({ deviceId, existingInterface, subnets, onSuccess, onCanc
             placeholder="00:11:22:33:44:55"
             value={formData.mac_address}
             onChange={(e) => setFormData({ ...formData, mac_address: e.target.value })}
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">Netmask</label>
-          <Input
-            placeholder="255.255.255.0"
-            value={formData.netmask}
-            onChange={(e) => setFormData({ ...formData, netmask: e.target.value })}
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">Default Gateway</label>
-          <Input
-            placeholder="192.168.1.254"
-            value={formData.default_gateway}
-            onChange={(e) => setFormData({ ...formData, default_gateway: e.target.value })}
           />
         </div>
         <div className="flex items-center gap-2 pt-6">

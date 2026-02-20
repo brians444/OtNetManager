@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { roleService, authService } from "@/lib/services";
-import { Role, Permission } from "@/types";
+import { roleService, authService, locationService } from "@/lib/services";
+import { Role, Permission, Location } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,7 +12,7 @@ import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Plus, Pencil, Trash2, Shield, Users, KeyRound, X } from "lucide-react";
+import { Plus, Pencil, Trash2, Shield, Users, KeyRound, X, MapPin } from "lucide-react";
 import { useTranslation } from "@/i18n/i18n-provider";
 
 const CATEGORY_LABEL_KEYS: Record<string, string> = {
@@ -39,7 +39,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   admin: "bg-red-500/15 text-red-700 border-red-300",
 };
 
-type Tab = "roles" | "assign";
+type Tab = "roles" | "assign" | "locations";
 
 export default function RolesPage() {
   const { t } = useTranslation();
@@ -49,12 +49,14 @@ export default function RolesPage() {
   const [editingRole, setEditingRole] = useState<Role | null>(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState<Role | null>(null);
   const [showAssignDialog, setShowAssignDialog] = useState<{ userId: number; username: string } | null>(null);
+  const [showLocationDialog, setShowLocationDialog] = useState<{ userId: number; username: string } | null>(null);
 
   // Form state
   const [formName, setFormName] = useState("");
   const [formDescription, setFormDescription] = useState("");
   const [formPermissions, setFormPermissions] = useState<number[]>([]);
   const [assignRoleIds, setAssignRoleIds] = useState<number[]>([]);
+  const [assignLocationIds, setAssignLocationIds] = useState<number[]>([]);
 
   const [error, setError] = useState("");
   const { tableStyle, setTableStyle } = useTableStyle();
@@ -73,6 +75,11 @@ export default function RolesPage() {
   const { data: users } = useQuery({
     queryKey: ["users"],
     queryFn: () => authService.getUsers(),
+  });
+
+  const { data: allLocations } = useQuery({
+    queryKey: ["locations"],
+    queryFn: () => locationService.getLocations(),
   });
 
   // Mutations
@@ -123,6 +130,19 @@ export default function RolesPage() {
     },
     onError: (err: any) => {
       setError(err.response?.data?.detail || "Error al asignar roles");
+    },
+  });
+
+  const assignLocationMutation = useMutation({
+    mutationFn: ({ userId, locationIds }: { userId: number; locationIds: number[] }) =>
+      roleService.assignUserLocations(userId, locationIds),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["users"] });
+      queryClient.invalidateQueries({ queryKey: ["user-locations"] });
+      setShowLocationDialog(null);
+    },
+    onError: (err: any) => {
+      setError(err.response?.data?.detail || "Error al asignar ubicaciones");
     },
   });
 
@@ -196,6 +216,31 @@ export default function RolesPage() {
   const togglePermission = (permId: number) => {
     setFormPermissions((prev) =>
       prev.includes(permId) ? prev.filter((id) => id !== permId) : [...prev, permId]
+    );
+  };
+
+  const openLocationAssign = async (userId: number, username: string) => {
+    setError("");
+    try {
+      const userWithLocs = await roleService.getUserLocations(userId);
+      setAssignLocationIds(userWithLocs.locations.map((l) => l.id));
+    } catch {
+      setAssignLocationIds([]);
+    }
+    setShowLocationDialog({ userId, username });
+  };
+
+  const handleAssignLocations = () => {
+    if (!showLocationDialog) return;
+    assignLocationMutation.mutate({
+      userId: showLocationDialog.userId,
+      locationIds: assignLocationIds,
+    });
+  };
+
+  const toggleAssignLocation = (locationId: number) => {
+    setAssignLocationIds((prev) =>
+      prev.includes(locationId) ? prev.filter((id) => id !== locationId) : [...prev, locationId]
     );
   };
 
@@ -293,6 +338,13 @@ export default function RolesPage() {
             <Users className="h-4 w-4 mr-2" />
             {t("roles.assignTab")}
           </Button>
+          <Button
+            variant={activeTab === "locations" ? "default" : "outline"}
+            onClick={() => setActiveTab("locations")}
+          >
+            <MapPin className="h-4 w-4 mr-2" />
+            Ubicaciones
+          </Button>
         </div>
 
         {/* ===== ROLES TAB ===== */}
@@ -380,6 +432,68 @@ export default function RolesPage() {
             </Table>
           </div>
         )}
+
+        {/* ===== LOCATIONS TAB ===== */}
+        {activeTab === "locations" && (
+          <div className="border rounded-md overflow-hidden">
+            <Table className={tableStyles[tableStyle].tableClass}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className={tableStyles[tableStyle].cellClass}>{t("users.user")}</TableHead>
+                  <TableHead className={tableStyles[tableStyle].cellClass}>{t("users.email")}</TableHead>
+                  <TableHead className={tableStyles[tableStyle].cellClass}>{t("common.admin")}</TableHead>
+                  <TableHead className={tableStyles[tableStyle].cellClass}>Ubicaciones</TableHead>
+                  <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>{t("common.actions")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {users?.map((user) => (
+                  <UserLocationRow key={user.id} user={user} onAssign={openLocationAssign} tableStyle={tableStyle} />
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+
+        {/* ===== LOCATION ASSIGN DIALOG ===== */}
+        <Dialog open={!!showLocationDialog} onOpenChange={(open) => !open && setShowLocationDialog(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Asignar ubicaciones a: {showLocationDialog?.username || ""}</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3">
+              {error && (
+                <div className="bg-destructive/15 text-destructive px-4 py-2 rounded text-sm">{error}</div>
+              )}
+              <p className="text-sm text-muted-foreground">
+                Sin ubicaciones asignadas = acceso a todas. Con ubicaciones asignadas = solo ve datos de esas ubicaciones.
+              </p>
+              {allLocations?.map((loc) => (
+                <label key={loc.id} className="flex items-center gap-3 p-2 border rounded cursor-pointer hover:bg-muted/50">
+                  <Checkbox
+                    checked={assignLocationIds.includes(loc.id)}
+                    onCheckedChange={() => toggleAssignLocation(loc.id)}
+                  />
+                  <div>
+                    <span className="font-medium">{loc.name}</span>
+                    {loc.description && (
+                      <p className="text-xs text-muted-foreground">{loc.description}</p>
+                    )}
+                  </div>
+                </label>
+              ))}
+              {(!allLocations || allLocations.length === 0) && (
+                <p className="text-sm text-muted-foreground">No hay ubicaciones disponibles.</p>
+              )}
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowLocationDialog(null)}>{t("common.cancel")}</Button>
+              <Button onClick={handleAssignLocations} disabled={assignLocationMutation.isPending}>
+                {assignLocationMutation.isPending ? "Guardando..." : "Guardar"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {/* ===== CREATE DIALOG ===== */}
         <Dialog open={showCreateDialog} onOpenChange={setShowCreateDialog}>
@@ -548,6 +662,50 @@ function UserRow({ user, onAssign, tableStyle }: { user: any; onAssign: (userId:
             {t("roles.rolesTab")}
           </Button>
         </div>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+// Separate component for user location row
+function UserLocationRow({ user, onAssign, tableStyle }: { user: any; onAssign: (userId: number, username: string) => void; tableStyle: keyof typeof tableStyles }) {
+  const { t } = useTranslation();
+  const { data: userLocations } = useQuery({
+    queryKey: ["user-locations", user.id],
+    queryFn: () => roleService.getUserLocations(user.id),
+  });
+
+  return (
+    <TableRow className={tableStyles[tableStyle].rowClass}>
+      <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{user.username}</TableCell>
+      <TableCell className={tableStyles[tableStyle].cellClass}>{user.email}</TableCell>
+      <TableCell className={tableStyles[tableStyle].cellClass}>
+        {user.is_admin ? (
+          <Badge className="bg-primary">Admin</Badge>
+        ) : (
+          <Badge variant="outline">No</Badge>
+        )}
+      </TableCell>
+      <TableCell className={tableStyles[tableStyle].cellClass}>
+        <div className="flex flex-wrap gap-1">
+          {user.is_admin ? (
+            <Badge variant="outline" className="bg-blue-500/15 text-blue-700 border-blue-300">Todas (Admin)</Badge>
+          ) : !userLocations?.locations || userLocations.locations.length === 0 ? (
+            <Badge variant="outline" className="bg-green-500/15 text-green-700 border-green-300">Todas</Badge>
+          ) : (
+            userLocations.locations.map((loc) => (
+              <Badge key={loc.id} variant="secondary" className="text-xs">
+                {loc.name}
+              </Badge>
+            ))
+          )}
+        </div>
+      </TableCell>
+      <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
+        <Button variant="outline" size="sm" onClick={() => onAssign(user.id, user.username)}>
+          <MapPin className="h-4 w-4 mr-1" />
+          Asignar
+        </Button>
       </TableCell>
     </TableRow>
   );

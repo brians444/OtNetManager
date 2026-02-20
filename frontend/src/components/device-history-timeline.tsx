@@ -26,7 +26,6 @@ const FIELD_LABEL_KEYS: Record<string, string> = {
   brand: "history.fieldLabels.brand",
   detail: "history.fieldLabels.detail",
   asset_type: "history.fieldLabels.asset_type",
-  network_level: "history.fieldLabels.network_level",
   location_id: "history.fieldLabels.location_id",
   sector_id: "history.fieldLabels.sector_id",
   instalacion_id: "history.fieldLabels.instalacion_id",

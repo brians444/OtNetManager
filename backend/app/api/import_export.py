@@ -21,13 +21,13 @@ SUPPORTED_ENTITIES = {
     "devices": {
         "model": "Device",
         "required_fields": ["name"],
-        "optional_fields": ["hostname", "location_id", "sector_id", "instalacion_id", "detail", "model", "brand", "asset_type", "network_level"],
+        "optional_fields": ["hostname", "location_id", "sector_id", "instalacion_id", "detail", "model", "brand", "asset_type"],
         "table": "devices"
     },
     "subnets": {
         "model": "Subnet",
         "required_fields": ["name", "subnet", "max_devices"],
-        "optional_fields": ["location", "location_id", "network_level_id", "default_gateway", "netmask"],
+        "optional_fields": ["location_id", "network_level_id", "default_gateway", "netmask"],
         "table": "subnets"
     },
     "users": {
@@ -57,7 +57,7 @@ SUPPORTED_ENTITIES = {
     "interfaces": {
         "model": "DeviceInterface",
         "required_fields": ["device_id", "name"],
-        "optional_fields": ["ip_address", "mac_address", "subnet_id", "netmask", "default_gateway", "is_primary", "description"],
+        "optional_fields": ["ip_address", "mac_address", "subnet_id", "is_primary", "description"],
         "table": "device_interfaces"
     },
     "switches": {
@@ -415,7 +415,7 @@ async def import_data(
             elif entity_type == "subnets":
                 int_fields = {"max_devices", "location_id", "network_level_id"}
             elif entity_type == "devices":
-                int_fields = {"location_id", "sector_id", "instalacion_id", "asset_type", "network_level"}
+                int_fields = {"location_id", "sector_id", "instalacion_id", "asset_type"}
 
             for row_data in valid_data:
                 try:

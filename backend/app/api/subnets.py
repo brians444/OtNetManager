@@ -12,7 +12,7 @@ from ..crud.crud import (
   get_subnets, get_subnet, create_subnet, update_subnet, delete_subnet,
   get_subnets_by_location, get_location, get_network_level
 )
-from ..core.deps import get_current_active_user
+from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access
 from ..models.user import DeviceInterface, Device
 from ..utils.network import get_all_ips_in_subnet, get_used_ips_in_subnet, get_free_ips_in_subnet, is_ip_in_subnet, ping_multiple_hosts
 
@@ -23,7 +23,6 @@ def enrich_subnet(subnet, db: Session) -> dict:
   subnet_dict = {
     "id": subnet.id,
     "name": subnet.name,
-    "location": subnet.location,
     "location_id": subnet.location_id,
     "network_level_id": subnet.network_level_id,
     "subnet": subnet.subnet,
@@ -52,6 +51,9 @@ def get_subnets_by_location_endpoint(
   current_user = Depends(get_current_active_user)
 ):
   """Get subnets filtered by location"""
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
   subnets = get_subnets_by_location(db, location_id=location_id)
   return [enrich_subnet(s, db) for s in subnets]
 
@@ -62,7 +64,8 @@ def get_subnet_list(
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
-  subnets = get_subnets(db, skip=skip, limit=limit)
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  subnets = get_subnets(db, skip=skip, limit=limit, allowed_location_ids=allowed_ids)
   return [enrich_subnet(s, db) for s in subnets]
 
 @router.get("/{subnet_id}", response_model=SubnetResponse)
@@ -74,6 +77,9 @@ def read_subnet(
   db_subnet = get_subnet(db, subnet_id=subnet_id)
   if db_subnet is None:
     raise HTTPException(status_code=404, detail="Subnet not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, db_subnet.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
   return enrich_subnet(db_subnet, db)
 
 @router.post("", response_model=SubnetResponse, status_code=status.HTTP_201_CREATED)
@@ -82,6 +88,9 @@ def create_new_subnet(
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, subnet.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
   db_subnet = create_subnet(db=db, subnet=subnet)
   return enrich_subnet(db_subnet, db)
 
@@ -92,9 +101,13 @@ def update_existing_subnet(
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
-  db_subnet = update_subnet(db, subnet_id=subnet_id, subnet=subnet)
-  if db_subnet is None:
+  existing = get_subnet(db, subnet_id=subnet_id)
+  if existing is None:
     raise HTTPException(status_code=404, detail="Subnet not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, existing.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
+  db_subnet = update_subnet(db, subnet_id=subnet_id, subnet=subnet)
   return enrich_subnet(db_subnet, db)
 
 @router.delete("/{subnet_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -103,9 +116,13 @@ def delete_existing_subnet(
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
-  success = delete_subnet(db, subnet_id=subnet_id)
-  if not success:
+  existing = get_subnet(db, subnet_id=subnet_id)
+  if existing is None:
     raise HTTPException(status_code=404, detail="Subnet not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, existing.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
+  delete_subnet(db, subnet_id=subnet_id)
   return None
 
 @router.get("/{subnet_id}/ip-info", response_model=SubnetIPInfo)

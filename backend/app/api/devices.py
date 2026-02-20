@@ -11,7 +11,7 @@ from ..schemas.schemas import (
 )
 from ..crud.crud import get_devices, get_device, create_device, update_device, delete_device
 from ..crud import crud
-from ..core.deps import get_current_active_user
+from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access
 from ..core.security import encrypt_sensitive_data, decrypt_sensitive_data
 from ..models.user import Credential, DeviceInterface
 from ..utils.network import ping_host, ping_multiple_hosts
@@ -19,7 +19,7 @@ from ..utils.network import ping_host, ping_multiple_hosts
 router = APIRouter()
 
 def enrich_interface(interface, db: Session) -> dict:
-  """Add subnet name to interface response"""
+  """Add subnet-derived fields to interface response"""
   interface_dict = {
     "id": interface.id,
     "device_id": interface.device_id,
@@ -27,18 +27,25 @@ def enrich_interface(interface, db: Session) -> dict:
     "ip_address": interface.ip_address,
     "mac_address": interface.mac_address,
     "subnet_id": interface.subnet_id,
-    "netmask": interface.netmask,
-    "default_gateway": interface.default_gateway,
     "is_primary": interface.is_primary,
     "description": interface.description,
     "created_at": interface.created_at,
     "subnet_name": None,
+    "subnet_netmask": None,
+    "subnet_gateway": None,
+    "subnet_network_level_name": None,
   }
 
   if interface.subnet_id:
     subnet = crud.get_subnet(db, interface.subnet_id)
     if subnet:
       interface_dict["subnet_name"] = subnet.name
+      interface_dict["subnet_netmask"] = subnet.netmask
+      interface_dict["subnet_gateway"] = subnet.default_gateway
+      if subnet.network_level_id:
+        nl = crud.get_network_level(db, subnet.network_level_id)
+        if nl:
+          interface_dict["subnet_network_level_name"] = nl.name
 
   return interface_dict
 
@@ -57,6 +64,11 @@ def enrich_device(device, db: Session) -> dict:
   if not primary_interface and enriched_interfaces:
     primary_interface = enriched_interfaces[0]  # Fallback to first
 
+  # Derive network_level_name from primary interface's subnet
+  network_level_name = None
+  if primary_interface and primary_interface.get("subnet_network_level_name"):
+    network_level_name = primary_interface["subnet_network_level_name"]
+
   device_dict = {
     "id": device.id,
     "name": device.name,
@@ -68,7 +80,6 @@ def enrich_device(device, db: Session) -> dict:
     "model": device.model,
     "brand": device.brand,
     "asset_type": device.asset_type,
-    "network_level": device.network_level,
     "created_by": device.created_by,
     "created_at": device.created_at,
     "is_public": device.is_public,
@@ -76,7 +87,7 @@ def enrich_device(device, db: Session) -> dict:
     "credentials": credentials,
     "interfaces": enriched_interfaces,
     "asset_type_name": None,
-    "network_level_name": None,
+    "network_level_name": network_level_name,
     "location_name": None,
     "sector_name": None,
     "instalacion_name": None,
@@ -90,11 +101,6 @@ def enrich_device(device, db: Session) -> dict:
     asset_type = crud.get_asset_type(db, device.asset_type)
     if asset_type:
       device_dict["asset_type_name"] = asset_type.name
-
-  if device.network_level:
-    network_level = crud.get_network_level(db, device.network_level)
-    if network_level:
-      device_dict["network_level_name"] = network_level.name
 
   if device.location_id:
     location = crud.get_location(db, device.location_id)
@@ -120,7 +126,8 @@ def get_device_list(
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
-  devices = get_devices(db, skip=skip, limit=limit)
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  devices = get_devices(db, skip=skip, limit=limit, allowed_location_ids=allowed_ids)
   return [enrich_device(device, db) for device in devices]
 
 @router.get("/{device_id}", response_model=DeviceResponse)
@@ -132,6 +139,9 @@ def read_device(
   db_device = get_device(db, device_id=device_id)
   if db_device is None:
     raise HTTPException(status_code=404, detail="Device not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, db_device.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
   return enrich_device(db_device, db)
 
 @router.post("", response_model=DeviceResponse, status_code=status.HTTP_201_CREATED)
@@ -140,6 +150,9 @@ def create_new_device(
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, device.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
   db_device = create_device(db=db, device=device, user_id=current_user.id)
   return enrich_device(db_device, db)
 
@@ -150,9 +163,13 @@ def update_existing_device(
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
-  db_device = update_device(db, device_id=device_id, device=device)
-  if db_device is None:
+  existing = get_device(db, device_id=device_id)
+  if existing is None:
     raise HTTPException(status_code=404, detail="Device not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, existing.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
+  db_device = update_device(db, device_id=device_id, device=device)
   return enrich_device(db_device, db)
 
 @router.delete("/{device_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -161,9 +178,13 @@ def delete_existing_device(
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
-  success = delete_device(db, device_id=device_id)
-  if not success:
+  existing = get_device(db, device_id=device_id)
+  if existing is None:
     raise HTTPException(status_code=404, detail="Device not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, existing.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
+  delete_device(db, device_id=device_id)
   return None
 
 # ========== INTERFACES ==========

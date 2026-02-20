@@ -16,6 +16,8 @@ class User(Base):
 
   # Roles relationship - uses string references to avoid circular imports
   roles = relationship("Role", secondary="user_roles", back_populates="users")
+  # Location-based access control
+  allowed_locations = relationship("Location", secondary="user_locations", backref="allowed_users")
 
 class AssetType(Base):
   __tablename__ = "asset_types"
@@ -75,7 +77,6 @@ class Subnet(Base):
 
   id = Column(Integer, primary_key=True, index=True)
   name = Column(String(100), nullable=False)
-  location = Column(String(100))
   location_id = Column(Integer, ForeignKey("locations.id", ondelete="SET NULL"))
   network_level_id = Column(Integer, ForeignKey("network_levels.id", ondelete="SET NULL"))
   subnet = Column(String(45), nullable=False)
@@ -108,7 +109,6 @@ class Device(Base):
   model = Column(String(100))
   brand = Column(String(100))
   asset_type = Column(Integer, ForeignKey("asset_types.id", ondelete="SET NULL"))
-  network_level = Column(Integer, ForeignKey("network_levels.id", ondelete="SET NULL"))
   created_by = Column(Integer, ForeignKey("users.id"))
   created_at = Column(DateTime, server_default=func.now())
   updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
@@ -118,7 +118,6 @@ class Device(Base):
   sector_rel = relationship("Sector", backref="devices")
   instalacion_rel = relationship("Instalacion", backref="devices")
   asset_type_rel = relationship("AssetType", backref="devices")
-  network_level_rel = relationship("NetworkLevel", backref="devices")
   creator = relationship("User", backref="created_devices")
   interfaces = relationship("DeviceInterface", back_populates="device", cascade="all, delete-orphan")
 
@@ -132,8 +131,6 @@ class DeviceInterface(Base):
   ip_address = Column(String(45), index=True)
   mac_address = Column(String(17), index=True)
   subnet_id = Column(Integer, ForeignKey("subnets.id", ondelete="SET NULL"))
-  netmask = Column(String(45))
-  default_gateway = Column(String(45))
   is_primary = Column(Boolean, default=False)
   description = Column(Text)
   created_at = Column(DateTime, server_default=func.now())

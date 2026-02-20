@@ -140,7 +140,6 @@ class InstalacionResponse(InstalacionBase):
 
 class SubnetBase(BaseModel):
   name: str = Field(..., min_length=1, max_length=100)
-  location: Optional[str] = Field(None, max_length=100)
   location_id: Optional[int] = None
   network_level_id: Optional[int] = None
   subnet: str = Field(..., pattern=r"^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$", description="Subnet in CIDR notation (e.g., 192.168.1.0/24)")
@@ -153,7 +152,6 @@ class SubnetCreate(SubnetBase):
 
 class SubnetUpdate(BaseModel):
   name: Optional[str] = Field(None, min_length=1, max_length=100)
-  location: Optional[str] = None
   location_id: Optional[int] = None
   network_level_id: Optional[int] = None
   subnet: Optional[str] = Field(None, pattern=r"^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$")
@@ -181,7 +179,6 @@ class DeviceBase(BaseModel):
   model: Optional[str] = None
   brand: Optional[str] = None
   asset_type: Optional[int] = None
-  network_level: Optional[int] = None
 
 class DeviceCreate(DeviceBase):
   pass
@@ -196,7 +193,6 @@ class DeviceUpdate(BaseModel):
   model: Optional[str] = None
   brand: Optional[str] = None
   asset_type: Optional[int] = None
-  network_level: Optional[int] = None
 
 
 # Device Interface Schemas
@@ -205,8 +201,6 @@ class DeviceInterfaceBase(BaseModel):
   ip_address: Optional[str] = Field(None, max_length=45)
   mac_address: Optional[str] = None
   subnet_id: Optional[int] = None
-  netmask: Optional[str] = None
-  default_gateway: Optional[str] = None
   is_primary: bool = False
   description: Optional[str] = None
 
@@ -228,8 +222,6 @@ class DeviceInterfaceUpdate(BaseModel):
   ip_address: Optional[str] = Field(None, max_length=45)
   mac_address: Optional[str] = None
   subnet_id: Optional[int] = None
-  netmask: Optional[str] = None
-  default_gateway: Optional[str] = None
   is_primary: Optional[bool] = None
   description: Optional[str] = None
 
@@ -248,6 +240,9 @@ class DeviceInterfaceResponse(DeviceInterfaceBase):
   device_id: int
   created_at: datetime
   subnet_name: Optional[str] = None
+  subnet_netmask: Optional[str] = None
+  subnet_gateway: Optional[str] = None
+  subnet_network_level_name: Optional[str] = None
 
   class Config:
     from_attributes = True
@@ -411,6 +406,20 @@ class UserPermissionsResponse(BaseModel):
   username: str
   permissions: List[str]
 
+class UserLocationAssign(BaseModel):
+  location_ids: List[int]
+
+class UserWithLocationsResponse(BaseModel):
+  id: int
+  username: str
+  email: str
+  is_active: bool
+  is_admin: bool
+  locations: List[LocationResponse] = []
+
+  class Config:
+    from_attributes = True
+
 # Audit Log Schemas
 class AuditLogResponse(BaseModel):
   id: int
@@ -526,7 +535,6 @@ class QuickAddDeviceRequest(BaseModel):
   subnet_id: int
   hostname: Optional[str] = None
   asset_type: Optional[int] = None
-  network_level: Optional[int] = None
   interface_name: str = "eth0"  # Default interface name
 
 # Switch Schemas

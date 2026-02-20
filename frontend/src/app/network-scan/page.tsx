@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { subnetService, networkScanService, assetTypeService, networkLevelService } from "@/lib/services";
-import { Subnet, NetworkScanResponse, NetworkScanResult, AssetType, NetworkLevel } from "@/types";
+import { subnetService, networkScanService, assetTypeService } from "@/lib/services";
+import { Subnet, NetworkScanResponse, NetworkScanResult, AssetType } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,7 +20,7 @@ export default function NetworkScanPage() {
   const [scanResult, setScanResult] = useState<NetworkScanResponse | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [selectedIP, setSelectedIP] = useState<string>("");
-  const [addForm, setAddForm] = useState({ name: "", hostname: "", asset_type: null as number | null, network_level: null as number | null });
+  const [addForm, setAddForm] = useState({ name: "", hostname: "", asset_type: null as number | null });
   const [filterOnline, setFilterOnline] = useState<string>("all");
   const { t } = useTranslation();
 
@@ -32,11 +32,6 @@ export default function NetworkScanPage() {
   const { data: assetTypes } = useQuery({
     queryKey: ["asset-types"],
     queryFn: () => assetTypeService.getAssetTypes(),
-  });
-
-  const { data: networkLevels } = useQuery({
-    queryKey: ["network-levels"],
-    queryFn: () => networkLevelService.getNetworkLevels(),
   });
 
   const scanMutation = useMutation({
@@ -55,12 +50,11 @@ export default function NetworkScanPage() {
         subnet_id: selectedSubnetId,
         hostname: addForm.hostname || undefined,
         asset_type: addForm.asset_type || undefined,
-        network_level: addForm.network_level || undefined,
       });
     },
     onSuccess: () => {
       setShowAddModal(false);
-      setAddForm({ name: "", hostname: "", asset_type: null, network_level: null });
+      setAddForm({ name: "", hostname: "", asset_type: null });
       setSelectedIP("");
       queryClient.invalidateQueries({ queryKey: ["devices"] });
       // Re-scan to update results
@@ -79,7 +73,7 @@ export default function NetworkScanPage() {
 
   const handleQuickAdd = (ip: string) => {
     setSelectedIP(ip);
-    setAddForm({ name: "", hostname: "", asset_type: null, network_level: null });
+    setAddForm({ name: "", hostname: "", asset_type: null });
     setShowAddModal(true);
   };
 
@@ -317,24 +311,6 @@ export default function NetworkScanPage() {
                       {assetTypes?.map((type) => (
                         <SelectItem key={type.id} value={type.id.toString()}>
                           {type.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <label className="text-sm font-medium">{t("devices.networkLevel")}</label>
-                  <Select
-                    value={addForm.network_level?.toString() || ""}
-                    onValueChange={(value) => setAddForm({ ...addForm, network_level: value ? parseInt(value) : null })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder={t("devices.selectLevel")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {networkLevels?.map((level) => (
-                        <SelectItem key={level.id} value={level.id.toString()}>
-                          {level.name}
                         </SelectItem>
                       ))}
                     </SelectContent>
