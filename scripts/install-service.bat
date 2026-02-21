@@ -33,13 +33,11 @@ echo  OT Network Manager - Installing Windows Services
 echo ============================================================
 echo.
 
-REM --- Read SSL config from config.yaml ---
-set "CONFIG_FILE=%BACKEND_DIR%\config.yaml"
-for /f "delims=" %%i in ('powershell -Command "(Get-Content '%CONFIG_FILE%' | Select-String 'ssl_keyfile').ToString().Split(':',2)[1].Trim().Trim('\"')"') do set "SSL_KEY=%%i"
-for /f "delims=" %%i in ('powershell -Command "(Get-Content '%CONFIG_FILE%' | Select-String 'ssl_certfile').ToString().Split(':',2)[1].Trim().Trim('\"')"') do set "SSL_CERT=%%i"
-
+REM --- Detect SSL (check if cert files exist in default location) ---
+set "SSL_KEY=%BACKEND_DIR%\ssl\server.key"
+set "SSL_CERT=%BACKEND_DIR%\ssl\server.crt"
 set "UVICORN_ARGS=-m uvicorn app.main:app --host 0.0.0.0 --port 8006"
-if not "%SSL_KEY%"=="" if not "%SSL_CERT%"=="" (
+if exist "%SSL_KEY%" if exist "%SSL_CERT%" (
   set "UVICORN_ARGS=%UVICORN_ARGS% --ssl-keyfile "%SSL_KEY%" --ssl-certfile "%SSL_CERT%""
   echo   SSL enabled: %SSL_CERT%
 )

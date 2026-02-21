@@ -23,17 +23,19 @@ echo  OT Network Manager - Starting Services
 echo ============================================================
 echo.
 
-REM --- Read SSL config from config.yaml (PowerShell) ---
-set "CONFIG_FILE=%BACKEND_DIR%\config.yaml"
-for /f "delims=" %%i in ('powershell -Command "(Get-Content '%CONFIG_FILE%' | Select-String 'ssl_keyfile').ToString().Split(':',2)[1].Trim().Trim('\"')"') do set "SSL_KEY=%%i"
-for /f "delims=" %%i in ('powershell -Command "(Get-Content '%CONFIG_FILE%' | Select-String 'ssl_certfile').ToString().Split(':',2)[1].Trim().Trim('\"')"') do set "SSL_CERT=%%i"
+REM --- Detect SSL (check if cert files exist in default location) ---
+set "SSL_KEY=%BACKEND_DIR%\ssl\server.key"
+set "SSL_CERT=%BACKEND_DIR%\ssl\server.crt"
+set "SSL_FLAGS="
+if exist "%SSL_KEY%" if exist "%SSL_CERT%" (
+  set "SSL_FLAGS=--ssl-keyfile "%SSL_KEY%" --ssl-certfile "%SSL_CERT%""
+) else (
+  set "SSL_KEY="
+  set "SSL_CERT="
+)
 
 REM --- Build uvicorn command ---
 set "UVICORN_BASE=%PYTHON% -m uvicorn app.main:app --host 0.0.0.0 --port 8006"
-set "SSL_FLAGS="
-if not "%SSL_KEY%"=="" if not "%SSL_CERT%"=="" (
-  set "SSL_FLAGS=--ssl-keyfile "%SSL_KEY%" --ssl-certfile "%SSL_CERT%""
-)
 
 REM --- Start Backend ---
 echo Starting backend (uvicorn on port 8006)...
