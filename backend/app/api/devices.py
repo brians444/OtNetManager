@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from typing import List
@@ -7,6 +7,7 @@ from ..schemas.schemas import (
   DeviceCreate, DeviceUpdate, DeviceResponse,
   DeviceInterfaceCreate, DeviceInterfaceUpdate, DeviceInterfaceResponse,
   CredentialCreate, CredentialUpdate, CredentialResponse,
+  CredentialSafeResponse, CredentialRevealResponse,
   DevicePingResult, PingMultipleRequest
 )
 from ..crud.crud import get_devices, get_device, create_device, update_device, delete_device
@@ -14,6 +15,7 @@ from ..crud import crud
 from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access
 from ..core.security import encrypt_sensitive_data, decrypt_sensitive_data
 from ..models.user import Credential, DeviceInterface
+from ..models.audit_log import AuditLog
 from ..utils.network import ping_host, ping_multiple_hosts
 
 router = APIRouter()
@@ -314,7 +316,7 @@ def set_interface_as_primary(
 
 # ========== CREDENTIALS ==========
 
-@router.post("/{device_id}/credentials", response_model=CredentialResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/{device_id}/credentials", response_model=CredentialSafeResponse, status_code=status.HTTP_201_CREATED)
 def add_credential(
   device_id: int,
   credential: CredentialCreate,
@@ -326,6 +328,11 @@ def add_credential(
   db_device = get_device(db, device_id=device_id)
   if db_device is None:
     raise HTTPException(status_code=404, detail="Device not found")
+
+  # Check location access
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, db_device.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
 
   # Encrypt password before storing
   encrypted_password = encrypt_sensitive_data(credential.password)
@@ -340,33 +347,56 @@ def add_credential(
   db.commit()
   db.refresh(db_credential)
 
-  # Return with encrypted password (frontend doesn't need to see it in list)
   return db_credential
 
-@router.get("/credentials/{credential_id}", response_model=CredentialResponse)
-def get_credential(
+@router.get("/credentials/{credential_id}/reveal", response_model=CredentialRevealResponse)
+def reveal_credential(
   credential_id: int,
+  request: Request,
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
-  """Get a credential with decrypted password"""
+  """Reveal decrypted password for a credential (location-checked + audited)"""
   db_credential = db.query(Credential).filter(Credential.id == credential_id).first()
   if db_credential is None:
     raise HTTPException(status_code=404, detail="Credential not found")
 
-  # Decrypt password for display
+  # Check location access via the parent device
+  db_device = get_device(db, device_id=db_credential.device_id)
+  if db_device is None:
+    raise HTTPException(status_code=404, detail="Device not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, db_device.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
+
+  # Decrypt password
   try:
     decrypted_password = decrypt_sensitive_data(db_credential.password)
   except Exception:
-    decrypted_password = db_credential.password  # Fallback if not encrypted
+    decrypted_password = db_credential.password
+
+  # Manual audit (middleware doesn't capture GETs)
+  audit = AuditLog(
+    user_id=current_user.id,
+    username=current_user.username,
+    action="REVEAL",
+    resource_type="credential",
+    resource_id=db_credential.id,
+    resource_name=f"{db_credential.username}@{db_device.name}",
+    details={"device_id": db_device.id, "device_name": db_device.name},
+    ip_address=request.client.host if request.client else None,
+    user_agent=request.headers.get("user-agent"),
+    http_method="GET",
+    endpoint=str(request.url.path),
+    status_code=200,
+  )
+  db.add(audit)
+  db.commit()
 
   return {
     "id": db_credential.id,
-    "device_id": db_credential.device_id,
     "username": db_credential.username,
     "password": decrypted_password,
-    "description": db_credential.description,
-    "created_at": db_credential.created_at
   }
 
 @router.delete("/credentials/{credential_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -379,6 +409,14 @@ def delete_credential(
   db_credential = db.query(Credential).filter(Credential.id == credential_id).first()
   if db_credential is None:
     raise HTTPException(status_code=404, detail="Credential not found")
+
+  # Check location access via the parent device
+  db_device = get_device(db, device_id=db_credential.device_id)
+  if db_device is None:
+    raise HTTPException(status_code=404, detail="Device not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, db_device.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
 
   db.delete(db_credential)
   db.commit()

@@ -23,9 +23,26 @@ echo  OT Network Manager - Starting Services
 echo ============================================================
 echo.
 
+REM --- Read SSL config from config.yaml (PowerShell) ---
+set "CONFIG_FILE=%BACKEND_DIR%\config.yaml"
+for /f "delims=" %%i in ('powershell -Command "(Get-Content '%CONFIG_FILE%' | Select-String 'ssl_keyfile').ToString().Split(':',2)[1].Trim().Trim('\"')"') do set "SSL_KEY=%%i"
+for /f "delims=" %%i in ('powershell -Command "(Get-Content '%CONFIG_FILE%' | Select-String 'ssl_certfile').ToString().Split(':',2)[1].Trim().Trim('\"')"') do set "SSL_CERT=%%i"
+
+REM --- Build uvicorn command ---
+set "UVICORN_BASE=%PYTHON% -m uvicorn app.main:app --host 0.0.0.0 --port 8006"
+set "SSL_FLAGS="
+if not "%SSL_KEY%"=="" if not "%SSL_CERT%"=="" (
+  set "SSL_FLAGS=--ssl-keyfile "%SSL_KEY%" --ssl-certfile "%SSL_CERT%""
+)
+
 REM --- Start Backend ---
 echo Starting backend (uvicorn on port 8006)...
-start "OtNetworkManager-Backend" cmd /k "cd /d "%BACKEND_DIR%" && "%PYTHON%" -m uvicorn app.main:app --host 0.0.0.0 --port 8006"
+if "%SSL_FLAGS%"=="" (
+  start "OtNetworkManager-Backend" cmd /k "cd /d "%BACKEND_DIR%" && %UVICORN_BASE%"
+) else (
+  echo   SSL enabled: %SSL_CERT%
+  start "OtNetworkManager-Backend" cmd /k "cd /d "%BACKEND_DIR%" && %UVICORN_BASE% %SSL_FLAGS%"
+)
 
 REM Wait a moment for backend to start
 timeout /t 3 /nobreak >nul
@@ -41,9 +58,14 @@ echo.
 echo ============================================================
 echo  Services started in separate windows.
 echo.
-echo  Backend:  http://localhost:8006
+if "%SSL_FLAGS%"=="" (
+  echo  Backend:  http://localhost:8006
+  echo  API Docs: http://localhost:8006/api/docs
+) else (
+  echo  Backend:  https://localhost:8006
+  echo  API Docs: https://localhost:8006/api/docs
+)
 echo  Frontend: http://localhost:3000
-echo  API Docs: http://localhost:8006/api/docs
 echo.
 echo  Close the command windows to stop services,
 echo  or run stop.bat to stop all services.

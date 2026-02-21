@@ -60,3 +60,6 @@ nul
 
 # Config with secrets
 backend/config.yaml.local
+
+# SSL certificates (generated locally, contain private keys)
+backend/ssl/

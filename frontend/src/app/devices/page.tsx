@@ -36,6 +36,10 @@ export default function DevicesPage() {
   const [showHistoryDevice, setShowHistoryDevice] = useState<Device | null>(null);
   const [currentUser, setCurrentUser] = useState<{ id: number; is_admin: boolean } | null>(null);
 
+  // Estado para contraseñas reveladas
+  const [revealedPasswords, setRevealedPasswords] = useState<Record<number, string>>({});
+  const [revealingCredential, setRevealingCredential] = useState<Record<number, boolean>>({});
+
   // Estado para ping
   const [pingResults, setPingResults] = useState<Record<number, DevicePingResult>>({});
   const [pingLoading, setPingLoading] = useState<Record<number, boolean>>({});
@@ -173,7 +177,25 @@ export default function DevicesPage() {
   };
 
   const handleViewCredentials = (deviceId: number) => {
-    setShowCredentials(showCredentials === deviceId ? null : deviceId);
+    if (showCredentials === deviceId) {
+      setShowCredentials(null);
+      setRevealedPasswords({});
+    } else {
+      setShowCredentials(deviceId);
+      setRevealedPasswords({});
+    }
+  };
+
+  const handleRevealPassword = async (credentialId: number) => {
+    setRevealingCredential(prev => ({ ...prev, [credentialId]: true }));
+    try {
+      const data = await deviceService.revealCredential(credentialId);
+      setRevealedPasswords(prev => ({ ...prev, [credentialId]: data.password }));
+    } catch {
+      setRevealedPasswords(prev => ({ ...prev, [credentialId]: "Error al obtener contraseña" }));
+    } finally {
+      setRevealingCredential(prev => ({ ...prev, [credentialId]: false }));
+    }
   };
 
   const handleDelete = (id: number) => {
@@ -576,21 +598,34 @@ export default function DevicesPage() {
                           <Trash2 className="h-3 w-3" />
                         </Button>
                       </div>
-                      <Button
-                        size="sm"
-                        className="mt-2"
-                        onClick={async () => {
-                          const data = await deviceService.getCredential(cred.id);
-                          alert(`Contraseña: ${data.password}`);
-                        }}
-                      >
-                        <Eye className="h-3 w-3 mr-2" /> Mostrar
-                      </Button>
+                      {revealedPasswords[cred.id] ? (
+                        <div className="mt-2 flex items-center gap-2">
+                          <span className="text-xs text-muted-foreground">Contraseña:</span>
+                          <code className="text-sm font-mono bg-muted px-2 py-0.5 rounded select-all">
+                            {revealedPasswords[cred.id]}
+                          </code>
+                        </div>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="mt-2"
+                          disabled={revealingCredential[cred.id]}
+                          onClick={() => handleRevealPassword(cred.id)}
+                        >
+                          {revealingCredential[cred.id] ? (
+                            <Loader2 className="h-3 w-3 mr-2 animate-spin" />
+                          ) : (
+                            <Eye className="h-3 w-3 mr-2" />
+                          )}
+                          Mostrar
+                        </Button>
+                      )}
                     </div>
                   ))}
                 </div>
               )}
-              <Button variant="outline" className="mt-4" onClick={() => setShowCredentials(null)}>
+              <Button variant="outline" className="mt-4" onClick={() => { setShowCredentials(null); setRevealedPasswords({}); }}>
                 Cerrar
               </Button>
             </div>

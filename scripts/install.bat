@@ -128,7 +128,7 @@ echo    Server IP detected: %DETECTED_IP%
 REM ============================================================
 REM  5. Run database migrations
 REM ============================================================
-echo [5/6] Running database migrations...
+echo [5/7] Running database migrations...
 cd /d "%INSTALL_DIR%\app\backend"
 "%PYTHON%" -m alembic upgrade head
 if errorlevel 1 (
@@ -138,9 +138,35 @@ if errorlevel 1 (
 )
 
 REM ============================================================
-REM  6. Copy control scripts
+REM  6. Generate SSL certificate
 REM ============================================================
-echo [6/6] Installing control scripts...
+echo [6/7] Generating self-signed SSL certificate...
+set "BACKEND_DIR=%INSTALL_DIR%\app\backend"
+"%PYTHON%" "%BACKEND_DIR%\generate_cert.py"
+if errorlevel 1 (
+    echo WARNING: SSL certificate generation failed. HTTPS will not be available.
+) else (
+    REM Patch config.yaml with absolute SSL paths
+    set "SSL_KEY=%BACKEND_DIR%\ssl\server.key"
+    set "SSL_CERT=%BACKEND_DIR%\ssl\server.crt"
+    powershell -Command ^
+      "$f='%CONFIG_FILE%'; $c=Get-Content $f -Raw; " ^
+      "$c=$c -replace 'ssl_keyfile: \"\"','ssl_keyfile: \"%SSL_KEY:\=\\%\"'; " ^
+      "$c=$c -replace 'ssl_certfile: \"\"','ssl_certfile: \"%SSL_CERT:\=\\%\"'; " ^
+      "Set-Content $f $c"
+    REM Add HTTPS origins if not present
+    powershell -Command ^
+      "$f='%CONFIG_FILE%'; $c=Get-Content $f -Raw; " ^
+      "if ($c -notmatch 'https://localhost:3000') { " ^
+      "$c=$c -replace '(cors_origins:.*?)(- \"http://localhost:3000\")',\"`$1`$2`n    - \"\"https://localhost:3000\"\"\"; " ^
+      "Set-Content $f $c }"
+    echo    SSL certificate ready. Backend will start with HTTPS.
+)
+
+REM ============================================================
+REM  7. Copy control scripts
+REM ============================================================
+echo [7/7] Installing control scripts...
 if not exist "%INSTALL_DIR%\logs" mkdir "%INSTALL_DIR%\logs"
 
 REM Copy scripts to install root, replacing INSTALL_DIR placeholder
@@ -175,7 +201,8 @@ echo  Access the application at:
 echo    http://%DETECTED_IP%:3000
 echo    http://localhost:3000
 echo.
-echo  API documentation:
+echo  API (HTTPS if cert was generated):
+echo    https://localhost:8006/api/docs
 echo    http://localhost:8006/api/docs
 echo.
 echo  See docs\INSTALLATION_GUIDE.txt for more information.

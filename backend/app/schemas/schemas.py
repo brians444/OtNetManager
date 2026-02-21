@@ -268,6 +268,21 @@ class CredentialResponse(CredentialBase):
   class Config:
     from_attributes = True
 
+class CredentialSafeResponse(BaseModel):
+  id: int
+  device_id: int
+  username: str
+  description: Optional[str] = None
+  created_at: datetime
+
+  class Config:
+    from_attributes = True
+
+class CredentialRevealResponse(BaseModel):
+  id: int
+  username: str
+  password: str
+
 # Database Configuration Schemas
 class DatabaseConfigBase(BaseModel):
   type: str = Field(..., pattern=r"^(sqlite|postgresql)$")
@@ -338,7 +353,7 @@ class DeviceResponse(DeviceBase):
   detail: Optional[str] = None
   is_public: Optional[bool] = None
   access_level: Optional[str] = None
-  credentials: List[CredentialResponse] = []
+  credentials: List[CredentialSafeResponse] = []
   interfaces: List[DeviceInterfaceResponse] = []
   asset_type_name: Optional[str] = None
   network_level_name: Optional[str] = None

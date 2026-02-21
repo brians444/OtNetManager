@@ -208,9 +208,9 @@ export const deviceService = {
     await api.delete(`/api/devices/credentials/${credentialId}`);
   },
 
-  getCredential: async (credentialId: number) => {
-    const response = await api.get<Credential>(
-      `/api/devices/credentials/${credentialId}`
+  revealCredential: async (credentialId: number): Promise<{ id: number; username: string; password: string }> => {
+    const response = await api.get<{ id: number; username: string; password: string }>(
+      `/api/devices/credentials/${credentialId}/reveal`
     );
     return response.data;
   },

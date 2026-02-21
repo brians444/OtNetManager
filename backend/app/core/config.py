@@ -35,6 +35,8 @@ class SecuritySettings(BaseSettings):
 class ServerSettings(BaseSettings):
   host: str
   port: int
+  ssl_keyfile: str = ""
+  ssl_certfile: str = ""
   cors_origins: List[str]
 
 class RateLimitSettings(BaseSettings):

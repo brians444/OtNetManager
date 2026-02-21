@@ -33,12 +33,23 @@ echo  OT Network Manager - Installing Windows Services
 echo ============================================================
 echo.
 
+REM --- Read SSL config from config.yaml ---
+set "CONFIG_FILE=%BACKEND_DIR%\config.yaml"
+for /f "delims=" %%i in ('powershell -Command "(Get-Content '%CONFIG_FILE%' | Select-String 'ssl_keyfile').ToString().Split(':',2)[1].Trim().Trim('\"')"') do set "SSL_KEY=%%i"
+for /f "delims=" %%i in ('powershell -Command "(Get-Content '%CONFIG_FILE%' | Select-String 'ssl_certfile').ToString().Split(':',2)[1].Trim().Trim('\"')"') do set "SSL_CERT=%%i"
+
+set "UVICORN_ARGS=-m uvicorn app.main:app --host 0.0.0.0 --port 8006"
+if not "%SSL_KEY%"=="" if not "%SSL_CERT%"=="" (
+  set "UVICORN_ARGS=%UVICORN_ARGS% --ssl-keyfile "%SSL_KEY%" --ssl-certfile "%SSL_CERT%""
+  echo   SSL enabled: %SSL_CERT%
+)
+
 REM ============================================================
 REM  Backend Service
 REM ============================================================
 echo Installing OtNetworkManager-Backend service...
 
-"%NSSM%" install OtNetworkManager-Backend "%PYTHON%" -m uvicorn app.main:app --host 0.0.0.0 --port 8006
+"%NSSM%" install OtNetworkManager-Backend "%PYTHON%" %UVICORN_ARGS%
 "%NSSM%" set OtNetworkManager-Backend AppDirectory "%BACKEND_DIR%"
 "%NSSM%" set OtNetworkManager-Backend DisplayName "OT Network Manager - Backend"
 "%NSSM%" set OtNetworkManager-Backend Description "OT Network Manager backend API server (FastAPI/Uvicorn)"
