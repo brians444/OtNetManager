@@ -5,8 +5,6 @@ from fastapi.responses import JSONResponse
 import time
 import logging
 import asyncio
-from alembic.config import Config as AlembicConfig
-from alembic import command as alembic_command
 
 from .core.config import settings
 from .core.database import engine
@@ -19,22 +17,9 @@ from .middleware.audit import AuditMiddleware
 logger = logging.getLogger(__name__)
 
 
-def run_migrations() -> None:
-  """Run Alembic migrations at startup. Creates DB if it doesn't exist."""
-  try:
-    alembic_cfg = AlembicConfig("alembic.ini")
-    alembic_command.upgrade(alembic_cfg, "head")
-    logger.info("Database migrations applied successfully")
-  except Exception as e:
-    logger.error(f"Database migration failed: {e}")
-    raise
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-  # Startup — run migrations first
-  logger.info("Running database migrations...")
-  await asyncio.get_event_loop().run_in_executor(None, run_migrations)
+  # Startup
   try:
     logger.info("Starting scheduler...")
     start_scheduler()
