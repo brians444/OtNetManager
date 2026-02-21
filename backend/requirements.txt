@@ -16,3 +16,4 @@ alembic==1.13.1
 python-dotenv==1.0.0
 apscheduler==3.10.4
 pythonping==1.1.4
+pandas==2.1.4
