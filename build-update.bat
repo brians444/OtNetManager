@@ -66,6 +66,8 @@ copy "%ROOT%scripts\stop.bat" "%BUNDLE_DIR%\scripts\stop.bat" >nul
 copy "%ROOT%scripts\install-service.bat" "%BUNDLE_DIR%\scripts\install-service.bat" >nul
 copy "%ROOT%scripts\uninstall-service.bat" "%BUNDLE_DIR%\scripts\uninstall-service.bat" >nul
 copy "%ROOT%scripts\create-admin.bat" "%BUNDLE_DIR%\scripts\create-admin.bat" >nul
+copy "%ROOT%scripts\init-db.bat" "%BUNDLE_DIR%\scripts\init-db.bat" >nul
+copy "%ROOT%scripts\migrate-db.bat" "%BUNDLE_DIR%\scripts\migrate-db.bat" >nul
 
 REM Docs
 copy "%ROOT%docs\INSTALLATION_GUIDE.txt" "%BUNDLE_DIR%\docs\INSTALLATION_GUIDE.txt" >nul 2>&1
