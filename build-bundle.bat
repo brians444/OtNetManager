@@ -149,6 +149,7 @@ xcopy "%ROOT%backend\alembic\*" "%BUNDLE_DIR%\app\backend\alembic\" /E /I /Q /Y 
 copy "%ROOT%backend\alembic.ini" "%BUNDLE_DIR%\app\backend\alembic.ini" >nul
 copy "%ROOT%backend\requirements.txt" "%BUNDLE_DIR%\app\backend\requirements.txt" >nul
 copy "%ROOT%backend\create_admin.py" "%BUNDLE_DIR%\app\backend\create_admin.py" >nul
+copy "%ROOT%backend\generate_cert.py" "%BUNDLE_DIR%\app\backend\generate_cert.py" >nul
 
 REM ============================================================
 REM  Copy scripts and docs
