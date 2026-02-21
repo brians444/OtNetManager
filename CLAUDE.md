@@ -11,7 +11,7 @@ python -m venv venv
 venv\Scripts\activate  # Windows
 pip install -r requirements.txt
 alembic upgrade head
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8006
 ```
 
 ### Frontend (Next.js)
@@ -36,14 +36,25 @@ cd backend
 python create_admin.py
 ```
 
+### Offline Bundle (Windows)
+```bat
+REM On dev machine with internet:
+build-bundle.bat
+REM Produces build\OtNetworkManager.zip (~70 MB)
+
+REM On target server (no internet, as Admin):
+scripts\install.bat
+```
+
 ## Architecture Overview
 
-**Full-stack network device management system** with:
+**Full-stack OT/IT network device management system** with:
 - **Backend**: FastAPI + SQLAlchemy + Alembic (Python 3.11+)
 - **Frontend**: Next.js 14 + TypeScript + TanStack Query + shadcn/ui + Tailwind CSS
 - **Database**: SQLite (dev) or PostgreSQL (prod)
 - **Auth**: JWT with access tokens (15 min) and refresh tokens (7 days)
 - **Encryption**: AES-256-GCM for device credentials
+- **Deployment**: Offline Windows bundle with Python embeddable + Node.js portable + NSSM services
 
 ### Key Directories
 - `backend/app/api/` - FastAPI route handlers
@@ -55,6 +66,8 @@ python create_admin.py
 - `frontend/src/components/` - React components (shadcn/ui based)
 - `frontend/src/lib/` - API client and services (api.ts, services.ts)
 - `frontend/src/types/` - TypeScript type definitions
+- `scripts/` - Offline installation and Windows service scripts
+- `docs/` - Offline deployment documentation
 
 ### Data Models
 User, Device, Credential, Location, Sector, Subnet, AssetType, NetworkLevel
@@ -102,8 +115,21 @@ import { deviceService } from "@/lib/services";
 ### Frontend API Client
 The API client in `src/lib/api.ts` handles token refresh automatically on 401 responses.
 
+### Frontend Build
+`next.config.js` uses `output: 'standalone'` for self-contained production builds (required for offline deployment).
+
 ## Configuration
 
 - Backend: `backend/config.yaml` (database, JWT, CORS, rate limiting)
 - Frontend: `frontend/.env.local` with `NEXT_PUBLIC_API_URL`
 - API docs: `/api/docs` (Swagger) and `/api/redoc`
+- Offline deployment: see `docs/CONFIGURATION.txt`
+
+## Offline Deployment
+
+The project supports fully offline installation on Windows Server 2016+ / Windows 10 64-bit:
+
+- `build-bundle.bat` — Downloads all runtimes and dependencies, builds frontend, packages ZIP
+- `scripts/install.bat` — Installs from ZIP without internet (copies runtime, installs wheels, generates config, runs migrations)
+- `scripts/install-service.bat` — Registers NSSM Windows services with auto-start and log rotation
+- Backend runs on port **8006**, frontend on port **3000**
