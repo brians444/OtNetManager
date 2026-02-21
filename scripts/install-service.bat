@@ -72,7 +72,7 @@ echo Installing OtNetworkManager-Frontend service...
 "%NSSM%" set OtNetworkManager-Frontend DisplayName "OT Network Manager - Frontend"
 "%NSSM%" set OtNetworkManager-Frontend Description "OT Network Manager frontend web server (Next.js)"
 "%NSSM%" set OtNetworkManager-Frontend Start SERVICE_AUTO_START
-"%NSSM%" set OtNetworkManager-Frontend AppEnvironmentExtra NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
+"%NSSM%" set OtNetworkManager-Frontend AppEnvironmentExtra NODE_ENV=production PORT=3000
 "%NSSM%" set OtNetworkManager-Frontend AppStdout "%LOG_DIR%\frontend-stdout.log"
 "%NSSM%" set OtNetworkManager-Frontend AppStderr "%LOG_DIR%\frontend-stderr.log"
 "%NSSM%" set OtNetworkManager-Frontend AppRotateFiles 1

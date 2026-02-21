@@ -49,10 +49,7 @@ timeout /t 3 /nobreak >nul
 
 REM --- Start Frontend ---
 echo Starting frontend (Node.js on port 3000)...
-set "NODE_ENV=production"
-set "PORT=3000"
-set "HOSTNAME=0.0.0.0"
-start "OtNetworkManager-Frontend" cmd /k "cd /d "%FRONTEND_DIR%" && set NODE_ENV=production && set PORT=3000 && set HOSTNAME=0.0.0.0 && "%NODE%" server.js"
+start "OtNetworkManager-Frontend" cmd /k "cd /d "%FRONTEND_DIR%" && set NODE_ENV=production && set PORT=3000 && "%NODE%" server.js"
 
 echo.
 echo ============================================================
