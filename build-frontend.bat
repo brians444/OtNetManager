@@ -4,7 +4,8 @@ setlocal enabledelayedexpansion
 REM ============================================================
 REM  OT Network Manager - Frontend Bundle Builder
 REM  Produce: build\OtNetworkManager-Frontend.zip
-REM  Pide la URL del backend antes de compilar (queda embebida).
+REM  Embebe URL placeholder; la URL real se configura en
+REM  install-frontend.bat sin necesidad de recompilar.
 REM  Los downloads se cachean en build\downloads\
 REM ============================================================
 
@@ -27,11 +28,9 @@ echo.
 where npm >nul 2>&1 || (echo ERROR: npm no encontrado. Instala Node.js en esta maquina. & exit /b 1)
 where powershell >nul 2>&1 || (echo ERROR: powershell no encontrado & exit /b 1)
 
-REM --- Pedir URL del backend ---
-set "BACKEND_URL=http://localhost:8006"
-set /p "BACKEND_URL=URL del backend API [%BACKEND_URL%]: "
-echo.
-echo Compilando frontend con: %BACKEND_URL%
+REM --- URL placeholder (la URL real se configura en install-frontend.bat) ---
+set "BACKEND_URL=http://BACKEND_URL_PLACEHOLDER"
+echo Compilando con placeholder. La URL del backend se configura al instalar.
 echo.
 
 if exist "%BUNDLE_DIR%" (
@@ -107,8 +106,8 @@ copy "%ROOT%scripts\install-service-frontend.bat" "%BUNDLE_DIR%\scripts\install-
 
 copy "%ROOT%docs\INSTALLATION_GUIDE.txt" "%BUNDLE_DIR%\docs\INSTALLATION_GUIDE.txt" >nul 2>&1
 
-REM --- Guardar URL usada para referencia ---
-echo NEXT_PUBLIC_API_URL=%BACKEND_URL%> "%BUNDLE_DIR%\BUILD_INFO.txt"
+REM --- Nota para el instalador ---
+echo URL configurada en install-frontend.bat (no requiere recompilacion)> "%BUNDLE_DIR%\BUILD_INFO.txt"
 
 REM ============================================================
 REM  ZIP
@@ -125,7 +124,7 @@ echo  FRONTEND BUILD COMPLETE
 echo ============================================================
 echo  Bundle:      %BUILD_DIR%\OtNetworkManager-Frontend.zip
 for %%A in ("%BUILD_DIR%\OtNetworkManager-Frontend.zip") do echo  Size:        %%~zA bytes
-echo  Backend URL: %BACKEND_URL%
+echo  Backend URL: configurar en install-frontend.bat al instalar
 echo ============================================================
 
 cd /d "%ROOT%"

@@ -25,15 +25,9 @@ if not exist "%RUNTIME_DIR%\nodejs\node.exe" (
 
 where npm >nul 2>&1 || (echo ERROR: npm no encontrado en esta maquina & exit /b 1)
 
-REM Leer URL anterior del BUILD_INFO.txt si existe
-set "BACKEND_URL=http://localhost:8006"
-if exist "%BUNDLE_DIR%\BUILD_INFO.txt" (
-    for /f "tokens=2 delims==" %%i in ('findstr "NEXT_PUBLIC_API_URL" "%BUNDLE_DIR%\BUILD_INFO.txt"') do set "BACKEND_URL=%%i"
-)
-
-set /p "BACKEND_URL=URL del backend API [%BACKEND_URL%]: "
-echo.
-echo Compilando frontend con: %BACKEND_URL%
+REM --- URL placeholder (la URL real se configura en install-frontend.bat) ---
+set "BACKEND_URL=http://BACKEND_URL_PLACEHOLDER"
+echo Compilando con placeholder. La URL del backend se configura al instalar.
 echo.
 
 REM ============================================================
@@ -71,7 +65,7 @@ copy "%ROOT%scripts\start-frontend.bat"           "%BUNDLE_DIR%\scripts\start-fr
 copy "%ROOT%scripts\stop-frontend.bat"            "%BUNDLE_DIR%\scripts\stop-frontend.bat"            >nul
 copy "%ROOT%scripts\install-service-frontend.bat" "%BUNDLE_DIR%\scripts\install-service-frontend.bat" >nul
 
-echo NEXT_PUBLIC_API_URL=%BACKEND_URL%> "%BUNDLE_DIR%\BUILD_INFO.txt"
+echo URL configurada en install-frontend.bat (no requiere recompilacion)> "%BUNDLE_DIR%\BUILD_INFO.txt"
 
 REM Reempaquetar ZIP
 if exist "%BUILD_DIR%\OtNetworkManager-Frontend.zip" del "%BUILD_DIR%\OtNetworkManager-Frontend.zip"
@@ -84,7 +78,7 @@ echo  FRONTEND UPDATE COMPLETE
 echo ============================================================
 echo  Bundle:      %BUILD_DIR%\OtNetworkManager-Frontend.zip
 for %%A in ("%BUILD_DIR%\OtNetworkManager-Frontend.zip") do echo  Size:        %%~zA bytes
-echo  Backend URL: %BACKEND_URL%
+echo  Backend URL: configurar en install-frontend.bat al instalar
 echo ============================================================
 
 cd /d "%ROOT%"

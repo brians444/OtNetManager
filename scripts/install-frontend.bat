@@ -32,10 +32,17 @@ echo.
 echo Instalando frontend en: %INSTALL_DIR%
 echo.
 
+REM --- Pedir URL del backend ---
+set "BACKEND_URL=http://localhost:8006"
+set /p "BACKEND_URL=URL del backend API [%BACKEND_URL%]: "
+echo.
+echo Configurando frontend para: %BACKEND_URL%
+echo.
+
 REM ============================================================
 REM  1. Copiar runtime Node.js
 REM ============================================================
-echo [1/3] Copiando runtime Node.js...
+echo [1/4] Copiando runtime Node.js...
 if not exist "%INSTALL_DIR%\runtime" mkdir "%INSTALL_DIR%\runtime"
 xcopy "%BUNDLE_DIR%\runtime\nodejs\*" "%INSTALL_DIR%\runtime\nodejs\" /E /I /Q /Y >nul
 if errorlevel 1 (echo ERROR: Fallo al copiar runtime & pause & exit /b 1)
@@ -43,23 +50,22 @@ if errorlevel 1 (echo ERROR: Fallo al copiar runtime & pause & exit /b 1)
 REM ============================================================
 REM  2. Copiar frontend
 REM ============================================================
-echo [2/3] Copiando aplicacion frontend...
+echo [2/4] Copiando aplicacion frontend...
 if not exist "%INSTALL_DIR%\app" mkdir "%INSTALL_DIR%\app"
 xcopy "%BUNDLE_DIR%\app\frontend\*" "%INSTALL_DIR%\app\frontend\" /E /I /Q /Y >nul
 if errorlevel 1 (echo ERROR: Fallo al copiar frontend & pause & exit /b 1)
 
-REM Mostrar URL del backend embebida en el build
-if exist "%BUNDLE_DIR%\BUILD_INFO.txt" (
-    echo.
-    echo    Info del build:
-    type "%BUNDLE_DIR%\BUILD_INFO.txt"
-    echo.
-)
+REM ============================================================
+REM  3. Configurar URL del backend (reemplazar placeholder en JS)
+REM ============================================================
+echo [3/4] Configurando URL del backend en archivos JS...
+powershell -Command "$p='http://BACKEND_URL_PLACEHOLDER'; $u='%BACKEND_URL%'; $files = Get-ChildItem -Path '%INSTALL_DIR%\app\frontend' -Recurse -Include '*.js' | Where-Object { [IO.File]::ReadAllText($_.FullName).Contains($p) }; $files | ForEach-Object { [IO.File]::WriteAllText($_.FullName, [IO.File]::ReadAllText($_.FullName).Replace($p, $u)) }; Write-Host \"  Archivos actualizados: $($files.Count)\""
+if errorlevel 1 (echo ERROR: Fallo al configurar URL del backend & pause & exit /b 1)
 
 REM ============================================================
-REM  3. Copiar scripts de control
+REM  4. Copiar scripts de control
 REM ============================================================
-echo [3/3] Instalando scripts...
+echo [4/4] Instalando scripts...
 if not exist "%INSTALL_DIR%\logs" mkdir "%INSTALL_DIR%\logs"
 for %%f in (start-frontend.bat stop-frontend.bat install-service-frontend.bat) do (
     copy "%BUNDLE_DIR%\scripts\%%f" "%INSTALL_DIR%\%%f" >nul
@@ -80,6 +86,7 @@ echo ============================================================
 echo.
 echo  Directorio:  %INSTALL_DIR%
 echo  IP servidor: %DETECTED_IP%
+echo  Backend URL: %BACKEND_URL%
 echo.
 echo  Siguientes pasos:
 echo    1. start-frontend.bat   - Iniciar frontend
