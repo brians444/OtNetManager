@@ -16,7 +16,10 @@ class DatabaseSettings(BaseSettings):
     if self.type == "postgresql":
       return f"postgresql://{self.user}:{self.password}@{self.host}:{self.port}/{self.name}"
     elif self.type == "sqlite":
-      return f"sqlite:///{self.name}.db"
+      # Ruta absoluta relativa al directorio backend/ para evitar
+      # que el .db se cree en el cwd de quien ejecuta uvicorn
+      db_path = Path(__file__).parent.parent.parent / f"{self.name}.db"
+      return f"sqlite:///{db_path}"
     raise ValueError(f"Unsupported database type: {self.type}")
 
 class JWTSettings(BaseSettings):

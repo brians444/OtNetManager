@@ -1,5 +1,7 @@
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+import sqlite3
 from .config import settings
 
 engine = create_engine(
@@ -8,6 +10,14 @@ engine = create_engine(
   connect_args={"check_same_thread": False} if settings.database.type == "sqlite" else {},
   pool_pre_ping=True
 )
+
+@event.listens_for(Engine, "connect")
+def set_sqlite_pragma(dbapi_connection, connection_record):
+  """Activa foreign keys en SQLite (desactivadas por defecto)."""
+  if isinstance(dbapi_connection, sqlite3.Connection):
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

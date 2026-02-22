@@ -3,7 +3,7 @@
 Tables for device monitoring (ping), alerting system, and backup history.
 """
 from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean, Float, Enum, func
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, backref
 from ..core.database import Base
 import enum
 
@@ -37,7 +37,7 @@ class DeviceStatusHistory(Base):
   checked_at = Column(DateTime, server_default=func.now(), index=True)
 
   # Relationships
-  interface = relationship("DeviceInterface", backref="status_history")
+  interface = relationship("DeviceInterface", backref=backref("status_history", cascade="all, delete-orphan"))
 
 
 class MonitoringConfig(Base):
@@ -70,7 +70,7 @@ class AlertConfig(Base):
   updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
   # Relationships
-  interface = relationship("DeviceInterface", backref="alert_configs")
+  interface = relationship("DeviceInterface", backref=backref("alert_configs", cascade="all, delete-orphan"))
 
 
 class Alert(Base):
@@ -91,7 +91,7 @@ class Alert(Base):
   created_at = Column(DateTime, server_default=func.now(), index=True)
 
   # Relationships
-  interface = relationship("DeviceInterface", backref="alerts")
+  interface = relationship("DeviceInterface", backref=backref("alerts", cascade="all, delete-orphan"))
   alert_config = relationship("AlertConfig", backref="alerts")
   acknowledger = relationship("User", foreign_keys=[acknowledged_by], backref="acknowledged_alerts")
   resolver = relationship("User", foreign_keys=[resolved_by], backref="resolved_alerts")

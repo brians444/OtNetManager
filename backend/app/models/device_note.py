@@ -3,7 +3,7 @@
 Allows users to add collaborative notes/comments to devices.
 """
 from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, func
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, backref
 from ..core.database import Base
 
 
@@ -20,5 +20,5 @@ class DeviceNote(Base):
   updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
   # Relationships
-  device = relationship("Device", backref="notes")
+  device = relationship("Device", backref=backref("notes", cascade="all, delete-orphan"))
   user = relationship("User", backref="device_notes")
