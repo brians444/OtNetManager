@@ -35,6 +35,13 @@ export function useWebSocket(topics: string[]) {
     }
   }, [queryClient]);
 
+  const cleanup = useCallback(() => {
+    if (keepaliveRef.current) {
+      clearInterval(keepaliveRef.current);
+      keepaliveRef.current = null;
+    }
+  }, []);
+
   const connect = useCallback(() => {
     const token = localStorage.getItem("access_token");
     if (!token) return;
@@ -73,14 +80,7 @@ export function useWebSocket(topics: string[]) {
       // Reconnect on error
       reconnectRef.current = setTimeout(connect, WS_RECONNECT_DELAY);
     }
-  }, [topics, handleMessage]);
-
-  const cleanup = useCallback(() => {
-    if (keepaliveRef.current) {
-      clearInterval(keepaliveRef.current);
-      keepaliveRef.current = null;
-    }
-  }, []);
+  }, [topics, handleMessage, cleanup]);
 
   useEffect(() => {
     connect();
