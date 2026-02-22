@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CheckCircle2, XCircle, Loader2, RefreshCw, ExternalLink } from "lucide-react";
+import { CheckCircle2, XCircle, Loader2, RefreshCw } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -140,7 +140,6 @@ export default function LoginPage() {
                   {dbStatus === "error" && (
                     <span className="text-destructive ml-1.5 text-xs">· DB error</span>
                   )}
-                  <div className="text-muted-foreground text-xs truncate mt-0.5">{API_URL}</div>
                 </div>
               </div>
             )}
@@ -151,7 +150,6 @@ export default function LoginPage() {
                   <XCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
                   <div className="min-w-0">
                     <span className="text-destructive">{t("login.backendUnreachable")}</span>
-                    <div className="text-muted-foreground text-xs truncate mt-0.5">{API_URL}</div>
                   </div>
                 </div>
 
@@ -160,16 +158,10 @@ export default function LoginPage() {
                     variant="outline"
                     size="sm"
                     onClick={checkConnection}
-                    className="flex-1 gap-1.5"
+                    className="w-full gap-1.5"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                     {t("login.retryConnection")}
-                  </Button>
-                  <Button variant="ghost" size="sm" className="gap-1.5" asChild>
-                    <a href={`${API_URL}/api/docs`} target="_blank" rel="noreferrer">
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      {t("login.openApiDocs")}
-                    </a>
                   </Button>
                 </div>
 
