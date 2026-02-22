@@ -100,6 +100,7 @@ if exist "%ROOT%frontend\public" (
 )
 
 copy "%ROOT%scripts\install-frontend.bat"         "%BUNDLE_DIR%\scripts\install-frontend.bat"         >nul
+copy "%ROOT%scripts\set-backend-url.bat"          "%BUNDLE_DIR%\scripts\set-backend-url.bat"          >nul
 copy "%ROOT%scripts\start-frontend.bat"           "%BUNDLE_DIR%\scripts\start-frontend.bat"           >nul
 copy "%ROOT%scripts\stop-frontend.bat"            "%BUNDLE_DIR%\scripts\stop-frontend.bat"            >nul
 copy "%ROOT%scripts\install-service-frontend.bat" "%BUNDLE_DIR%\scripts\install-service-frontend.bat" >nul

@@ -67,7 +67,7 @@ REM  4. Copiar scripts de control
 REM ============================================================
 echo [4/4] Instalando scripts...
 if not exist "%INSTALL_DIR%\logs" mkdir "%INSTALL_DIR%\logs"
-for %%f in (start-frontend.bat stop-frontend.bat install-service-frontend.bat) do (
+for %%f in (start-frontend.bat stop-frontend.bat install-service-frontend.bat set-backend-url.bat) do (
     copy "%BUNDLE_DIR%\scripts\%%f" "%INSTALL_DIR%\%%f" >nul
 )
 echo %INSTALL_DIR%> "%INSTALL_DIR%\.installdir"
@@ -89,8 +89,9 @@ echo  IP servidor: %DETECTED_IP%
 echo  Backend URL: %BACKEND_URL%
 echo.
 echo  Siguientes pasos:
-echo    1. start-frontend.bat   - Iniciar frontend
+echo    1. start-frontend.bat      - Iniciar frontend
 echo       O install-service-frontend.bat para servicio Windows
+echo    2. set-backend-url.bat     - Cambiar URL del backend si es necesario
 echo.
 echo  Acceso: http://%DETECTED_IP%:3000
 echo ============================================================
