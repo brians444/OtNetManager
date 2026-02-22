@@ -78,7 +78,15 @@
     "password": "Password",
     "invalidCredentials": "Invalid username or password",
     "signingIn": "Signing in...",
-    "signIn": "Sign in"
+    "signIn": "Sign in",
+    "checkingBackend": "Checking backend connection...",
+    "backendOk": "Backend available",
+    "backendUnreachable": "Cannot connect to backend",
+    "networkError": "Network error: cannot reach the backend. Verify the service is running.",
+    "serverError": "Server error ({status}). Check backend logs.",
+    "retryConnection": "Retry connection",
+    "openApiDocs": "Open API",
+    "sslHint": "If the backend uses HTTPS with a self-signed certificate, open the 'Open API' link in your browser and accept the certificate first."
   },
   "dashboard": {
     "title": "Dashboard",

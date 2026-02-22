@@ -78,7 +78,15 @@
     "password": "Contraseña",
     "invalidCredentials": "Usuario o contraseña inválidos",
     "signingIn": "Iniciando sesión...",
-    "signIn": "Iniciar sesión"
+    "signIn": "Iniciar sesión",
+    "checkingBackend": "Verificando conexión con el backend...",
+    "backendOk": "Backend disponible",
+    "backendUnreachable": "No se puede conectar al backend",
+    "networkError": "Error de red: no se puede conectar al backend. Verifica que el servicio esté ejecutándose.",
+    "serverError": "Error del servidor ({status}). Revisa los logs del backend.",
+    "retryConnection": "Reintentar conexión",
+    "openApiDocs": "Abrir API",
+    "sslHint": "Si el backend usa HTTPS con certificado autofirmado, primero abre el enlace 'Abrir API' en el navegador y acepta el certificado."
   },
   "dashboard": {
     "title": "Dashboard",

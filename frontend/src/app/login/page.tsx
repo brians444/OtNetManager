@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useCallback } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { authService } from "@/lib/services";
 import { useTranslation } from "@/i18n/i18n-provider";
@@ -9,43 +8,68 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CheckCircle2, XCircle, Loader2, RefreshCw, ExternalLink } from "lucide-react";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+type ConnectionStatus = "checking" | "ok" | "error";
 
 export default function LoginPage() {
-  const router = useRouter();
   const { t } = useTranslation();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("checking");
+  const [backendVersion, setBackendVersion] = useState<string>("");
+  const [dbStatus, setDbStatus] = useState<string>("");
+
+  const checkConnection = useCallback(async () => {
+    setConnectionStatus("checking");
+    setBackendVersion("");
+    setDbStatus("");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const res = await fetch(`${API_URL}/api/health`, {
+        signal: controller.signal,
+        cache: "no-store",
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = await res.json();
+        setConnectionStatus("ok");
+        if (data.version) setBackendVersion(data.version);
+        if (data.db) setDbStatus(data.db);
+      } else {
+        setConnectionStatus("error");
+      }
+    } catch {
+      clearTimeout(timer);
+      setConnectionStatus("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    checkConnection();
+  }, [checkConnection]);
 
   const loginMutation = useMutation({
-    mutationFn: () => {
-      console.log("=== ATTEMPTING LOGIN ===");
-      console.log("Username:", username);
-      console.log("Password provided:", !!password);
-      return authService.login(username, password);
-    },
+    mutationFn: () => authService.login(username, password),
     onSuccess: (data) => {
-      console.log("=== LOGIN SUCCESSFUL ===");
-      console.log("Data:", data);
-      try {
-        localStorage.setItem("access_token", data.access_token);
-        localStorage.setItem("refresh_token", data.refresh_token);
-        console.log("Tokens saved to localStorage");
-        console.log("Access token saved:", data.access_token);
-        console.log("Redirecting to /devices");
-        window.location.href = "/devices";
-      } catch (e) {
-        console.error("Error saving tokens:", e);
-      }
+      localStorage.setItem("access_token", data.access_token);
+      localStorage.setItem("refresh_token", data.refresh_token);
+      window.location.href = "/devices";
     },
-    onError: (error: any) => {
-      console.error("=== LOGIN ERROR ===");
-      console.error("Error:", error);
-      console.error("Error response:", error.response);
-      console.error("Error data:", error.response?.data);
-      console.error("Error status:", error.response?.status);
-      console.error("Error config:", error.config);
-      setError(t("login.invalidCredentials"));
+    onError: (err: any) => {
+      if (!err.response) {
+        // Network error, CORS, or backend unreachable
+        setConnectionStatus("error");
+        setError(t("login.networkError"));
+      } else if (err.response.status === 401 || err.response.status === 422) {
+        setError(t("login.invalidCredentials"));
+      } else {
+        setError(t("login.serverError").replace("{status}", String(err.response.status)));
+      }
     },
   });
 
@@ -95,6 +119,68 @@ export default function LoginPage() {
               {loginMutation.isPending ? t("login.signingIn") : t("login.signIn")}
             </Button>
           </form>
+
+          {/* Connection Status */}
+          <div className="mt-4 pt-4 border-t space-y-2">
+            {connectionStatus === "checking" && (
+              <div className="flex items-center gap-2 text-muted-foreground text-sm">
+                <Loader2 className="h-4 w-4 animate-spin flex-shrink-0" />
+                <span>{t("login.checkingBackend")}</span>
+              </div>
+            )}
+
+            {connectionStatus === "ok" && (
+              <div className="flex items-start gap-2 text-sm">
+                <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-400 flex-shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <span className="text-green-600 dark:text-green-400">{t("login.backendOk")}</span>
+                  {backendVersion && (
+                    <span className="text-muted-foreground ml-1.5 text-xs">v{backendVersion}</span>
+                  )}
+                  {dbStatus === "error" && (
+                    <span className="text-destructive ml-1.5 text-xs">· DB error</span>
+                  )}
+                  <div className="text-muted-foreground text-xs truncate mt-0.5">{API_URL}</div>
+                </div>
+              </div>
+            )}
+
+            {connectionStatus === "error" && (
+              <div className="space-y-2">
+                <div className="flex items-start gap-2 text-sm">
+                  <XCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <span className="text-destructive">{t("login.backendUnreachable")}</span>
+                    <div className="text-muted-foreground text-xs truncate mt-0.5">{API_URL}</div>
+                  </div>
+                </div>
+
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={checkConnection}
+                    className="flex-1 gap-1.5"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    {t("login.retryConnection")}
+                  </Button>
+                  <Button variant="ghost" size="sm" className="gap-1.5" asChild>
+                    <a href={`${API_URL}/api/docs`} target="_blank" rel="noreferrer">
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      {t("login.openApiDocs")}
+                    </a>
+                  </Button>
+                </div>
+
+                {API_URL.startsWith("https://") && (
+                  <p className="text-xs text-muted-foreground bg-muted px-3 py-2 rounded-md">
+                    {t("login.sslHint")}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
         </CardContent>
       </Card>
     </div>

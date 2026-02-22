@@ -1,13 +1,15 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
+from sqlalchemy import text
 import time
 import logging
 import asyncio
 
 from .core.config import settings
-from .core.database import engine
+from .core.database import engine, get_db
 from .core.scheduler import start_scheduler, shutdown_scheduler
 # Import models first to ensure proper relationship loading
 from . import models  # noqa: F401
@@ -94,6 +96,20 @@ def root():
 @app.get("/health")
 def health_check():
     return {"status": "healthy", "timestamp": time.time()}
+
+@app.get("/api/health")
+def api_health_check(db: Session = Depends(get_db)):
+    db_status = "ok"
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        db_status = "error"
+    return {
+        "status": "healthy" if db_status == "ok" else "degraded",
+        "version": app.version,
+        "timestamp": time.time(),
+        "db": db_status,
+    }
 
 # Exception handler - returns proper CORS headers
 @app.exception_handler(Exception)
