@@ -173,6 +173,19 @@ export default function LoginPage() {
               </div>
             )}
           </div>
+
+          {/* Author info */}
+          <div className="mt-4 pt-3 border-t text-center">
+            <p className="text-xs text-muted-foreground">
+              Creado por Brian Schmidt{" "}
+              <a
+                href="mailto:brians444@gmail.com"
+                className="hover:text-foreground transition-colors"
+              >
+                brians444@gmail.com
+              </a>
+            </p>
+          </div>
         </CardContent>
       </Card>
     </div>
