@@ -712,7 +712,7 @@ export default function ImportExportPage() {
                   <div className="text-center text-muted-foreground py-8 border rounded-lg">
                     <Webhook className="h-10 w-10 mx-auto mb-2 opacity-30" />
                     <p>No hay webhooks configurados.</p>
-                    <p className="text-xs mt-1">Hacé clic en "Nuevo webhook" para agregar uno.</p>
+                    <p className="text-xs mt-1">Hacé clic en &quot;Nuevo webhook&quot; para agregar uno.</p>
                   </div>
                 ) : (
                   <Table>
