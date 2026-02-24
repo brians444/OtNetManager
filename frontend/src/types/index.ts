@@ -829,3 +829,39 @@ export interface IPAMResponse {
   usage_percentage: number;
   entries: IPAMEntry[];
 }
+
+// Webhook Types
+export type WebhookEvent = "device.created" | "device.updated" | "device.deleted";
+
+export interface WebhookConfig {
+  id: number;
+  name: string;
+  url: string;
+  events: WebhookEvent[];
+  enabled: boolean;
+  secret: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WebhookConfigCreate {
+  name: string;
+  url: string;
+  events: WebhookEvent[];
+  enabled: boolean;
+  secret?: string | null;
+}
+
+export interface WebhookConfigUpdate {
+  name?: string;
+  url?: string;
+  events?: WebhookEvent[];
+  enabled?: boolean;
+  secret?: string | null;
+}
+
+export interface WebhookBulkResult {
+  total: number;
+  sent: number;
+  errors: number;
+}

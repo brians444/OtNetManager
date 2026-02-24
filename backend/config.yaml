@@ -18,8 +18,8 @@ security:
 server:
   host: 0.0.0.0
   port: 8006
-  ssl_keyfile: ""
-  ssl_certfile: ""
+  ssl_keyfile: 'D:\Proyectos\ipcontrol\backend\ssl\server.key'
+  ssl_certfile: 'D:\Proyectos\ipcontrol\backend\ssl\server.crt'
   cors_origins:
     - "http://localhost:3000"
     - "https://localhost:3000"

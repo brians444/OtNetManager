@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "@/i18n/i18n-provider";
-import { importExportService } from "@/lib/services";
-import { ImportPreview, ImportResponse, ExportResponse } from "@/types";
+import { importExportService, webhookService } from "@/lib/services";
+import { ImportPreview, ImportResponse, ExportResponse, WebhookConfig, WebhookConfigCreate, WebhookEvent } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -14,29 +15,57 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Progress } from "@/components/ui/progress";
-import { 
-  Upload, 
-  Download, 
-  FileText, 
-  Database, 
-  Users, 
-  AlertTriangle, 
-  CheckCircle, 
-  Eye, 
+import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Upload,
+  Download,
+  FileText,
+  Database,
+  Users,
+  AlertTriangle,
+  CheckCircle,
+  Eye,
   RefreshCw,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Webhook,
+  Plus,
+  Trash2,
+  Pencil,
+  Send,
 } from "lucide-react";
+
+const WEBHOOK_EVENTS: { value: WebhookEvent; label: string }[] = [
+  { value: "device.created", label: "Dispositivo creado" },
+  { value: "device.updated", label: "Dispositivo actualizado" },
+  { value: "device.deleted", label: "Dispositivo eliminado" },
+];
+
+const emptyWebhookForm: WebhookConfigCreate = {
+  name: "",
+  url: "",
+  events: ["device.created"],
+  enabled: true,
+  secret: "",
+};
 
 export default function ImportExportPage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  
+
   const [selectedEntityType, setSelectedEntityType] = useState<string>("devices");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [mergeMode, setMergeMode] = useState<boolean>(true);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  // Webhook state
+  const [webhookDialog, setWebhookDialog] = useState(false);
+  const [editingWebhook, setEditingWebhook] = useState<WebhookConfig | null>(null);
+  const [webhookForm, setWebhookForm] = useState<WebhookConfigCreate>(emptyWebhookForm);
+  const [bulkResult, setBulkResult] = useState<string | null>(null);
 
   // Mutations
   const previewMutation = useMutation({
@@ -93,6 +122,75 @@ export default function ImportExportPage() {
       alert(data.message);
     },
   });
+
+  // Webhook queries & mutations
+  const { data: webhooks = [], isLoading: webhooksLoading } = useQuery({
+    queryKey: ["webhooks"],
+    queryFn: () => webhookService.list(),
+  });
+
+  const createWebhookMutation = useMutation({
+    mutationFn: (data: WebhookConfigCreate) => webhookService.create(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["webhooks"] });
+      setWebhookDialog(false);
+      setWebhookForm(emptyWebhookForm);
+      setEditingWebhook(null);
+    },
+  });
+
+  const updateWebhookMutation = useMutation({
+    mutationFn: ({ id, data }: { id: number; data: WebhookConfigCreate }) =>
+      webhookService.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["webhooks"] });
+      setWebhookDialog(false);
+      setWebhookForm(emptyWebhookForm);
+      setEditingWebhook(null);
+    },
+  });
+
+  const deleteWebhookMutation = useMutation({
+    mutationFn: (id: number) => webhookService.delete(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["webhooks"] }),
+  });
+
+  const sendAllMutation = useMutation({
+    mutationFn: () => webhookService.sendAllDevices(),
+    onSuccess: (data) => {
+      setBulkResult(`Enviando ${data.total} dispositivos a los webhooks habilitados en segundo plano.`);
+    },
+  });
+
+  const openCreateDialog = () => {
+    setEditingWebhook(null);
+    setWebhookForm(emptyWebhookForm);
+    setWebhookDialog(true);
+  };
+
+  const openEditDialog = (wh: WebhookConfig) => {
+    setEditingWebhook(wh);
+    setWebhookForm({ name: wh.name, url: wh.url, events: wh.events, enabled: wh.enabled, secret: wh.secret ?? "" });
+    setWebhookDialog(true);
+  };
+
+  const handleWebhookSubmit = () => {
+    const payload = { ...webhookForm, secret: webhookForm.secret || null };
+    if (editingWebhook) {
+      updateWebhookMutation.mutate({ id: editingWebhook.id, data: payload });
+    } else {
+      createWebhookMutation.mutate(payload);
+    }
+  };
+
+  const toggleEvent = (event: WebhookEvent) => {
+    setWebhookForm((prev) => ({
+      ...prev,
+      events: prev.events.includes(event)
+        ? prev.events.filter((e) => e !== event)
+        : [...prev.events, event],
+    }));
+  };
 
   const handleFileSelect = (file: File) => {
     setSelectedFile(file);
@@ -181,6 +279,10 @@ export default function ImportExportPage() {
             <TabsTrigger value="export" className="flex items-center gap-2">
               <Download className="h-4 w-4" />
               {t("importExport.export")}
+            </TabsTrigger>
+            <TabsTrigger value="webhooks" className="flex items-center gap-2">
+              <Webhook className="h-4 w-4" />
+              Webhooks
             </TabsTrigger>
           </TabsList>
 
@@ -553,7 +655,203 @@ export default function ImportExportPage() {
               </CardContent>
             </Card>
           </TabsContent>
+
+          {/* ======== WEBHOOKS TAB ======== */}
+          <TabsContent value="webhooks" className="space-y-4">
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <CardTitle>Webhooks de integración</CardTitle>
+                    <CardDescription>
+                      Configura URLs para recibir notificaciones cuando se crean, actualizan o eliminan dispositivos.
+                      Compatible con Zabbix, servicios REST y cualquier receptor HTTP.
+                    </CardDescription>
+                  </div>
+                  <Button onClick={openCreateDialog} className="gap-2">
+                    <Plus className="h-4 w-4" />
+                    Nuevo webhook
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {/* Bulk send button */}
+                <div className="flex items-center gap-3 p-4 rounded-lg border bg-muted/40">
+                  <div className="flex-1">
+                    <p className="text-sm font-medium">Sincronizar todos los dispositivos</p>
+                    <p className="text-xs text-muted-foreground">
+                      Envía todos los dispositivos existentes a los webhooks habilitados (evento device.created).
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    className="gap-2"
+                    onClick={() => { setBulkResult(null); sendAllMutation.mutate(); }}
+                    disabled={sendAllMutation.isPending || webhooks.filter(w => w.enabled).length === 0}
+                  >
+                    {sendAllMutation.isPending ? (
+                      <RefreshCw className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Send className="h-4 w-4" />
+                    )}
+                    Enviar todos a Zabbix
+                  </Button>
+                </div>
+
+                {bulkResult && (
+                  <Alert>
+                    <CheckCircle className="h-4 w-4" />
+                    <AlertDescription>{bulkResult}</AlertDescription>
+                  </Alert>
+                )}
+
+                {/* Webhooks list */}
+                {webhooksLoading ? (
+                  <div className="text-center text-muted-foreground py-8">Cargando...</div>
+                ) : webhooks.length === 0 ? (
+                  <div className="text-center text-muted-foreground py-8 border rounded-lg">
+                    <Webhook className="h-10 w-10 mx-auto mb-2 opacity-30" />
+                    <p>No hay webhooks configurados.</p>
+                    <p className="text-xs mt-1">Hacé clic en "Nuevo webhook" para agregar uno.</p>
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Nombre</TableHead>
+                        <TableHead>URL</TableHead>
+                        <TableHead>Eventos</TableHead>
+                        <TableHead>Activo</TableHead>
+                        <TableHead className="w-24">Acciones</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {webhooks.map((wh) => (
+                        <TableRow key={wh.id}>
+                          <TableCell className="font-medium">{wh.name}</TableCell>
+                          <TableCell className="text-xs text-muted-foreground max-w-xs truncate">{wh.url}</TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap gap-1">
+                              {wh.events.map((ev) => (
+                                <Badge key={ev} variant="secondary" className="text-xs">{ev}</Badge>
+                              ))}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <Switch
+                              checked={wh.enabled}
+                              onCheckedChange={(checked) =>
+                                updateWebhookMutation.mutate({ id: wh.id, data: { ...wh, enabled: checked } })
+                              }
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex gap-1">
+                              <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => openEditDialog(wh)}>
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+                                onClick={() => { if (confirm("¿Eliminar este webhook?")) deleteWebhookMutation.mutate(wh.id); }}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+
+                {/* Info */}
+                <div className="bg-muted p-4 rounded-lg text-sm text-muted-foreground space-y-1">
+                  <p className="font-medium text-foreground mb-2">Formato del payload (JSON POST):</p>
+                  <pre className="text-xs bg-background rounded p-2 overflow-x-auto">{`{
+  "event": "device.created",
+  "timestamp": "2026-01-01T10:00:00Z",
+  "data": {
+    "id": 1, "name": "Switch-001",
+    "hostname": "192.168.1.1",
+    "model": "Cisco 2960", "brand": "Cisco",
+    "location": "Planta 1", "sector": "Sala Eléctrica",
+    "interfaces": [{ "ip_address": "192.168.1.1", ... }]
+  }
+}`}</pre>
+                  <p className="text-xs mt-2">Si configurás un secreto, se incluye la firma HMAC-SHA256 en el header <code>X-Webhook-Secret</code>.</p>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
         </Tabs>
+
+        {/* Webhook Dialog */}
+        <Dialog open={webhookDialog} onOpenChange={setWebhookDialog}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>{editingWebhook ? "Editar webhook" : "Nuevo webhook"}</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4 py-2">
+              <div className="space-y-1.5">
+                <Label>Nombre</Label>
+                <Input
+                  placeholder="Ej: Zabbix producción"
+                  value={webhookForm.name}
+                  onChange={(e) => setWebhookForm((p) => ({ ...p, name: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>URL del endpoint</Label>
+                <Input
+                  placeholder="http://zabbix-server/api/webhook"
+                  value={webhookForm.url}
+                  onChange={(e) => setWebhookForm((p) => ({ ...p, url: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Eventos</Label>
+                <div className="space-y-2">
+                  {WEBHOOK_EVENTS.map((ev) => (
+                    <div key={ev.value} className="flex items-center gap-2">
+                      <Checkbox
+                        id={ev.value}
+                        checked={webhookForm.events.includes(ev.value)}
+                        onCheckedChange={() => toggleEvent(ev.value)}
+                      />
+                      <label htmlFor={ev.value} className="text-sm cursor-pointer">{ev.label}</label>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Secreto HMAC (opcional)</Label>
+                <Input
+                  placeholder="Dejar vacío para no firmar"
+                  value={webhookForm.secret ?? ""}
+                  onChange={(e) => setWebhookForm((p) => ({ ...p, secret: e.target.value }))}
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <Switch
+                  checked={webhookForm.enabled}
+                  onCheckedChange={(v) => setWebhookForm((p) => ({ ...p, enabled: v }))}
+                />
+                <Label>Habilitado</Label>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setWebhookDialog(false)}>Cancelar</Button>
+              <Button
+                onClick={handleWebhookSubmit}
+                disabled={!webhookForm.name || !webhookForm.url || webhookForm.events.length === 0 || createWebhookMutation.isPending || updateWebhookMutation.isPending}
+              >
+                {editingWebhook ? "Guardar cambios" : "Crear webhook"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </div>
   );

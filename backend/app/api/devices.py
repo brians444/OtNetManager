@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from typing import List
@@ -17,6 +17,7 @@ from ..core.security import encrypt_sensitive_data, decrypt_sensitive_data
 from ..models.user import Credential, DeviceInterface
 from ..models.audit_log import AuditLog
 from ..utils.network import ping_host, ping_multiple_hosts
+from ..utils.webhooks import fire_event, device_to_payload
 
 router = APIRouter()
 
@@ -149,6 +150,7 @@ def read_device(
 @router.post("", response_model=DeviceResponse, status_code=status.HTTP_201_CREATED)
 def create_new_device(
   device: DeviceCreate,
+  background_tasks: BackgroundTasks,
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
@@ -156,12 +158,15 @@ def create_new_device(
   if not check_location_access(allowed_ids, device.location_id):
     raise HTTPException(status_code=403, detail="No access to this location")
   db_device = create_device(db=db, device=device, user_id=current_user.id)
+  payload = device_to_payload(db_device, db)
+  background_tasks.add_task(fire_event, db, "device.created", payload)
   return enrich_device(db_device, db)
 
 @router.put("/{device_id}", response_model=DeviceResponse)
 def update_existing_device(
   device_id: int,
   device: DeviceUpdate,
+  background_tasks: BackgroundTasks,
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
@@ -172,11 +177,14 @@ def update_existing_device(
   if not check_location_access(allowed_ids, existing.location_id):
     raise HTTPException(status_code=403, detail="No access to this location")
   db_device = update_device(db, device_id=device_id, device=device)
+  payload = device_to_payload(db_device, db)
+  background_tasks.add_task(fire_event, db, "device.updated", payload)
   return enrich_device(db_device, db)
 
 @router.delete("/{device_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_existing_device(
   device_id: int,
+  background_tasks: BackgroundTasks,
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
@@ -186,7 +194,9 @@ def delete_existing_device(
   allowed_ids = get_allowed_location_ids(db, current_user)
   if not check_location_access(allowed_ids, existing.location_id):
     raise HTTPException(status_code=403, detail="No access to this location")
+  payload = device_to_payload(existing, db)
   delete_device(db, device_id=device_id)
+  background_tasks.add_task(fire_event, db, "device.deleted", payload)
   return None
 
 # ========== INTERFACES ==========

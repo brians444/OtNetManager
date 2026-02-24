@@ -641,3 +641,57 @@ class SwitchPortResponse(BaseModel):
   class Config:
     from_attributes = True
 
+
+# ========== WEBHOOKS ==========
+
+WEBHOOK_EVENTS = ["device.created", "device.updated", "device.deleted"]
+
+class WebhookConfigCreate(BaseModel):
+  name: str = Field(..., min_length=1, max_length=100)
+  url: str = Field(..., min_length=1, max_length=500)
+  events: List[str] = Field(..., min_length=1)
+  enabled: bool = True
+  secret: Optional[str] = Field(None, max_length=200)
+
+  @field_validator("events")
+  @classmethod
+  def validate_events(cls, v: List[str]) -> List[str]:
+    for event in v:
+      if event not in WEBHOOK_EVENTS:
+        raise ValueError(f"Evento inválido: {event}. Válidos: {WEBHOOK_EVENTS}")
+    return v
+
+class WebhookConfigUpdate(BaseModel):
+  name: Optional[str] = Field(None, min_length=1, max_length=100)
+  url: Optional[str] = Field(None, min_length=1, max_length=500)
+  events: Optional[List[str]] = None
+  enabled: Optional[bool] = None
+  secret: Optional[str] = Field(None, max_length=200)
+
+  @field_validator("events")
+  @classmethod
+  def validate_events(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+    if v is not None:
+      for event in v:
+        if event not in WEBHOOK_EVENTS:
+          raise ValueError(f"Evento inválido: {event}. Válidos: {WEBHOOK_EVENTS}")
+    return v
+
+class WebhookConfigResponse(BaseModel):
+  id: int
+  name: str
+  url: str
+  events: List[str]
+  enabled: bool
+  secret: Optional[str] = None
+  created_at: datetime
+  updated_at: datetime
+
+  class Config:
+    from_attributes = True
+
+class WebhookBulkResult(BaseModel):
+  total: int
+  sent: int
+  errors: int
+

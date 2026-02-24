@@ -10,6 +10,7 @@ from .monitoring import (
   BackupHistory, BackupConfig
 )
 from .device_note import DeviceNote
+from .webhook import WebhookConfig
 
 __all__ = [
   "User", "AssetType", "NetworkLevel", "Location", "Sector", "Instalacion",
@@ -19,4 +20,5 @@ __all__ = [
   "DeviceStatusHistory", "MonitoringConfig", "AlertConfig", "Alert",
   "BackupHistory", "BackupConfig",
   "DeviceNote",
+  "WebhookConfig",
 ]

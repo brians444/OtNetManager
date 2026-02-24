@@ -13,7 +13,7 @@ from .core.database import engine, get_db
 from .core.scheduler import start_scheduler, shutdown_scheduler
 # Import models first to ensure proper relationship loading
 from . import models  # noqa: F401
-from .api import auth, devices, asset_types, network_levels, subnets, config, import_export, locations, audit, network_scan, roles, switches, vlans, dashboard, search, monitoring, alerts, backups, device_notes, device_history, ws
+from .api import auth, devices, asset_types, network_levels, subnets, config, import_export, locations, audit, network_scan, roles, switches, vlans, dashboard, search, monitoring, alerts, backups, device_notes, device_history, ws, webhooks
 from .middleware.audit import AuditMiddleware
 
 logger = logging.getLogger(__name__)
@@ -88,6 +88,7 @@ app.include_router(backups.router, prefix="/api/backups", tags=["backups"])
 app.include_router(device_notes.router, prefix="/api", tags=["device-notes"])
 app.include_router(device_history.router, prefix="/api", tags=["device-history"])
 app.include_router(ws.router, tags=["websocket"])
+app.include_router(webhooks.router, prefix="/api/webhooks", tags=["webhooks"])
 
 @app.get("/")
 def root():
