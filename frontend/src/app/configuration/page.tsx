@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Database, Shield, AlertTriangle, CheckCircle, Settings, Download, RefreshCw, Trash2, Clock, HardDrive, Calendar, Palette, PanelLeft, PanelTop, Sun, Moon } from "lucide-react";
+import { Database, Shield, AlertTriangle, CheckCircle, Settings, Download, RefreshCw, Trash2, Clock, HardDrive, Calendar, Palette, PanelLeft, PanelTop, Sun, Moon, Mail, Phone, ExternalLink } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -212,6 +212,10 @@ export default function ConfigurationPage() {
             <TabsTrigger value="appearance" className="flex items-center gap-2">
               <Palette className="h-4 w-4" />
               {t("config.appearance")}
+            </TabsTrigger>
+            <TabsTrigger value="contact" className="flex items-center gap-2">
+              <Mail className="h-4 w-4" />
+              {t("config.contact")}
             </TabsTrigger>
           </TabsList>
 
@@ -777,6 +781,44 @@ export default function ConfigurationPage() {
                     </button>
                   </div>
                 </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="contact">
+            <Card>
+              <CardHeader>
+                <CardTitle>{t("config.contactTitle")}</CardTitle>
+                <CardDescription>{t("config.contactDesc")}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                <div className="flex items-start gap-4 p-4 rounded-lg border bg-muted/40">
+                  <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+                    <span className="text-lg font-semibold text-primary">BS</span>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="font-semibold text-base">Brian Schmidt</p>
+                    <p className="text-sm text-muted-foreground">{t("config.contactRole")}</p>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <a
+                    href="mailto:brians444@gmail.com"
+                    className="flex items-center gap-3 p-3 rounded-lg border hover:bg-muted/50 transition-colors group"
+                  >
+                    <Mail className="h-5 w-5 text-muted-foreground group-hover:text-primary transition-colors" />
+                    <div>
+                      <p className="text-xs text-muted-foreground">{t("config.contactEmail")}</p>
+                      <p className="text-sm font-medium">brians444@gmail.com</p>
+                    </div>
+                    <ExternalLink className="h-4 w-4 text-muted-foreground ml-auto opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </a>
+                </div>
+
+                <p className="text-xs text-muted-foreground pt-2 border-t">
+                  {t("config.contactFooter")}
+                </p>
               </CardContent>
             </Card>
           </TabsContent>
