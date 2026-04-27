@@ -309,7 +309,7 @@ export default function SwitchesVlansPage() {
                         <TableCell className={tableStyles[tableStyle].cellClass}>{sw.model || "-"}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{sw.location_name || "-"}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{sw.ports_count}</TableCell>
-                        <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(sw.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{sw.created_at ? new Date(sw.created_at).toLocaleDateString() : "-"}</TableCell>
                         <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
                             <Button size="sm" variant="outline" onClick={() => handleEditSwitch(sw)}>
@@ -376,7 +376,7 @@ export default function SwitchesVlansPage() {
                         <TableCell className={tableStyles[tableStyle].cellClass}>{vlan.name}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{vlan.subnet_name || "-"}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{vlan.description || "-"}</TableCell>
-                        <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(vlan.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{vlan.created_at ? new Date(vlan.created_at).toLocaleDateString() : "-"}</TableCell>
                         <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
                             <Button size="sm" variant="outline" onClick={() => handleEditVlan(vlan)}>
@@ -445,7 +445,7 @@ export default function SwitchesVlansPage() {
                         <TableCell className={tableStyles[tableStyle].cellClass}>{port.vlan_name || "-"}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{port.device_name || "-"}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{port.description || "-"}</TableCell>
-                        <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(port.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{port.created_at ? new Date(port.created_at).toLocaleDateString() : "-"}</TableCell>
                         <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
                             <Button size="sm" variant="outline" onClick={() => handleEditPort(port)}>

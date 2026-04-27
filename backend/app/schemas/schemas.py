@@ -28,7 +28,7 @@ class UserResponse(UserBase):
   id: int
   is_active: bool
   is_admin: bool
-  created_at: datetime
+  created_at: Optional[datetime] = None
 
   class Config:
     from_attributes = True
@@ -55,7 +55,7 @@ class AssetTypeUpdate(BaseModel):
 
 class AssetTypeResponse(AssetTypeBase):
   id: int
-  created_at: datetime
+  created_at: Optional[datetime] = None
 
   class Config:
     from_attributes = True
@@ -73,7 +73,7 @@ class NetworkLevelUpdate(BaseModel):
 
 class NetworkLevelResponse(NetworkLevelBase):
   id: int
-  created_at: datetime
+  created_at: Optional[datetime] = None
 
   class Config:
     from_attributes = True
@@ -91,7 +91,7 @@ class LocationUpdate(BaseModel):
 
 class LocationResponse(LocationBase):
   id: int
-  created_at: datetime
+  created_at: Optional[datetime] = None
 
   class Config:
     from_attributes = True
@@ -111,7 +111,7 @@ class SectorUpdate(BaseModel):
 
 class SectorResponse(SectorBase):
   id: int
-  created_at: datetime
+  created_at: Optional[datetime] = None
   location_name: Optional[str] = None
 
   class Config:
@@ -132,7 +132,7 @@ class InstalacionUpdate(BaseModel):
 
 class InstalacionResponse(InstalacionBase):
   id: int
-  created_at: datetime
+  created_at: Optional[datetime] = None
   locacion_name: Optional[str] = None
 
   class Config:
@@ -162,7 +162,7 @@ class SubnetUpdate(BaseModel):
 class SubnetResponse(SubnetBase):
   id: int
   current_devices: int
-  created_at: datetime
+  created_at: Optional[datetime] = None
   location_name: Optional[str] = None
   network_level_name: Optional[str] = None
 
@@ -238,7 +238,7 @@ class DeviceInterfaceUpdate(BaseModel):
 class DeviceInterfaceResponse(DeviceInterfaceBase):
   id: int
   device_id: int
-  created_at: datetime
+  created_at: Optional[datetime] = None
   subnet_name: Optional[str] = None
   subnet_netmask: Optional[str] = None
   subnet_gateway: Optional[str] = None
@@ -263,7 +263,7 @@ class CredentialUpdate(BaseModel):
 class CredentialResponse(CredentialBase):
   id: int
   device_id: int
-  created_at: datetime
+  created_at: Optional[datetime] = None
 
   class Config:
     from_attributes = True
@@ -273,7 +273,7 @@ class CredentialSafeResponse(BaseModel):
   device_id: int
   username: str
   description: Optional[str] = None
-  created_at: datetime
+  created_at: Optional[datetime] = None
 
   class Config:
     from_attributes = True
@@ -346,7 +346,7 @@ class ExportResponse(BaseModel):
 class DeviceResponse(DeviceBase):
   id: int
   created_by: Optional[int] = None
-  created_at: datetime
+  created_at: Optional[datetime] = None
   location_id: Optional[int] = None
   sector_id: Optional[int] = None
   instalacion_id: Optional[int] = None
@@ -396,7 +396,7 @@ class RoleResponse(BaseModel):
   description: Optional[str] = None
   is_system: int = 0
   permissions: List[PermissionResponse] = []
-  created_at: datetime
+  created_at: Optional[datetime] = None
 
   class Config:
     from_attributes = True
@@ -410,7 +410,7 @@ class UserWithRolesResponse(BaseModel):
   email: str
   is_active: bool
   is_admin: bool
-  created_at: datetime
+  created_at: Optional[datetime] = None
   roles: List[RoleResponse] = []
 
   class Config:
@@ -450,7 +450,7 @@ class AuditLogResponse(BaseModel):
   http_method: Optional[str] = None
   endpoint: Optional[str] = None
   status_code: Optional[int] = None
-  created_at: datetime
+  created_at: Optional[datetime] = None
 
   class Config:
     from_attributes = True
@@ -572,7 +572,7 @@ class SwitchUpdate(BaseModel):
 
 class SwitchResponse(SwitchBase):
   id: int
-  created_at: datetime
+  created_at: Optional[datetime] = None
   location_name: Optional[str] = None
   ports_count: int = 0
 
@@ -597,7 +597,7 @@ class VlanUpdate(BaseModel):
 
 class VlanResponse(VlanBase):
   id: int
-  created_at: datetime
+  created_at: Optional[datetime] = None
   subnet_name: Optional[str] = None
 
   class Config:
@@ -630,7 +630,7 @@ class SwitchPortResponse(BaseModel):
   vlan_id: Optional[int] = None
   interface_id: Optional[int] = None
   description: Optional[str] = None
-  created_at: datetime
+  created_at: Optional[datetime] = None
   switch_name: Optional[str] = None
   vlan_name: Optional[str] = None
   interface_name: Optional[str] = None
@@ -684,7 +684,7 @@ class WebhookConfigResponse(BaseModel):
   events: List[str]
   enabled: bool
   secret: Optional[str] = None
-  created_at: datetime
+  created_at: Optional[datetime] = None
   updated_at: datetime
 
   class Config:

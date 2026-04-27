@@ -274,7 +274,7 @@ export default function LocationsSectorsPage() {
                         <TableCell className={tableStyles[tableStyle].cellClass}>
                           {sectors?.filter(s => s.location_id === location.id).length || 0}
                         </TableCell>
-                        <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(location.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{location.created_at ? new Date(location.created_at).toLocaleDateString() : "-"}</TableCell>
                         <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
                             <Button size="sm" variant="outline" onClick={() => handleEditLocation(location)}>
@@ -342,7 +342,7 @@ export default function LocationsSectorsPage() {
                         <TableCell className={tableStyles[tableStyle].cellClass}>
                           {instalaciones?.filter(i => i.locacion_id === sector.id).length || 0}
                         </TableCell>
-                        <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(sector.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{sector.created_at ? new Date(sector.created_at).toLocaleDateString() : "-"}</TableCell>
                         <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
                             <Button size="sm" variant="outline" onClick={() => handleEditSector(sector)}>
@@ -409,7 +409,7 @@ export default function LocationsSectorsPage() {
                         <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{instalacion.name}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{instalacion.locacion_name || "-"}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{instalacion.description || "-"}</TableCell>
-                        <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(instalacion.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell className={tableStyles[tableStyle].cellClass}>{instalacion.created_at ? new Date(instalacion.created_at).toLocaleDateString() : "-"}</TableCell>
                         <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
                             <Button size="sm" variant="outline" onClick={() => handleEditInstalacion(instalacion)}>

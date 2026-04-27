@@ -115,7 +115,7 @@ export default function UsersPage() {
                 <TableCell className={tableStyles[tableStyle].cellClass}>{user.email}</TableCell>
                 <TableCell className={tableStyles[tableStyle].cellClass}>{user.is_active ? t("common.active") : t("common.inactive")}</TableCell>
                 <TableCell className={tableStyles[tableStyle].cellClass}>{user.is_admin ? t("common.yes") : t("common.no")}</TableCell>
-                <TableCell className={tableStyles[tableStyle].cellClass}>{new Date(user.created_at).toLocaleDateString()}</TableCell>
+                <TableCell className={tableStyles[tableStyle].cellClass}>{user.created_at ? new Date(user.created_at).toLocaleDateString() : "-"}</TableCell>
                 <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                   <div className="flex gap-2 justify-end">
                     {/* Show edit button if admin OR if it's the current user */}

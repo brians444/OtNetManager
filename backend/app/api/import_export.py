@@ -107,6 +107,9 @@ def validate_entity_data(entity_type: str, data: dict, db: Session) -> ImportPre
     missing_fields = []
     for field in entity_config["required_fields"]:
         if field not in data or not str(data[field]).strip():
+            # CSV exportado de usuarios tiene hashed_password en lugar de password
+            if field == "password" and entity_type == "users" and str(data.get("hashed_password", "")).strip():
+                continue
             missing_fields.append(field)
     
     if missing_fields:
@@ -385,25 +388,51 @@ async def import_data(
 
         model_class = MODEL_MAP[entity_type]
 
+        # Entities where name has a UNIQUE constraint — safe to upsert by name
+        UNIQUE_NAME_ENTITIES = {"locations", "sectors", "asset_types", "network_levels"}
+
         # Users: special handling for password hashing
         if entity_type == "users":
             from ..core.security import get_password_hash
-            if not merge_mode:
-                pass  # Don't delete all users in replace mode
-
             for row_data in valid_data:
+                sp = db.begin_nested()
                 try:
                     clean = row_data.copy()
-                    if "password" in clean:
-                        clean["hashed_password"] = get_password_hash(clean["password"])
-                        del clean["password"]
-                    # Filter out unknown columns for compatibility with old CSVs
                     valid_columns = {c.key for c in User.__table__.columns}
                     clean = {k: v for k, v in clean.items() if k in valid_columns}
-                    db.add(User(**clean))
+                    clean = {k: (None if v == "" else v) for k, v in clean.items()}
+
+                    raw_password = row_data.get("password") or None
+                    existing_hash = clean.pop("hashed_password", None)
+
+                    if merge_mode:
+                        existing = db.query(User).filter(
+                            User.username == clean.get("username", "")
+                        ).first()
+                        if existing:
+                            for key, value in clean.items():
+                                if key not in {"id", "created_at", "updated_at"}:
+                                    setattr(existing, key, value)
+                            if raw_password:
+                                existing.hashed_password = get_password_hash(raw_password)
+                            sp.commit()
+                            imported_count += 1
+                            continue
+
+                    insert_data = {k: v for k, v in clean.items()
+                                   if k not in {"id", "created_at", "updated_at"}}
+                    if raw_password:
+                        insert_data["hashed_password"] = get_password_hash(raw_password)
+                    elif existing_hash:
+                        insert_data["hashed_password"] = existing_hash
+                    else:
+                        raise ValueError("Se requiere password para crear un usuario nuevo")
+                    db.add(User(**insert_data))
+                    sp.commit()
                     imported_count += 1
                 except Exception as e:
-                    errors.append(f"Error: {str(e)}")
+                    sp.rollback()
+                    errors.append(f"Error fila {row_data.get('_row_number', '?')}: {str(e)}")
             db.commit()
         else:
             if not merge_mode:
@@ -425,11 +454,16 @@ async def import_data(
             elif entity_type == "subnets":
                 int_fields = {"max_devices", "location_id", "network_level_id"}
             elif entity_type == "devices":
-                int_fields = {"location_id", "sector_id", "instalacion_id", "asset_type"}
+                int_fields = {"location_id", "sector_id", "instalacion_id", "asset_type", "created_by"}
             elif entity_type == "switch_ports":
                 int_fields = {"switch_id", "vlan_id", "interface_id"}
 
+            # current_devices is a computed counter managed by the app — never overwrite it
+            entity_extra_auto = {"current_devices"} if entity_type == "subnets" else set()
+            auto_columns = {'id', 'created_at', 'updated_at'} | entity_extra_auto
+
             for row_data in valid_data:
+                sp = db.begin_nested()
                 try:
                     clean = row_data.copy()
                     # Cast integer fields
@@ -446,10 +480,41 @@ async def import_data(
                     # Filter out unknown columns for compatibility with old CSVs
                     valid_columns = {c.key for c in model_class.__table__.columns}
                     clean = {k: v for k, v in clean.items() if k in valid_columns}
-                    db.add(model_class(**clean))
+                    # Convert empty strings to None (handles DateTime and optional FK columns)
+                    clean = {k: (None if v == "" else v) for k, v in clean.items()}
+
+                    if merge_mode:
+                        existing = None
+                        # Try by id first — most reliable when reimporting an export
+                        raw_id = clean.get('id')
+                        if raw_id is not None:
+                            try:
+                                existing = db.query(model_class).filter(
+                                    model_class.id == int(raw_id)
+                                ).first()
+                            except (ValueError, TypeError):
+                                pass
+                        # For entities with a unique name, fall back to name lookup
+                        if existing is None and entity_type in UNIQUE_NAME_ENTITIES and 'name' in clean:
+                            existing = db.query(model_class).filter(
+                                model_class.name == clean['name']
+                            ).first()
+                        if existing:
+                            for key, value in clean.items():
+                                if key not in auto_columns:
+                                    setattr(existing, key, value)
+                            sp.commit()
+                            imported_count += 1
+                            continue
+
+                    # Exclude auto-managed columns so the DB uses its defaults (PK, timestamps)
+                    insert_data = {k: v for k, v in clean.items() if k not in auto_columns}
+                    db.add(model_class(**insert_data))
+                    sp.commit()
                     imported_count += 1
                 except Exception as e:
-                    errors.append(f"Error: {str(e)}")
+                    sp.rollback()
+                    errors.append(f"Error fila {row_data.get('_row_number', '?')}: {str(e)}")
             db.commit()
         
         return ImportResponse(
