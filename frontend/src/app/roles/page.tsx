@@ -279,7 +279,7 @@ function RolesPageContent() {
   };
 
   // Permission form used in both create and edit dialogs
-  const PermissionSelector = () => (
+  const renderPermissionSelector = () => (
     <div className="space-y-4 max-h-[400px] overflow-y-auto">
       {Object.entries(permissionsByCategory).map(([category, perms]) => {
         const categoryPermIds = perms.map((p) => p.id);
@@ -524,7 +524,7 @@ function RolesPageContent() {
               </div>
               <div>
                 <label className="text-sm font-medium block mb-2">{t("roles.permissions")}</label>
-                <PermissionSelector />
+                {renderPermissionSelector()}
               </div>
             </div>
             <DialogFooter>
@@ -560,7 +560,7 @@ function RolesPageContent() {
               </div>
               <div>
                 <label className="text-sm font-medium block mb-2">{t("roles.permissions")}</label>
-                <PermissionSelector />
+                {renderPermissionSelector()}
               </div>
             </div>
             <DialogFooter>
