@@ -7,7 +7,7 @@ import { locationService, sectorService, instalacionService } from "@/lib/servic
 import { Location as LocationType, Sector, Instalacion, LocationCreate, SectorCreate, InstalacionCreate } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import { Plus } from "lucide-react";
 
 export interface LocationHierarchyValue {
@@ -31,6 +31,15 @@ interface LocationHierarchyFieldsProps {
  */
 export function LocationHierarchyFields({ value, onChange, locations, sectors, instalaciones }: LocationHierarchyFieldsProps) {
   const queryClient = useQueryClient();
+
+  const locationOptions = locations.map((location) => ({ value: location.id.toString(), label: location.name }));
+  const sectorOptionsAll = sectors.map((sector) => ({ value: sector.id.toString(), label: sector.name }));
+  const sectorOptions = sectors
+    .filter((sector) => sector.location_id === value.location_id)
+    .map((sector) => ({ value: sector.id.toString(), label: sector.name }));
+  const instalacionOptions = instalaciones
+    .filter((inst) => inst.locacion_id === value.sector_id)
+    .map((inst) => ({ value: inst.id.toString(), label: inst.name }));
 
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [showSectorModal, setShowSectorModal] = useState(false);
@@ -92,24 +101,16 @@ export function LocationHierarchyFields({ value, onChange, locations, sectors, i
             <Plus className="h-4 w-4" />
           </button>
         </div>
-        <Select
+        <Combobox
           value={value.location_id?.toString() || ""}
           onValueChange={(v) => {
             const locationId = v ? parseInt(v) : null;
             onChange({ location_id: locationId, sector_id: null, instalacion_id: null });
           }}
-        >
-          <SelectTrigger>
-            <SelectValue placeholder="Seleccionar ubicación" />
-          </SelectTrigger>
-          <SelectContent>
-            {locations.map((location) => (
-              <SelectItem key={location.id} value={location.id.toString()}>
-                {location.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          options={locationOptions}
+          placeholder="Seleccionar ubicación"
+          searchPlaceholder="Buscar ubicación..."
+        />
       </div>
 
       <div>
@@ -127,27 +128,17 @@ export function LocationHierarchyFields({ value, onChange, locations, sectors, i
             <Plus className="h-4 w-4" />
           </button>
         </div>
-        <Select
+        <Combobox
           value={value.sector_id?.toString() || ""}
           onValueChange={(v) => {
             const sectorId = v ? parseInt(v) : null;
             onChange({ ...value, sector_id: sectorId, instalacion_id: null });
           }}
+          options={sectorOptions}
           disabled={!value.location_id}
-        >
-          <SelectTrigger>
-            <SelectValue placeholder={value.location_id ? "Seleccionar locación" : "Seleccione primero una ubicación"} />
-          </SelectTrigger>
-          <SelectContent>
-            {sectors
-              .filter((sector) => sector.location_id === value.location_id)
-              .map((sector) => (
-                <SelectItem key={sector.id} value={sector.id.toString()}>
-                  {sector.name}
-                </SelectItem>
-              ))}
-          </SelectContent>
-        </Select>
+          placeholder={value.location_id ? "Seleccionar locación" : "Seleccione primero una ubicación"}
+          searchPlaceholder="Buscar locación..."
+        />
       </div>
 
       <div>
@@ -165,26 +156,16 @@ export function LocationHierarchyFields({ value, onChange, locations, sectors, i
             <Plus className="h-4 w-4" />
           </button>
         </div>
-        <Select
+        <Combobox
           value={value.instalacion_id?.toString() || ""}
           onValueChange={(v) => {
             onChange({ ...value, instalacion_id: v ? parseInt(v) : null });
           }}
+          options={instalacionOptions}
           disabled={!value.sector_id}
-        >
-          <SelectTrigger>
-            <SelectValue placeholder={value.sector_id ? "Seleccionar instalación" : "Seleccione primero una locación"} />
-          </SelectTrigger>
-          <SelectContent>
-            {instalaciones
-              .filter((inst) => inst.locacion_id === value.sector_id)
-              .map((inst) => (
-                <SelectItem key={inst.id} value={inst.id.toString()}>
-                  {inst.name}
-                </SelectItem>
-              ))}
-          </SelectContent>
-        </Select>
+          placeholder={value.sector_id ? "Seleccionar instalación" : "Seleccione primero una locación"}
+          searchPlaceholder="Buscar instalación..."
+        />
       </div>
 
       {showLocationModal && createPortal(
@@ -250,22 +231,13 @@ export function LocationHierarchyFields({ value, onChange, locations, sectors, i
               </div>
               <div>
                 <label className="text-sm font-medium">Ubicación *</label>
-                <Select
+                <Combobox
                   value={sectorForm.location_id?.toString() || ""}
                   onValueChange={(v) => setSectorForm({ ...sectorForm, location_id: v ? parseInt(v) : null })}
-                  required
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Seleccionar ubicación" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {locations.map((location) => (
-                      <SelectItem key={location.id} value={location.id.toString()}>
-                        {location.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  options={locationOptions}
+                  placeholder="Seleccionar ubicación"
+                  searchPlaceholder="Buscar ubicación..."
+                />
               </div>
               <div>
                 <label className="text-sm font-medium">Descripción</label>
@@ -310,22 +282,13 @@ export function LocationHierarchyFields({ value, onChange, locations, sectors, i
               </div>
               <div>
                 <label className="text-sm font-medium">Locación *</label>
-                <Select
+                <Combobox
                   value={instalacionForm.locacion_id?.toString() || ""}
                   onValueChange={(v) => setInstalacionForm({ ...instalacionForm, locacion_id: v ? parseInt(v) : null })}
-                  required
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Seleccionar locación" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {sectors.map((sector) => (
-                      <SelectItem key={sector.id} value={sector.id.toString()}>
-                        {sector.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  options={sectorOptionsAll}
+                  placeholder="Seleccionar locación"
+                  searchPlaceholder="Buscar locación..."
+                />
               </div>
               <div>
                 <label className="text-sm font-medium">Descripción</label>

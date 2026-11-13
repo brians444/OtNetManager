@@ -7,7 +7,7 @@ import { Subnet, NetworkScanResponse, NetworkScanResult, AssetType } from "@/typ
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -103,24 +103,16 @@ function NetworkScanPageContent() {
             <div className="flex gap-4 items-end">
               <div className="flex-1">
                 <label className="text-sm font-medium mb-1 block">{t("networkScan.selectSubnet")}</label>
-                <Select
+                <Combobox
                   value={selectedSubnetId?.toString() || ""}
                   onValueChange={(value) => {
                     setSelectedSubnetId(parseInt(value));
                     setScanResult(null);
                   }}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder={t("networkScan.selectSubnetPlaceholder")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {subnets?.map((subnet) => (
-                      <SelectItem key={subnet.id} value={subnet.id.toString()}>
-                        {subnet.name} ({subnet.subnet})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  options={(subnets || []).map((subnet) => ({ value: subnet.id.toString(), label: `${subnet.name} (${subnet.subnet})` }))}
+                  placeholder={t("networkScan.selectSubnetPlaceholder")}
+                  searchPlaceholder="Buscar subred..."
+                />
               </div>
               <Button
                 onClick={handleScan}
@@ -309,21 +301,13 @@ function NetworkScanPageContent() {
                 </div>
                 <div>
                   <label className="text-sm font-medium">{t("devices.assetType")}</label>
-                  <Select
+                  <Combobox
                     value={addForm.asset_type?.toString() || ""}
                     onValueChange={(value) => setAddForm({ ...addForm, asset_type: value ? parseInt(value) : null })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder={t("devices.selectType")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {assetTypes?.map((type) => (
-                        <SelectItem key={type.id} value={type.id.toString()}>
-                          {type.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={(assetTypes || []).map((type) => ({ value: type.id.toString(), label: type.name }))}
+                    placeholder={t("devices.selectType")}
+                    searchPlaceholder="Buscar tipo..."
+                  />
                 </div>
                 <div className="flex gap-2 justify-end">
                   <Button type="button" variant="outline" onClick={() => setShowAddModal(false)}>

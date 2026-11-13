@@ -7,7 +7,7 @@ import { Switch, SwitchCreate, SwitchUpdate, Vlan, VlanCreate, VlanUpdate, Switc
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -523,22 +523,13 @@ export default function SwitchesVlansPage() {
                 </div>
                 <div>
                   <label className="text-sm font-medium">Ubicación</label>
-                  <Select
+                  <Combobox
                     value={switchForm.location_id?.toString() || "none"}
                     onValueChange={(value) => setSwitchForm({ ...switchForm, location_id: value === "none" ? null : parseInt(value) })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar ubicación" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Sin ubicación</SelectItem>
-                      {locations?.map((loc) => (
-                        <SelectItem key={loc.id} value={loc.id.toString()}>
-                          {loc.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={[{ value: "none", label: "Sin ubicación" }, ...(locations || []).map((loc) => ({ value: loc.id.toString(), label: loc.name }))]}
+                    placeholder="Seleccionar ubicación"
+                    searchPlaceholder="Buscar ubicación..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium">Descripción</label>
@@ -596,22 +587,13 @@ export default function SwitchesVlansPage() {
                 </div>
                 <div>
                   <label className="text-sm font-medium">Subred</label>
-                  <Select
+                  <Combobox
                     value={vlanForm.subnet_id?.toString() || "none"}
                     onValueChange={(value) => setVlanForm({ ...vlanForm, subnet_id: value === "none" ? null : parseInt(value) })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar subred" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Sin subred</SelectItem>
-                      {subnets?.map((subnet) => (
-                        <SelectItem key={subnet.id} value={subnet.id.toString()}>
-                          {subnet.name} ({subnet.subnet})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={[{ value: "none", label: "Sin subred" }, ...(subnets || []).map((subnet) => ({ value: subnet.id.toString(), label: `${subnet.name} (${subnet.subnet})` }))]}
+                    placeholder="Seleccionar subred"
+                    searchPlaceholder="Buscar subred..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium">Descripción</label>
@@ -654,22 +636,14 @@ export default function SwitchesVlansPage() {
               }} className="space-y-4">
                 <div>
                   <label className="text-sm font-medium">Switch *</label>
-                  <Select
+                  <Combobox
                     value={portForm.switch_id?.toString() || ""}
                     onValueChange={(value) => setPortForm({ ...portForm, switch_id: parseInt(value) })}
                     disabled={!!selectedPort}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar switch" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {switches?.map((sw) => (
-                        <SelectItem key={sw.id} value={sw.id.toString()}>
-                          {sw.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={(switches || []).map((sw) => ({ value: sw.id.toString(), label: sw.name }))}
+                    placeholder="Seleccionar switch"
+                    searchPlaceholder="Buscar switch..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium">Puerto *</label>
@@ -682,43 +656,31 @@ export default function SwitchesVlansPage() {
                 </div>
                 <div>
                   <label className="text-sm font-medium">VLAN</label>
-                  <Select
+                  <Combobox
                     value={portForm.vlan_id?.toString() || "none"}
                     onValueChange={(value) => setPortForm({ ...portForm, vlan_id: value === "none" ? null : parseInt(value) })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar VLAN" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Sin VLAN</SelectItem>
-                      {vlans?.map((vlan) => (
-                        <SelectItem key={vlan.id} value={vlan.id.toString()}>
-                          VLAN {vlan.vlan_number} - {vlan.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={[{ value: "none", label: "Sin VLAN" }, ...(vlans || []).map((vlan) => ({ value: vlan.id.toString(), label: `VLAN ${vlan.vlan_number} - ${vlan.name}` }))]}
+                    placeholder="Seleccionar VLAN"
+                    searchPlaceholder="Buscar VLAN..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium">Interfaz de Red</label>
-                  <Select
+                  <Combobox
                     value={portForm.interface_id?.toString() || "none"}
                     onValueChange={(value) => setPortForm({ ...portForm, interface_id: value === "none" ? null : parseInt(value) })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar interfaz" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Sin interfaz</SelectItem>
-                      {devices?.flatMap((device) =>
-                        device.interfaces?.map((iface) => (
-                          <SelectItem key={iface.id} value={iface.id.toString()}>
-                            {device.name} - {iface.name} ({iface.ip_address || "Sin IP"})
-                          </SelectItem>
-                        )) || []
-                      )}
-                    </SelectContent>
-                  </Select>
+                    options={[
+                      { value: "none", label: "Sin interfaz" },
+                      ...(devices || []).flatMap((device) =>
+                        (device.interfaces || []).map((iface) => ({
+                          value: iface.id.toString(),
+                          label: `${device.name} - ${iface.name} (${iface.ip_address || "Sin IP"})`,
+                        }))
+                      ),
+                    ]}
+                    placeholder="Seleccionar interfaz"
+                    searchPlaceholder="Buscar interfaz..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium">Descripción</label>

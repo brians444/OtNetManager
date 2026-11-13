@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -489,7 +490,7 @@ export default function DevicesPage() {
                 </div>
                 <div>
                   <label className="text-sm font-medium mb-1 block">Ubicación</label>
-                  <Select
+                  <Combobox
                     value={filters.location_id}
                     onValueChange={(value) => {
                       setFilters(prev => ({
@@ -499,22 +500,14 @@ export default function DevicesPage() {
                         instalacion_id: ""
                       }));
                     }}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar ubicación" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {locations?.map((location) => (
-                        <SelectItem key={location.id} value={location.id.toString()}>
-                          {location.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={(locations || []).map((location) => ({ value: location.id.toString(), label: location.name }))}
+                    placeholder="Seleccionar ubicación"
+                    searchPlaceholder="Buscar ubicación..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium mb-1 block">Locación</label>
-                  <Select
+                  <Combobox
                     value={filters.sector_id}
                     onValueChange={(value) => {
                       setFilters(prev => ({
@@ -524,82 +517,51 @@ export default function DevicesPage() {
                       }));
                     }}
                     disabled={!filters.location_id}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder={filters.location_id ? "Seleccionar locación" : "Primero seleccione ubicación"} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {sectors?.filter(s => s.location_id.toString() === filters.location_id).map((sector) => (
-                        <SelectItem key={sector.id} value={sector.id.toString()}>
-                          {sector.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={(sectors || []).filter(s => s.location_id.toString() === filters.location_id).map((sector) => ({ value: sector.id.toString(), label: sector.name }))}
+                    placeholder={filters.location_id ? "Seleccionar locación" : "Primero seleccione ubicación"}
+                    searchPlaceholder="Buscar locación..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium mb-1 block">Instalación</label>
-                  <Select
+                  <Combobox
                     value={filters.instalacion_id}
                     onValueChange={(value) => handleFilterChange("instalacion_id", value)}
                     disabled={!filters.sector_id}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder={filters.sector_id ? "Seleccionar instalación" : "Primero seleccione locación"} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {instalaciones?.filter(i => i.locacion_id.toString() === filters.sector_id).map((inst) => (
-                        <SelectItem key={inst.id} value={inst.id.toString()}>
-                          {inst.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={(instalaciones || []).filter(i => i.locacion_id.toString() === filters.sector_id).map((inst) => ({ value: inst.id.toString(), label: inst.name }))}
+                    placeholder={filters.sector_id ? "Seleccionar instalación" : "Primero seleccione locación"}
+                    searchPlaceholder="Buscar instalación..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium mb-1 block">Subred</label>
-                  <Select value={filters.subnet_id} onValueChange={(value) => handleFilterChange("subnet_id", value)}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar subred" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {subnets?.map((subnet) => (
-                        <SelectItem key={subnet.id} value={subnet.id.toString()}>
-                          {subnet.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <Combobox
+                    value={filters.subnet_id}
+                    onValueChange={(value) => handleFilterChange("subnet_id", value)}
+                    options={(subnets || []).map((subnet) => ({ value: subnet.id.toString(), label: subnet.name }))}
+                    placeholder="Seleccionar subred"
+                    searchPlaceholder="Buscar subred..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium mb-1 block">Nivel de Red</label>
-                  <Select value={filters.network_level} onValueChange={(value) => handleFilterChange("network_level", value)}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar nivel" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {networkLevels?.map((level) => (
-                        <SelectItem key={level.id} value={level.name}>
-                          {level.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <Combobox
+                    value={filters.network_level}
+                    onValueChange={(value) => handleFilterChange("network_level", value)}
+                    options={(networkLevels || []).map((level) => ({ value: level.name, label: level.name }))}
+                    placeholder="Seleccionar nivel"
+                    searchPlaceholder="Buscar nivel..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium mb-1 block">Tipo de Activo</label>
-                  <Select value={filters.asset_type} onValueChange={(value) => handleFilterChange("asset_type", value)}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar tipo" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {assetTypes?.map((type) => (
-                        <SelectItem key={type.id} value={type.id.toString()}>
-                          {type.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <Combobox
+                    value={filters.asset_type}
+                    onValueChange={(value) => handleFilterChange("asset_type", value)}
+                    options={(assetTypes || []).map((type) => ({ value: type.id.toString(), label: type.name }))}
+                    placeholder="Seleccionar tipo"
+                    searchPlaceholder="Buscar tipo..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium mb-1 block">Marca</label>
@@ -986,7 +948,7 @@ export default function DevicesPage() {
                     </label>
                     {bulkEdit.location.enabled && (
                       <div className="grid grid-cols-1 gap-2 pl-6">
-                        <Select
+                        <Combobox
                           value={bulkEdit.location.location_id?.toString() || ""}
                           onValueChange={(v) =>
                             setBulkEdit({
@@ -994,42 +956,30 @@ export default function DevicesPage() {
                               location: { ...bulkEdit.location, location_id: v ? parseInt(v) : null, sector_id: null, instalacion_id: null },
                             })
                           }
-                        >
-                          <SelectTrigger><SelectValue placeholder="Ubicación" /></SelectTrigger>
-                          <SelectContent>
-                            {locations?.map((l) => (
-                              <SelectItem key={l.id} value={l.id.toString()}>{l.name}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <Select
+                          options={(locations || []).map((l) => ({ value: l.id.toString(), label: l.name }))}
+                          placeholder="Ubicación"
+                          searchPlaceholder="Buscar ubicación..."
+                        />
+                        <Combobox
                           value={bulkEdit.location.sector_id?.toString() || ""}
                           onValueChange={(v) =>
                             setBulkEdit({ ...bulkEdit, location: { ...bulkEdit.location, sector_id: v ? parseInt(v) : null, instalacion_id: null } })
                           }
                           disabled={!bulkEdit.location.location_id}
-                        >
-                          <SelectTrigger><SelectValue placeholder="Locación" /></SelectTrigger>
-                          <SelectContent>
-                            {sectors?.filter((s) => s.location_id === bulkEdit.location.location_id).map((s) => (
-                              <SelectItem key={s.id} value={s.id.toString()}>{s.name}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <Select
+                          options={(sectors || []).filter((s) => s.location_id === bulkEdit.location.location_id).map((s) => ({ value: s.id.toString(), label: s.name }))}
+                          placeholder="Locación"
+                          searchPlaceholder="Buscar locación..."
+                        />
+                        <Combobox
                           value={bulkEdit.location.instalacion_id?.toString() || ""}
                           onValueChange={(v) =>
                             setBulkEdit({ ...bulkEdit, location: { ...bulkEdit.location, instalacion_id: v ? parseInt(v) : null } })
                           }
                           disabled={!bulkEdit.location.sector_id}
-                        >
-                          <SelectTrigger><SelectValue placeholder="Instalación" /></SelectTrigger>
-                          <SelectContent>
-                            {instalaciones?.filter((i) => i.locacion_id === bulkEdit.location.sector_id).map((i) => (
-                              <SelectItem key={i.id} value={i.id.toString()}>{i.name}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                          options={(instalaciones || []).filter((i) => i.locacion_id === bulkEdit.location.sector_id).map((i) => ({ value: i.id.toString(), label: i.name }))}
+                          placeholder="Instalación"
+                          searchPlaceholder="Buscar instalación..."
+                        />
                       </div>
                     )}
                   </div>
@@ -1046,17 +996,13 @@ export default function DevicesPage() {
                     </label>
                     {bulkEdit.asset_type.enabled && (
                       <div className="pl-6">
-                        <Select
+                        <Combobox
                           value={bulkEdit.asset_type.value?.toString() || ""}
                           onValueChange={(v) => setBulkEdit({ ...bulkEdit, asset_type: { enabled: true, value: v ? parseInt(v) : null } })}
-                        >
-                          <SelectTrigger><SelectValue placeholder="Tipo de activo" /></SelectTrigger>
-                          <SelectContent>
-                            {assetTypes?.map((at) => (
-                              <SelectItem key={at.id} value={at.id.toString()}>{at.name}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                          options={(assetTypes || []).map((at) => ({ value: at.id.toString(), label: at.name }))}
+                          placeholder="Tipo de activo"
+                          searchPlaceholder="Buscar tipo..."
+                        />
                       </div>
                     )}
                   </div>
@@ -1436,16 +1382,13 @@ function CreateDeviceForm({ onSuccess, onCancel, assetTypes, locations, sectors,
         />
         <div>
           <label className="text-sm font-medium">Asset Type</label>
-          <Select value={formData.asset_type?.toString() || ""} onValueChange={(value) => setFormData({ ...formData, asset_type: value ? parseInt(value) : null })}>
-            <SelectTrigger>
-              <SelectValue placeholder="Seleccionar tipo" />
-            </SelectTrigger>
-            <SelectContent>
-              {assetTypes.map((type) => (
-                <SelectItem key={type.id} value={type.id.toString()}>{type.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Combobox
+            value={formData.asset_type?.toString() || ""}
+            onValueChange={(value) => setFormData({ ...formData, asset_type: value ? parseInt(value) : null })}
+            options={assetTypes.map((type) => ({ value: type.id.toString(), label: type.name }))}
+            placeholder="Seleccionar tipo"
+            searchPlaceholder="Buscar tipo..."
+          />
         </div>
         <div>
           <label className="text-sm font-medium">Model</label>
@@ -1555,16 +1498,13 @@ function EditDeviceForm({ device, onSuccess, onCancel, assetTypes, locations, se
         />
         <div>
           <label className="text-sm font-medium">Asset Type</label>
-          <Select value={formData.asset_type?.toString() || ""} onValueChange={(value) => setFormData({ ...formData, asset_type: value ? parseInt(value) : null })}>
-            <SelectTrigger>
-              <SelectValue placeholder="Seleccionar tipo" />
-            </SelectTrigger>
-            <SelectContent>
-              {assetTypes.map((type) => (
-                <SelectItem key={type.id} value={type.id.toString()}>{type.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Combobox
+            value={formData.asset_type?.toString() || ""}
+            onValueChange={(value) => setFormData({ ...formData, asset_type: value ? parseInt(value) : null })}
+            options={assetTypes.map((type) => ({ value: type.id.toString(), label: type.name }))}
+            placeholder="Seleccionar tipo"
+            searchPlaceholder="Buscar tipo..."
+          />
         </div>
         <div>
           <label className="text-sm font-medium">Model</label>
@@ -1681,7 +1621,7 @@ function InterfaceForm({ deviceId, existingInterface, subnets, onSuccess, onCanc
         </div>
         <div>
           <label className="text-sm font-medium">Subred</label>
-          <Select
+          <Combobox
             value={formData.subnet_id?.toString() || ""}
             onValueChange={(value) => {
               const subnetId = value ? parseInt(value) : null;
@@ -1696,18 +1636,10 @@ function InterfaceForm({ deviceId, existingInterface, subnets, onSuccess, onCanc
                 setFreeIPs([]);
               }
             }}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Seleccionar subred" />
-            </SelectTrigger>
-            <SelectContent>
-              {subnets.map((subnet) => (
-                <SelectItem key={subnet.id} value={subnet.id.toString()}>
-                  {subnet.name} ({subnet.subnet})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            options={subnets.map((subnet) => ({ value: subnet.id.toString(), label: `${subnet.name} (${subnet.subnet})` }))}
+            placeholder="Seleccionar subred"
+            searchPlaceholder="Buscar subred..."
+          />
         </div>
         <div className="col-span-2">
           <div className="flex items-center justify-between mb-1">
@@ -1742,21 +1674,13 @@ function InterfaceForm({ deviceId, existingInterface, subnets, onSuccess, onCanc
                 </div>
               ) : (
                 <>
-                  <Select
+                  <Combobox
                     value={formData.ip_address || ""}
                     onValueChange={(value) => setFormData({ ...formData, ip_address: value })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder={`Seleccionar IP (${freeIPs.length} disponibles)`} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {freeIPs.map((fip) => (
-                        <SelectItem key={fip.ip} value={fip.ip}>
-                          {fip.ip}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={freeIPs.map((fip) => ({ value: fip.ip, label: fip.ip }))}
+                    placeholder={`Seleccionar IP (${freeIPs.length} disponibles)`}
+                    searchPlaceholder="Buscar IP..."
+                  />
                   <p className="text-xs text-muted-foreground mt-1">{freeIPs.length} IPs disponibles</p>
                 </>
               )}

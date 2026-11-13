@@ -7,7 +7,7 @@ import { Location, Sector, LocationCreate, LocationUpdate, SectorCreate, SectorU
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -746,22 +746,13 @@ export default function LocationsSectorsPage() {
                 </div>
                 <div>
                   <label className="text-sm font-medium">Ubicación *</label>
-                  <Select
+                  <Combobox
                     value={sectorForm.location_id?.toString() || ""}
                     onValueChange={(value) => setSectorForm({ ...sectorForm, location_id: value ? parseInt(value) : null })}
-                    required
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar ubicación" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {locations?.map((location) => (
-                        <SelectItem key={location.id} value={location.id.toString()}>
-                          {location.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={(locations || []).map((location) => ({ value: location.id.toString(), label: location.name }))}
+                    placeholder="Seleccionar ubicación"
+                    searchPlaceholder="Buscar ubicación..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium">Descripción</label>
@@ -811,22 +802,13 @@ export default function LocationsSectorsPage() {
                 </div>
                 <div>
                   <label className="text-sm font-medium">Locación *</label>
-                  <Select
+                  <Combobox
                     value={instalacionForm.locacion_id?.toString() || ""}
                     onValueChange={(value) => setInstalacionForm({ ...instalacionForm, locacion_id: value ? parseInt(value) : null })}
-                    required
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar locación" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {sectors?.map((sector) => (
-                        <SelectItem key={sector.id} value={sector.id.toString()}>
-                          {sector.name} {sector.location_name ? `(${sector.location_name})` : ""}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={(sectors || []).map((sector) => ({ value: sector.id.toString(), label: `${sector.name}${sector.location_name ? ` (${sector.location_name})` : ""}` }))}
+                    placeholder="Seleccionar locación"
+                    searchPlaceholder="Buscar locación..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium">Descripción</label>
@@ -898,19 +880,13 @@ export default function LocationsSectorsPage() {
                             onChange={(e) => updateTemplateItem(index, { name: e.target.value })}
                             required
                           />
-                          <Select
+                          <Combobox
                             value={item.asset_type_id?.toString() || ""}
                             onValueChange={(v) => updateTemplateItem(index, { asset_type_id: v ? parseInt(v) : null })}
-                          >
-                            <SelectTrigger>
-                              <SelectValue placeholder="Tipo de activo" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {assetTypes?.map((at) => (
-                                <SelectItem key={at.id} value={at.id.toString()}>{at.name}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            options={(assetTypes || []).map((at) => ({ value: at.id.toString(), label: at.name }))}
+                            placeholder="Tipo de activo"
+                            searchPlaceholder="Buscar tipo..."
+                          />
                           <Input
                             placeholder="Marca"
                             value={item.brand || ""}
@@ -988,41 +964,23 @@ export default function LocationsSectorsPage() {
                 }} className="space-y-4">
                   <div>
                     <label className="text-sm font-medium">Plantilla *</label>
-                    <Select
+                    <Combobox
                       value={applyForm.template_id?.toString() || ""}
                       onValueChange={(v) => setApplyForm({ ...applyForm, template_id: v ? parseInt(v) : null })}
-                      required
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Seleccionar plantilla" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {templates?.map((template) => (
-                          <SelectItem key={template.id} value={template.id.toString()}>
-                            {template.name} ({template.items.length} equipos)
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      options={(templates || []).map((template) => ({ value: template.id.toString(), label: `${template.name} (${template.items.length} equipos)` }))}
+                      placeholder="Seleccionar plantilla"
+                      searchPlaceholder="Buscar plantilla..."
+                    />
                   </div>
                   <div>
                     <label className="text-sm font-medium">Subred (de donde se toman las IPs) *</label>
-                    <Select
+                    <Combobox
                       value={applyForm.subnet_id?.toString() || ""}
                       onValueChange={(v) => setApplyForm({ ...applyForm, subnet_id: v ? parseInt(v) : null })}
-                      required
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Seleccionar subred" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {subnets?.map((subnet) => (
-                          <SelectItem key={subnet.id} value={subnet.id.toString()}>
-                            {subnet.name} ({subnet.subnet})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      options={(subnets || []).map((subnet) => ({ value: subnet.id.toString(), label: `${subnet.name} (${subnet.subnet})` }))}
+                      placeholder="Seleccionar subred"
+                      searchPlaceholder="Buscar subred..."
+                    />
                   </div>
                   <div className="flex gap-2 justify-end">
                     <Button type="button" variant="outline" onClick={() => { setShowApplyModal(false); setApplyingInstalacion(null); }}>
@@ -1063,22 +1021,15 @@ export default function LocationsSectorsPage() {
                           />
                           <div className="w-44">
                             {item.ip_mode === "select" ? (
-                              <Select
+                              <Combobox
                                 value={item.ip_address}
                                 onValueChange={(v) =>
                                   setApplyItems(applyItems.map((it, i) => (i === index ? { ...it, ip_address: v } : it)))
                                 }
-                                required
-                              >
-                                <SelectTrigger>
-                                  <SelectValue placeholder="IP libre" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {selectableIps.map((ip) => (
-                                    <SelectItem key={ip} value={ip}>{ip}</SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                                options={selectableIps.map((ip) => ({ value: ip, label: ip }))}
+                                placeholder="IP libre"
+                                searchPlaceholder="Buscar IP..."
+                              />
                             ) : (
                               <Input
                                 value={item.ip_address}

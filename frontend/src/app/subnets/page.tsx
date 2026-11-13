@@ -5,7 +5,7 @@ import { subnetService, locationService, networkLevelService } from "@/lib/servi
 import { Subnet, Location as LocationType, NetworkLevel } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Plus, Trash2, Edit } from "lucide-react";
@@ -230,39 +230,23 @@ export default function SubnetsPage() {
                 </div>
                 <div>
                   <label className="text-sm font-medium">Ubicación</label>
-                  <Select
+                  <Combobox
                     value={formData.location_id?.toString() || ""}
                     onValueChange={(value) => setFormData({ ...formData, location_id: value ? parseInt(value) : null })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar ubicación" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {locations?.map((location) => (
-                        <SelectItem key={location.id} value={location.id.toString()}>
-                          {location.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={(locations || []).map((location) => ({ value: location.id.toString(), label: location.name }))}
+                    placeholder="Seleccionar ubicación"
+                    searchPlaceholder="Buscar ubicación..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium">Nivel de Red</label>
-                  <Select
+                  <Combobox
                     value={formData.network_level_id?.toString() || ""}
                     onValueChange={(value) => setFormData({ ...formData, network_level_id: value ? parseInt(value) : null })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar nivel de red" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {networkLevels?.map((level) => (
-                        <SelectItem key={level.id} value={level.id.toString()}>
-                          {level.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={(networkLevels || []).map((level) => ({ value: level.id.toString(), label: level.name }))}
+                    placeholder="Seleccionar nivel de red"
+                    searchPlaceholder="Buscar nivel..."
+                  />
                 </div>
                 <div>
                   <label className="text-sm font-medium">Subnet (CIDR) *</label>

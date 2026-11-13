@@ -7,7 +7,7 @@ import { IPAMEntry, IPAMResponse, Subnet } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -164,18 +164,13 @@ export default function IPAMPage() {
             <div className="flex flex-wrap gap-4 items-end">
               <div className="flex-1 min-w-[250px]">
                 <label className="text-sm font-medium mb-2 block">{t("ipam.selectSubnet")}</label>
-                <Select value={selectedSubnetId} onValueChange={handleSubnetChange}>
-                  <SelectTrigger>
-                    <SelectValue placeholder={t("ipam.selectSubnetPlaceholder")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {subnets?.map((s) => (
-                      <SelectItem key={s.id} value={String(s.id)}>
-                        {s.name} ({s.subnet})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Combobox
+                  value={selectedSubnetId}
+                  onValueChange={handleSubnetChange}
+                  options={(subnets || []).map((s) => ({ value: String(s.id), label: `${s.name} (${s.subnet})` }))}
+                  placeholder={t("ipam.selectSubnetPlaceholder")}
+                  searchPlaceholder="Buscar subred..."
+                />
               </div>
 
               <div className="flex gap-2 flex-wrap">
@@ -667,7 +662,7 @@ function QuickCreateDeviceModal({
             </div>
             <div>
               <label className="text-sm font-medium">{t("devices.location")}</label>
-              <Select
+              <Combobox
                 value={formData.location_id?.toString() || ""}
                 onValueChange={(value) => {
                   setFormData({
@@ -677,65 +672,44 @@ function QuickCreateDeviceModal({
                     instalacion_id: null,
                   });
                 }}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder={t("devices.selectLocation")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {locations?.map((loc) => (
-                    <SelectItem key={loc.id} value={loc.id.toString()}>{loc.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={(locations || []).map((loc) => ({ value: loc.id.toString(), label: loc.name }))}
+                placeholder={t("devices.selectLocation")}
+                searchPlaceholder="Buscar ubicación..."
+              />
             </div>
             <div>
               <label className="text-sm font-medium">{t("devices.sector")}</label>
-              <Select
+              <Combobox
                 value={formData.sector_id?.toString() || ""}
                 onValueChange={(value) => {
                   setFormData({ ...formData, sector_id: value ? parseInt(value) : null, instalacion_id: null });
                 }}
                 disabled={!formData.location_id}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder={formData.location_id ? t("devices.selectSector") : t("devices.selectLocationFirst")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {sectors?.filter((s) => s.location_id === formData.location_id).map((s) => (
-                    <SelectItem key={s.id} value={s.id.toString()}>{s.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={(sectors || []).filter((s) => s.location_id === formData.location_id).map((s) => ({ value: s.id.toString(), label: s.name }))}
+                placeholder={formData.location_id ? t("devices.selectSector") : t("devices.selectLocationFirst")}
+                searchPlaceholder="Buscar locación..."
+              />
             </div>
             <div>
               <label className="text-sm font-medium">{t("devices.installation")}</label>
-              <Select
+              <Combobox
                 value={formData.instalacion_id?.toString() || ""}
                 onValueChange={(value) => setFormData({ ...formData, instalacion_id: value ? parseInt(value) : null })}
                 disabled={!formData.sector_id}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder={formData.sector_id ? t("devices.selectInstallation") : t("devices.selectSectorFirst")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {instalaciones?.filter((i) => i.locacion_id === formData.sector_id).map((i) => (
-                    <SelectItem key={i.id} value={i.id.toString()}>{i.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={(instalaciones || []).filter((i) => i.locacion_id === formData.sector_id).map((i) => ({ value: i.id.toString(), label: i.name }))}
+                placeholder={formData.sector_id ? t("devices.selectInstallation") : t("devices.selectSectorFirst")}
+                searchPlaceholder="Buscar instalación..."
+              />
             </div>
             <div>
               <label className="text-sm font-medium">{t("devices.assetType")}</label>
-              <Select value={formData.asset_type?.toString() || ""} onValueChange={(value) => setFormData({ ...formData, asset_type: value ? parseInt(value) : null })}>
-                <SelectTrigger>
-                  <SelectValue placeholder={t("devices.selectType")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {assetTypes?.map((type) => (
-                    <SelectItem key={type.id} value={type.id.toString()}>{type.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Combobox
+                value={formData.asset_type?.toString() || ""}
+                onValueChange={(value) => setFormData({ ...formData, asset_type: value ? parseInt(value) : null })}
+                options={(assetTypes || []).map((type) => ({ value: type.id.toString(), label: type.name }))}
+                placeholder={t("devices.selectType")}
+                searchPlaceholder="Buscar tipo..."
+              />
             </div>
             <div>
               <label className="text-sm font-medium">{t("devices.model")}</label>
