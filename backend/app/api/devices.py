@@ -5,6 +5,8 @@ from typing import List
 from ..core.database import get_db
 from ..schemas.schemas import (
   DeviceCreate, DeviceUpdate, DeviceResponse,
+  DeviceBulkUpdateRequest, DeviceBulkUpdateResponse, DeviceBulkUpdateSkipped,
+  DeviceBulkRenameRequest, DeviceBulkRenameResponse,
   DeviceInterfaceCreate, DeviceInterfaceUpdate, DeviceInterfaceResponse,
   CredentialCreate, CredentialUpdate, CredentialResponse,
   CredentialSafeResponse, CredentialRevealResponse,
@@ -12,7 +14,7 @@ from ..schemas.schemas import (
 )
 from ..crud.crud import get_devices, get_device, create_device, update_device, delete_device
 from ..crud import crud
-from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access
+from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access, require_permission
 from ..core.security import encrypt_sensitive_data, decrypt_sensitive_data
 from ..models.user import Credential, DeviceInterface
 from ..models.audit_log import AuditLog
@@ -83,6 +85,7 @@ def enrich_device(device, db: Session) -> dict:
     "model": device.model,
     "brand": device.brand,
     "asset_type": device.asset_type,
+    "monitoring_enabled": device.monitoring_enabled,
     "created_by": device.created_by,
     "created_at": device.created_at,
     "is_public": device.is_public,
@@ -161,6 +164,79 @@ def create_new_device(
   payload = device_to_payload(db_device, db)
   background_tasks.add_task(fire_event, db, "device.created", payload)
   return enrich_device(db_device, db)
+
+@router.patch("/bulk", response_model=DeviceBulkUpdateResponse)
+def bulk_update_devices(
+  payload: DeviceBulkUpdateRequest,
+  background_tasks: BackgroundTasks,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_active_user)
+):
+  """Aplica los mismos valores a varios dispositivos de una sola vez.
+  Solo se actualizan los campos efectivamente enviados en el body (los
+  omitidos quedan sin tocar); los IDs sin acceso o inexistentes se listan
+  en 'skipped' en vez de hacer fallar toda la operacion."""
+  update_fields = payload.model_dump(exclude_unset=True, exclude={"ids"})
+  if not update_fields:
+    raise HTTPException(status_code=400, detail="No se especifico ningun campo para actualizar")
+
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if "location_id" in update_fields and not check_location_access(allowed_ids, update_fields["location_id"]):
+    raise HTTPException(status_code=403, detail="No access to the target location")
+
+  updated_ids = []
+  skipped = []
+  for device_id in payload.ids:
+    existing = get_device(db, device_id=device_id)
+    if existing is None:
+      skipped.append(DeviceBulkUpdateSkipped(id=device_id, reason="No encontrado"))
+      continue
+    if not check_location_access(allowed_ids, existing.location_id):
+      skipped.append(DeviceBulkUpdateSkipped(id=device_id, reason="Sin acceso a la ubicacion actual"))
+      continue
+
+    for field, value in update_fields.items():
+      setattr(existing, field, value)
+    db.commit()
+    db.refresh(existing)
+    updated_ids.append(device_id)
+
+    webhook_payload = device_to_payload(existing, db)
+    background_tasks.add_task(fire_event, db, "device.updated", webhook_payload)
+
+  return DeviceBulkUpdateResponse(updated_count=len(updated_ids), updated_ids=updated_ids, skipped=skipped)
+
+@router.patch("/bulk-rename", response_model=DeviceBulkRenameResponse)
+def bulk_rename_devices(
+  payload: DeviceBulkRenameRequest,
+  background_tasks: BackgroundTasks,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_active_user)
+):
+  """Aplica un nombre distinto por cada dispositivo (ej. resultado de un
+  buscar/reemplazar o agregar prefijo/sufijo calculado en el frontend)."""
+  allowed_ids = get_allowed_location_ids(db, current_user)
+
+  updated_ids = []
+  skipped = []
+  for item in payload.items:
+    existing = get_device(db, device_id=item.id)
+    if existing is None:
+      skipped.append(DeviceBulkUpdateSkipped(id=item.id, reason="No encontrado"))
+      continue
+    if not check_location_access(allowed_ids, existing.location_id):
+      skipped.append(DeviceBulkUpdateSkipped(id=item.id, reason="Sin acceso a la ubicacion actual"))
+      continue
+
+    existing.name = item.name
+    db.commit()
+    db.refresh(existing)
+    updated_ids.append(item.id)
+
+    webhook_payload = device_to_payload(existing, db)
+    background_tasks.add_task(fire_event, db, "device.updated", webhook_payload)
+
+  return DeviceBulkRenameResponse(updated_count=len(updated_ids), updated_ids=updated_ids, skipped=skipped)
 
 @router.put("/{device_id}", response_model=DeviceResponse)
 def update_existing_device(
@@ -331,7 +407,7 @@ def add_credential(
   device_id: int,
   credential: CredentialCreate,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("credential_manage"))
 ):
   """Add a credential to a device"""
   # Check device exists
@@ -364,7 +440,7 @@ def reveal_credential(
   credential_id: int,
   request: Request,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("credential_view"))
 ):
   """Reveal decrypted password for a credential (location-checked + audited)"""
   db_credential = db.query(Credential).filter(Credential.id == credential_id).first()
@@ -383,7 +459,7 @@ def reveal_credential(
   try:
     decrypted_password = decrypt_sensitive_data(db_credential.password)
   except Exception:
-    decrypted_password = db_credential.password
+    raise HTTPException(status_code=500, detail="No se pudo descifrar la credencial")
 
   # Manual audit (middleware doesn't capture GETs)
   audit = AuditLog(
@@ -413,7 +489,7 @@ def reveal_credential(
 def delete_credential(
   credential_id: int,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("credential_manage"))
 ):
   """Delete a credential"""
   db_credential = db.query(Credential).filter(Credential.id == credential_id).first()

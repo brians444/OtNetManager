@@ -68,6 +68,7 @@ export interface Device {
   model: string | null;
   brand: string | null;
   asset_type: number | null;
+  monitoring_enabled: boolean;
   is_public: boolean;
   access_level: string;
   created_by: number;
@@ -95,6 +96,7 @@ export interface DeviceCreate {
   model?: string | null;
   brand?: string | null;
   asset_type?: number | null;
+  monitoring_enabled?: boolean;
   is_public?: boolean;
   access_level?: string;
 }
@@ -109,8 +111,47 @@ export interface DeviceUpdate {
   model?: string | null;
   brand?: string | null;
   asset_type?: number | null;
+  monitoring_enabled?: boolean;
   is_public?: boolean;
   access_level?: string;
+}
+
+export interface DeviceBulkUpdateRequest {
+  ids: number[];
+  location_id?: number | null;
+  sector_id?: number | null;
+  instalacion_id?: number | null;
+  asset_type?: number | null;
+  model?: string | null;
+  brand?: string | null;
+  is_public?: boolean;
+  access_level?: string;
+}
+
+export interface DeviceBulkUpdateSkipped {
+  id: number;
+  reason: string;
+}
+
+export interface DeviceBulkUpdateResponse {
+  updated_count: number;
+  updated_ids: number[];
+  skipped: DeviceBulkUpdateSkipped[];
+}
+
+export interface DeviceBulkRenameItem {
+  id: number;
+  name: string;
+}
+
+export interface DeviceBulkRenameRequest {
+  items: DeviceBulkRenameItem[];
+}
+
+export interface DeviceBulkRenameResponse {
+  updated_count: number;
+  updated_ids: number[];
+  skipped: DeviceBulkUpdateSkipped[];
 }
 
 export interface Subnet {
@@ -219,6 +260,67 @@ export interface InstalacionUpdate {
   name?: string;
   locacion_id?: number | null;
   description?: string;
+}
+
+export interface InstalacionTemplateItem {
+  id: number;
+  template_id: number;
+  name: string;
+  asset_type_id: number | null;
+  model: string | null;
+  brand: string | null;
+  order: number;
+}
+
+export interface InstalacionTemplateItemCreate {
+  name: string;
+  asset_type_id?: number | null;
+  model?: string | null;
+  brand?: string | null;
+  order?: number;
+}
+
+export interface InstalacionTemplate {
+  id: number;
+  name: string;
+  description: string | null;
+  created_at: string;
+  items: InstalacionTemplateItem[];
+}
+
+export interface InstalacionTemplateCreate {
+  name: string;
+  description?: string;
+  items: InstalacionTemplateItemCreate[];
+}
+
+export interface InstalacionTemplateUpdate {
+  name?: string;
+  description?: string;
+  items?: InstalacionTemplateItemCreate[];
+}
+
+export interface ApplyInstalacionTemplateItemOverride {
+  item_id: number;
+  ip_address: string;
+  device_name?: string;
+}
+
+export interface ApplyInstalacionTemplateRequest {
+  template_id: number;
+  instalacion_id: number;
+  subnet_id: number;
+  ip_overrides?: ApplyInstalacionTemplateItemOverride[];
+}
+
+export interface ApplyInstalacionTemplateResultItem {
+  device_id: number;
+  device_name: string;
+  ip_address: string | null;
+}
+
+export interface ApplyInstalacionTemplateResponse {
+  created: ApplyInstalacionTemplateResultItem[];
 }
 
 export interface CredentialCreate {

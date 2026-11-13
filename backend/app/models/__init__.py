@@ -11,6 +11,7 @@ from .monitoring import (
 )
 from .device_note import DeviceNote
 from .webhook import WebhookConfig
+from .instalacion_template import InstalacionTemplate, InstalacionTemplateItem
 
 __all__ = [
   "User", "AssetType", "NetworkLevel", "Location", "Sector", "Instalacion",
@@ -21,4 +22,5 @@ __all__ = [
   "BackupHistory", "BackupConfig",
   "DeviceNote",
   "WebhookConfig",
+  "InstalacionTemplate", "InstalacionTemplateItem",
 ]

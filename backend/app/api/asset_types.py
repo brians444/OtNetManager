@@ -7,6 +7,7 @@ from ..crud.crud import (
   get_asset_types, get_asset_type, create_asset_type, update_asset_type, delete_asset_type
 )
 from ..core.deps import get_current_active_user
+from ..models.user import AssetType
 
 router = APIRouter()
 
@@ -36,6 +37,8 @@ def create_new_asset_type(
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
+  if db.query(AssetType).filter(AssetType.name == asset_type.name).first():
+    raise HTTPException(status_code=400, detail=f"Ya existe un tipo de activo con el nombre '{asset_type.name}'")
   return create_asset_type(db=db, asset_type=asset_type)
 
 @router.put("/{asset_type_id}", response_model=AssetTypeResponse)
@@ -45,6 +48,8 @@ def update_existing_asset_type(
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
+  if asset_type.name and db.query(AssetType).filter(AssetType.name == asset_type.name, AssetType.id != asset_type_id).first():
+    raise HTTPException(status_code=400, detail=f"Ya existe un tipo de activo con el nombre '{asset_type.name}'")
   db_asset_type = update_asset_type(db, asset_type_id=asset_type_id, asset_type=asset_type)
   if db_asset_type is None:
     raise HTTPException(status_code=404, detail="Asset type not found")

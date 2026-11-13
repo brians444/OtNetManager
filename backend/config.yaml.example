@@ -8,18 +8,20 @@ database:
 
 security:
   jwt:
-    secret_key: "your-secret-key-change-this-in-production"
+    # Generar con: python -c "import secrets; print(secrets.token_hex(32))"
+    secret_key: "CHANGE-ME-generate-a-random-64-char-hex-secret"
     algorithm: "HS256"
     access_token_expire_minutes: 15
     refresh_token_expire_days: 7
   encryption:
-    key: "your-encryption-key-32-bytes-long"
+    # Generar con: python -c "import secrets; print(secrets.token_urlsafe(32))"
+    key: "CHANGE-ME-generate-a-random-encryption-passphrase"
 
 server:
   host: 0.0.0.0
   port: 8006
-  ssl_keyfile: 'D:\Proyectos\ipcontrol\backend\ssl\server.key'
-  ssl_certfile: 'D:\Proyectos\ipcontrol\backend\ssl\server.crt'
+  ssl_keyfile: ""
+  ssl_certfile: ""
   cors_origins:
     - "http://localhost:3000"
     - "https://localhost:3000"

@@ -102,7 +102,7 @@ def ping_host(ip_address: str, timeout: int = 5, count: int = 3) -> tuple[bool, 
 
 def ping_all_devices():
   """Job: Ping all device interfaces with IP addresses"""
-  from ..models.user import DeviceInterface
+  from ..models.user import Device, DeviceInterface
   from ..models.monitoring import DeviceStatusHistory, MonitoringConfig, Alert, AlertConfig, AlertStatus
 
   db = SessionLocal()
@@ -113,10 +113,12 @@ def ping_all_devices():
       logger.info("Monitoring is disabled, skipping ping job")
       return
 
-    # Get all interfaces with IP addresses
-    interfaces = db.query(DeviceInterface).filter(
+    # Get all interfaces with IP addresses, excluding devices with
+    # monitoring deshabilitado individualmente
+    interfaces = db.query(DeviceInterface).join(Device).filter(
       DeviceInterface.ip_address.isnot(None),
-      DeviceInterface.ip_address != ""
+      DeviceInterface.ip_address != "",
+      Device.monitoring_enabled.is_(True)
     ).all()
 
     logger.info(f"Pinging {len(interfaces)} interfaces...")

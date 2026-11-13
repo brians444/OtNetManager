@@ -155,11 +155,11 @@ def get_subnet_ip_info(
 @router.get("/{subnet_id}/free-ips", response_model=List[FreeIPResponse])
 def get_subnet_free_ips(
   subnet_id: int,
-  limit: int = Query(50, ge=1, le=1000),
+  limit: int = Query(50, ge=0, description="0 = sin limite, devuelve todas las IPs libres"),
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
-  """Get list of free IPs in a subnet"""
+  """Get list of free IPs in a subnet. limit=0 devuelve todas las disponibles."""
   db_subnet = get_subnet(db, subnet_id=subnet_id)
   if db_subnet is None:
     raise HTTPException(status_code=404, detail="Subnet not found")

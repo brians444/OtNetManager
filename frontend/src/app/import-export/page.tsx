@@ -309,6 +309,7 @@ export default function ImportExportPage() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="devices">{t("importExport.entities.devices")}</SelectItem>
+                        <SelectItem value="devices_report">{t("importExport.entities.devices_report")}</SelectItem>
                         <SelectItem value="subnets">{t("importExport.entities.subnets")}</SelectItem>
                         <SelectItem value="users">{t("importExport.entities.users")}</SelectItem>
                         <SelectItem value="locations">{t("importExport.entities.locations")}</SelectItem>
@@ -575,6 +576,7 @@ export default function ImportExportPage() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="devices">Dispositivos</SelectItem>
+                        <SelectItem value="devices_report">Dispositivos (reporte legible: nombre, ubicación, IP, subred, etc.)</SelectItem>
                         <SelectItem value="subnets">Subredes</SelectItem>
                         <SelectItem value="users">Usuarios</SelectItem>
                         <SelectItem value="locations">Ubicaciones</SelectItem>

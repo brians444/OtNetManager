@@ -13,8 +13,17 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Radar, Plus, Loader2 } from "lucide-react";
 import { useTranslation } from "@/i18n/i18n-provider";
+import { AdminGuard } from "@/components/admin-guard";
 
 export default function NetworkScanPage() {
+  return (
+    <AdminGuard>
+      <NetworkScanPageContent />
+    </AdminGuard>
+  );
+}
+
+function NetworkScanPageContent() {
   const queryClient = useQueryClient();
   const [selectedSubnetId, setSelectedSubnetId] = useState<number | null>(null);
   const [scanResult, setScanResult] = useState<NetworkScanResponse | null>(null);

@@ -27,6 +27,7 @@ env/
 
 # Database
 *.db
+*.db.bak
 *.sqlite
 *.sqlite3
 
@@ -34,6 +35,9 @@ env/
 .env
 .env.local
 .env.*.local
+
+# Exports con datos reales de inventario (planillas/CSV sensibles)
+/exports/
 
 # Next.js
 .next/
@@ -58,7 +62,8 @@ yarn-error.log*
 Thumbs.db
 nul
 
-# Config with secrets
+# Config with secrets (config.yaml.example queda como plantilla trackeada)
+backend/config.yaml
 backend/config.yaml.local
 
 # SSL certificates (generated locally, contain private keys)

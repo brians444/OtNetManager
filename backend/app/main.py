@@ -8,20 +8,43 @@ import time
 import logging
 import asyncio
 
+from slowapi.errors import RateLimitExceeded
+from slowapi import _rate_limit_exceeded_handler
+
 from .core.config import settings
 from .core.database import engine, get_db
 from .core.scheduler import start_scheduler, shutdown_scheduler
+from .core.rate_limit import limiter
 # Import models first to ensure proper relationship loading
 from . import models  # noqa: F401
-from .api import auth, devices, asset_types, network_levels, subnets, config, import_export, locations, audit, network_scan, roles, switches, vlans, dashboard, search, monitoring, alerts, backups, device_notes, device_history, ws, webhooks
+from .api import auth, devices, asset_types, network_levels, subnets, config, import_export, locations, audit, network_scan, roles, switches, vlans, dashboard, search, monitoring, alerts, backups, device_notes, device_history, ws, webhooks, instalacion_templates
 from .middleware.audit import AuditMiddleware
 
 logger = logging.getLogger(__name__)
 
+PLACEHOLDER_SECRETS = {
+  "jwt.secret_key": "your-secret-key-change-this-in-production",
+  "encryption.key": "your-encryption-key-32-bytes-long",
+}
+
+def warn_if_placeholder_secrets() -> None:
+  """Alerta fuerte (no bloquea el arranque) si los secretos siguen siendo
+  los placeholders de fabrica — no deberian usarse en produccion."""
+  if settings.security.jwt.secret_key == PLACEHOLDER_SECRETS["jwt.secret_key"]:
+    logger.warning(
+      "!!! SEGURIDAD: security.jwt.secret_key en config.yaml sigue siendo el "
+      "valor placeholder de fabrica. Generar uno nuevo antes de produccion."
+    )
+  if settings.security.encryption.key == PLACEHOLDER_SECRETS["encryption.key"]:
+    logger.warning(
+      "!!! SEGURIDAD: security.encryption.key en config.yaml sigue siendo el "
+      "valor placeholder de fabrica. Generar uno nuevo antes de produccion."
+    )
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
   # Startup
+  warn_if_placeholder_secrets()
   try:
     logger.info("Starting scheduler...")
     start_scheduler()
@@ -45,6 +68,9 @@ app = FastAPI(
     redoc_url="/api/redoc",
     lifespan=lifespan,
 )
+
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # Add CORS middleware
 app.add_middleware(
@@ -89,6 +115,7 @@ app.include_router(device_notes.router, prefix="/api", tags=["device-notes"])
 app.include_router(device_history.router, prefix="/api", tags=["device-history"])
 app.include_router(ws.router, tags=["websocket"])
 app.include_router(webhooks.router, prefix="/api/webhooks", tags=["webhooks"])
+app.include_router(instalacion_templates.router, prefix="/api/instalacion-templates", tags=["instalacion-templates"])
 
 @app.get("/")
 def root():

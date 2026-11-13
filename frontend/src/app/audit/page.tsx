@@ -13,6 +13,7 @@ import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/
 import { Badge } from "@/components/ui/badge";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "@/i18n/i18n-provider";
+import { AdminGuard } from "@/components/admin-guard";
 
 const ACTION_COLORS: Record<string, string> = {
   CREATE: "bg-green-500/15 text-green-700 border-green-300",
@@ -33,6 +34,14 @@ const RESOURCE_LABEL_KEYS: Record<string, string> = {
 };
 
 export default function AuditPage() {
+  return (
+    <AdminGuard>
+      <AuditPageContent />
+    </AdminGuard>
+  );
+}
+
+function AuditPageContent() {
   const { t } = useTranslation();
   const [page, setPage] = useState(0);
   const [filters, setFilters] = useState({

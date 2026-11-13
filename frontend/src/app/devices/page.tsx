@@ -1,20 +1,35 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { deviceService, subnetService, assetTypeService, networkLevelService, locationService, sectorService, instalacionService, authService } from "@/lib/services";
-import { Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, Subnet, AssetType, NetworkLevel, Location as LocationType, Sector, Instalacion, FreeIP, DevicePingResult } from "@/types";
+import { Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, Subnet, AssetType, NetworkLevel, Location as LocationType, Sector, Instalacion, FreeIP, DevicePingResult, DeviceBulkUpdateResponse, DeviceBulkUpdateRequest, DeviceBulkRenameResponse } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
-import { Plus, Eye, Trash2, Key, Edit, Wifi, WifiOff, Loader2, Network, Star, MessageSquare, History } from "lucide-react";
+import { Plus, Eye, Trash2, Key, Edit, Wifi, WifiOff, Loader2, Network, Star, MessageSquare, History, PencilLine, ListChecks, Columns3 } from "lucide-react";
 import { DeviceNotes } from "@/components/device-notes";
 import { DeviceHistoryTimeline } from "@/components/device-history-timeline";
+import { LocationHierarchyFields } from "@/components/location-hierarchy-fields";
 import { useTranslation } from "@/i18n/i18n-provider";
+
+const DEVICE_COLUMNS: { key: string; label: string }[] = [
+  { key: "hostname", label: "Hostname" },
+  { key: "status", label: "Estado" },
+  { key: "asset_type", label: "Tipo" },
+  { key: "subnet", label: "Subred" },
+  { key: "location", label: "Ubicación" },
+  { key: "sector", label: "Locación" },
+  { key: "instalacion", label: "Instalación" },
+  { key: "primary_ip", label: "IP Primaria" },
+  { key: "mac", label: "MAC" },
+];
+const DEVICE_COLUMNS_STORAGE_KEY = "devices_visible_columns";
 
 export default function DevicesPage() {
   const { t } = useTranslation();
@@ -63,10 +78,64 @@ export default function DevicesPage() {
   });
   const [showFilters, setShowFilters] = useState(false);
 
+  // Columnas visibles (persistido en localStorage)
+  const [visibleColumns, setVisibleColumns] = useState<Set<string>>(
+    new Set(DEVICE_COLUMNS.map((c) => c.key))
+  );
+  const [showColumnsPanel, setShowColumnsPanel] = useState(false);
+
+  useEffect(() => {
+    const stored = localStorage.getItem(DEVICE_COLUMNS_STORAGE_KEY);
+    if (stored) {
+      try {
+        setVisibleColumns(new Set(JSON.parse(stored)));
+      } catch {
+        // ignorar preferencia corrupta, usar default
+      }
+    }
+  }, []);
+
+  const toggleColumn = (key: string) => {
+    setVisibleColumns((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      localStorage.setItem(DEVICE_COLUMNS_STORAGE_KEY, JSON.stringify(Array.from(next)));
+      return next;
+    });
+  };
+
+  // Seleccion multiple + edicion en lote
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [showBulkEditModal, setShowBulkEditModal] = useState(false);
+  const [bulkEdit, setBulkEdit] = useState({
+    location: { enabled: false, location_id: null as number | null, sector_id: null as number | null, instalacion_id: null as number | null },
+    asset_type: { enabled: false, value: null as number | null },
+    brand: { enabled: false, value: "" },
+    model: { enabled: false, value: "" },
+    name: { enabled: false, mode: "replace" as "replace" | "prefix" | "suffix", find: "", replace: "", prefix: "", suffix: "" },
+  });
+  const [bulkResult, setBulkResult] = useState<{ fields?: DeviceBulkUpdateResponse; rename?: DeviceBulkRenameResponse } | null>(null);
+
   const { data: devices, isLoading }: { data: Device[] | undefined; isLoading: boolean } = useQuery({
     queryKey: ["devices"],
     queryFn: () => deviceService.getDevices(),
   });
+
+  const computeRenamedName = (originalName: string) => {
+    const { mode, find, replace, prefix, suffix } = bulkEdit.name;
+    if (mode === "replace") return find ? originalName.split(find).join(replace) : originalName;
+    if (mode === "prefix") return `${prefix}${originalName}`;
+    return `${originalName}${suffix}`;
+  };
+
+  const renamePreview = bulkEdit.name.enabled
+    ? Array.from(selectedIds)
+        .map((id) => devices?.find((d) => d.id === id))
+        .filter((d): d is Device => !!d)
+        .map((d) => ({ id: d.id, oldName: d.name, newName: computeRenamedName(d.name) }))
+    : [];
 
   // Filtrar dispositivos basado en los filtros activos
   const filteredDevices = devices?.filter(device => {
@@ -137,6 +206,65 @@ export default function DevicesPage() {
       queryClient.invalidateQueries({ queryKey: ["subnets"] });
     },
   });
+
+  const bulkApplyMutation = useMutation({
+    mutationFn: async () => {
+      const result: { fields?: DeviceBulkUpdateResponse; rename?: DeviceBulkRenameResponse } = {};
+
+      const hasFieldChanges = bulkEdit.location.enabled || bulkEdit.asset_type.enabled || bulkEdit.brand.enabled || bulkEdit.model.enabled;
+      if (hasFieldChanges) {
+        const payload: DeviceBulkUpdateRequest = { ids: Array.from(selectedIds) };
+        if (bulkEdit.location.enabled) {
+          payload.location_id = bulkEdit.location.location_id;
+          payload.sector_id = bulkEdit.location.sector_id;
+          payload.instalacion_id = bulkEdit.location.instalacion_id;
+        }
+        if (bulkEdit.asset_type.enabled) payload.asset_type = bulkEdit.asset_type.value;
+        if (bulkEdit.brand.enabled) payload.brand = bulkEdit.brand.value;
+        if (bulkEdit.model.enabled) payload.model = bulkEdit.model.value;
+        result.fields = await deviceService.bulkUpdateDevices(payload);
+      }
+
+      if (bulkEdit.name.enabled && renamePreview.length > 0) {
+        result.rename = await deviceService.bulkRenameDevices({
+          items: renamePreview.map((r) => ({ id: r.id, name: r.newName })),
+        });
+      }
+
+      return result;
+    },
+    onSuccess: (data) => {
+      setBulkResult(data);
+      queryClient.invalidateQueries({ queryKey: ["devices"] });
+    },
+  });
+
+  const toggleSelected = (id: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (!filteredDevices) return;
+    const allSelected = filteredDevices.every((d) => selectedIds.has(d.id));
+    setSelectedIds(allSelected ? new Set() : new Set(filteredDevices.map((d) => d.id)));
+  };
+
+  const handleOpenBulkEdit = () => {
+    setBulkEdit({
+      location: { enabled: false, location_id: null, sector_id: null, instalacion_id: null },
+      asset_type: { enabled: false, value: null },
+      brand: { enabled: false, value: "" },
+      model: { enabled: false, value: "" },
+      name: { enabled: false, mode: "replace", find: "", replace: "", prefix: "", suffix: "" },
+    });
+    setBulkResult(null);
+    setShowBulkEditModal(true);
+  };
 
   const credentialMutation = useMutation({
     mutationFn: (credential: { username: string; password: string; description?: string }) => {
@@ -270,6 +398,20 @@ export default function DevicesPage() {
           <h1 className="text-3xl font-bold">{t("devices.title")}</h1>
           <div className="flex gap-2">
             <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
+            <Button
+              variant={selectionMode ? "secondary" : "outline"}
+              onClick={() => {
+                const next = !selectionMode;
+                setSelectionMode(next);
+                if (!next) setSelectedIds(new Set());
+              }}
+              title="Edición en lote"
+            >
+              <ListChecks className="h-4 w-4 mr-2" /> Edición en lote
+            </Button>
+            <Button variant={showColumnsPanel ? "secondary" : "outline"} onClick={() => setShowColumnsPanel(!showColumnsPanel)}>
+              <Columns3 className="h-4 w-4 mr-2" /> Columnas
+            </Button>
             <Button variant="outline" onClick={() => setShowFilters(!showFilters)}>
               <svg className="h-4 w-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
@@ -281,6 +423,26 @@ export default function DevicesPage() {
             </Button>
           </div>
         </div>
+
+        {/* Panel de Columnas visibles */}
+        {showColumnsPanel && (
+          <Card className="mb-6">
+            <CardContent className="pt-6">
+              <h3 className="text-sm font-semibold mb-3">Columnas visibles</h3>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                {DEVICE_COLUMNS.map((col) => (
+                  <label key={col.key} className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={visibleColumns.has(col.key)}
+                      onCheckedChange={() => toggleColumn(col.key)}
+                    />
+                    {col.label}
+                  </label>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Panel de Filtros */}
         {showFilters && (
@@ -452,60 +614,105 @@ export default function DevicesPage() {
           </Card>
         )}
 
+        {selectedIds.size > 0 && (
+          <div className="flex items-center justify-between mb-3 px-3 py-2 rounded-md border bg-muted/50">
+            <span className="text-sm font-medium">{selectedIds.size} seleccionado{selectedIds.size > 1 ? "s" : ""}</span>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={handleOpenBulkEdit}>
+                <PencilLine className="mr-2 h-4 w-4" /> Editar en lote
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setSelectedIds(new Set())}>
+                Cancelar selección
+              </Button>
+            </div>
+          </div>
+        )}
+
         <div className="border rounded-md overflow-hidden">
           <Table className={tableStyles[tableStyle].tableClass}>
             <TableHeader>
               <TableRow>
+                {selectionMode && (
+                  <TableHead className={tableStyles[tableStyle].cellClass}>
+                    <Checkbox
+                      checked={!!filteredDevices?.length && filteredDevices.every((d) => selectedIds.has(d.id))}
+                      onCheckedChange={toggleSelectAll}
+                    />
+                  </TableHead>
+                )}
                 <TableHead className={tableStyles[tableStyle].cellClass}>Nombre</TableHead>
-                <TableHead className={tableStyles[tableStyle].cellClass}>Hostname</TableHead>
-                <TableHead className={tableStyles[tableStyle].cellClass}>Estado</TableHead>
-                <TableHead className={tableStyles[tableStyle].cellClass}>Tipo</TableHead>
-                <TableHead className={tableStyles[tableStyle].cellClass}>Subred</TableHead>
-                <TableHead className={tableStyles[tableStyle].cellClass}>Ubicación</TableHead>
-                <TableHead className={tableStyles[tableStyle].cellClass}>Locación</TableHead>
-                <TableHead className={tableStyles[tableStyle].cellClass}>Instalación</TableHead>
-                <TableHead className={tableStyles[tableStyle].cellClass}>IP Primaria</TableHead>
-                <TableHead className={tableStyles[tableStyle].cellClass}>MAC</TableHead>
+                {visibleColumns.has("hostname") && <TableHead className={tableStyles[tableStyle].cellClass}>Hostname</TableHead>}
+                {visibleColumns.has("status") && <TableHead className={tableStyles[tableStyle].cellClass}>Estado</TableHead>}
+                {visibleColumns.has("asset_type") && <TableHead className={tableStyles[tableStyle].cellClass}>Tipo</TableHead>}
+                {visibleColumns.has("subnet") && <TableHead className={tableStyles[tableStyle].cellClass}>Subred</TableHead>}
+                {visibleColumns.has("location") && <TableHead className={tableStyles[tableStyle].cellClass}>Ubicación</TableHead>}
+                {visibleColumns.has("sector") && <TableHead className={tableStyles[tableStyle].cellClass}>Locación</TableHead>}
+                {visibleColumns.has("instalacion") && <TableHead className={tableStyles[tableStyle].cellClass}>Instalación</TableHead>}
+                {visibleColumns.has("primary_ip") && <TableHead className={tableStyles[tableStyle].cellClass}>IP Primaria</TableHead>}
+                {visibleColumns.has("mac") && <TableHead className={tableStyles[tableStyle].cellClass}>MAC</TableHead>}
                 <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filteredDevices?.map((device) => (
                 <TableRow key={device.id} className={tableStyles[tableStyle].rowClass}>
+                  {selectionMode && (
+                    <TableCell className={tableStyles[tableStyle].cellClass}>
+                      <Checkbox checked={selectedIds.has(device.id)} onCheckedChange={() => toggleSelected(device.id)} />
+                    </TableCell>
+                  )}
                   <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{device.name}</TableCell>
-                  <TableCell className={tableStyles[tableStyle].cellClass}>{device.hostname || "-"}</TableCell>
-                  <TableCell className={tableStyles[tableStyle].cellClass}>
-                    {pingLoading[device.id] ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : pingResults[device.id] ? (
-                      pingResults[device.id].online ? (
-                        <Badge className="bg-green-500/15 text-green-700 border-green-300 cursor-pointer" variant="outline" onClick={() => handlePing(device)}>
-                          <Wifi className="h-3 w-3 mr-1" />
-                          {pingResults[device.id].latency_ms !== null ? `${pingResults[device.id].latency_ms}ms` : "Online"}
-                        </Badge>
+                  {visibleColumns.has("hostname") && (
+                    <TableCell className={tableStyles[tableStyle].cellClass}>{device.hostname || "-"}</TableCell>
+                  )}
+                  {visibleColumns.has("status") && (
+                    <TableCell className={tableStyles[tableStyle].cellClass}>
+                      {pingLoading[device.id] ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : pingResults[device.id] ? (
+                        pingResults[device.id].online ? (
+                          <Badge className="bg-green-500/15 text-green-700 border-green-300 cursor-pointer" variant="outline" onClick={() => handlePing(device)}>
+                            <Wifi className="h-3 w-3 mr-1" />
+                            {pingResults[device.id].latency_ms !== null ? `${pingResults[device.id].latency_ms}ms` : "Online"}
+                          </Badge>
+                        ) : (
+                          <Badge variant="secondary" className="cursor-pointer" onClick={() => handlePing(device)}>
+                            <WifiOff className="h-3 w-3 mr-1" />
+                            Offline
+                          </Badge>
+                        )
                       ) : (
-                        <Badge variant="secondary" className="cursor-pointer" onClick={() => handlePing(device)}>
-                          <WifiOff className="h-3 w-3 mr-1" />
-                          Offline
-                        </Badge>
-                      )
-                    ) : (
-                      <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => handlePing(device)}>
-                        <Wifi className="h-3 w-3 mr-1" />
-                        Ping
-                      </Button>
-                    )}
-                  </TableCell>
-                  <TableCell className={tableStyles[tableStyle].cellClass}>{device.asset_type_name || "-"}</TableCell>
-                  <TableCell className={tableStyles[tableStyle].cellClass}>{device.primary_subnet_name || "-"}</TableCell>
-                  <TableCell className={tableStyles[tableStyle].cellClass}>{device.location_name || "-"}</TableCell>
-                  <TableCell className={tableStyles[tableStyle].cellClass}>{device.sector_name || "-"}</TableCell>
-                  <TableCell className={tableStyles[tableStyle].cellClass}>{device.instalacion_name || "-"}</TableCell>
-                  <TableCell className={`font-mono ${tableStyle === "compact" ? "text-xs" : "text-sm"} ${tableStyles[tableStyle].cellClass}`}>
-                    {device.primary_ip || "-"}
-                    {device.interfaces?.length > 1 && <span className="text-muted-foreground ml-1">(+{device.interfaces.length - 1})</span>}
-                  </TableCell>
-                  <TableCell className={tableStyles[tableStyle].cellClass}>{device.primary_mac || "-"}</TableCell>
+                        <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => handlePing(device)}>
+                          <Wifi className="h-3 w-3 mr-1" />
+                          Ping
+                        </Button>
+                      )}
+                    </TableCell>
+                  )}
+                  {visibleColumns.has("asset_type") && (
+                    <TableCell className={tableStyles[tableStyle].cellClass}>{device.asset_type_name || "-"}</TableCell>
+                  )}
+                  {visibleColumns.has("subnet") && (
+                    <TableCell className={tableStyles[tableStyle].cellClass}>{device.primary_subnet_name || "-"}</TableCell>
+                  )}
+                  {visibleColumns.has("location") && (
+                    <TableCell className={tableStyles[tableStyle].cellClass}>{device.location_name || "-"}</TableCell>
+                  )}
+                  {visibleColumns.has("sector") && (
+                    <TableCell className={tableStyles[tableStyle].cellClass}>{device.sector_name || "-"}</TableCell>
+                  )}
+                  {visibleColumns.has("instalacion") && (
+                    <TableCell className={tableStyles[tableStyle].cellClass}>{device.instalacion_name || "-"}</TableCell>
+                  )}
+                  {visibleColumns.has("primary_ip") && (
+                    <TableCell className={`font-mono ${tableStyle === "compact" ? "text-xs" : "text-sm"} ${tableStyles[tableStyle].cellClass}`}>
+                      {device.primary_ip || "-"}
+                      {device.interfaces?.length > 1 && <span className="text-muted-foreground ml-1">(+{device.interfaces.length - 1})</span>}
+                    </TableCell>
+                  )}
+                  {visibleColumns.has("mac") && (
+                    <TableCell className={tableStyles[tableStyle].cellClass}>{device.primary_mac || "-"}</TableCell>
+                  )}
                   <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                     <div className="flex gap-1 justify-end">
                       <Button
@@ -717,6 +924,272 @@ export default function DevicesPage() {
           </div>
         )}
 
+        {showBulkEditModal && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+            <div className="bg-background p-6 rounded-lg shadow-lg max-w-lg w-full max-h-[90vh] overflow-y-auto">
+              <h2 className="text-xl font-bold mb-1">Editar en lote</h2>
+              <p className="text-sm text-muted-foreground mb-4">
+                {selectedIds.size} dispositivo{selectedIds.size > 1 ? "s" : ""} seleccionado{selectedIds.size > 1 ? "s" : ""}. Solo se aplican los campos marcados.
+              </p>
+
+              {bulkResult ? (
+                <div className="space-y-4">
+                  {bulkResult.fields && (
+                    <p className="text-sm">
+                      Campos: se actualizaron {bulkResult.fields.updated_count} de {selectedIds.size} dispositivos.
+                    </p>
+                  )}
+                  {bulkResult.rename && (
+                    <p className="text-sm">
+                      Nombres: se actualizaron {bulkResult.rename.updated_count} de {renamePreview.length} dispositivos.
+                    </p>
+                  )}
+                  {(bulkResult.fields?.skipped.length || bulkResult.rename?.skipped.length) ? (
+                    <div className="border rounded-md divide-y">
+                      {[...(bulkResult.fields?.skipped || []), ...(bulkResult.rename?.skipped || [])].map((s, i) => (
+                        <div key={`${s.id}-${i}`} className="flex justify-between px-3 py-2 text-sm">
+                          <span>ID {s.id}</span>
+                          <span className="text-muted-foreground">{s.reason}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="flex justify-end">
+                    <Button
+                      onClick={() => {
+                        setShowBulkEditModal(false);
+                        setSelectedIds(new Set());
+                        setBulkResult(null);
+                      }}
+                    >
+                      Cerrar
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    bulkApplyMutation.mutate();
+                  }}
+                  className="space-y-4"
+                >
+                  <div className="border rounded-md p-3 space-y-3">
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                      <Checkbox
+                        checked={bulkEdit.location.enabled}
+                        onCheckedChange={(checked) =>
+                          setBulkEdit({ ...bulkEdit, location: { ...bulkEdit.location, enabled: !!checked } })
+                        }
+                      />
+                      Ubicación / Locación / Instalación
+                    </label>
+                    {bulkEdit.location.enabled && (
+                      <div className="grid grid-cols-1 gap-2 pl-6">
+                        <Select
+                          value={bulkEdit.location.location_id?.toString() || ""}
+                          onValueChange={(v) =>
+                            setBulkEdit({
+                              ...bulkEdit,
+                              location: { ...bulkEdit.location, location_id: v ? parseInt(v) : null, sector_id: null, instalacion_id: null },
+                            })
+                          }
+                        >
+                          <SelectTrigger><SelectValue placeholder="Ubicación" /></SelectTrigger>
+                          <SelectContent>
+                            {locations?.map((l) => (
+                              <SelectItem key={l.id} value={l.id.toString()}>{l.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Select
+                          value={bulkEdit.location.sector_id?.toString() || ""}
+                          onValueChange={(v) =>
+                            setBulkEdit({ ...bulkEdit, location: { ...bulkEdit.location, sector_id: v ? parseInt(v) : null, instalacion_id: null } })
+                          }
+                          disabled={!bulkEdit.location.location_id}
+                        >
+                          <SelectTrigger><SelectValue placeholder="Locación" /></SelectTrigger>
+                          <SelectContent>
+                            {sectors?.filter((s) => s.location_id === bulkEdit.location.location_id).map((s) => (
+                              <SelectItem key={s.id} value={s.id.toString()}>{s.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Select
+                          value={bulkEdit.location.instalacion_id?.toString() || ""}
+                          onValueChange={(v) =>
+                            setBulkEdit({ ...bulkEdit, location: { ...bulkEdit.location, instalacion_id: v ? parseInt(v) : null } })
+                          }
+                          disabled={!bulkEdit.location.sector_id}
+                        >
+                          <SelectTrigger><SelectValue placeholder="Instalación" /></SelectTrigger>
+                          <SelectContent>
+                            {instalaciones?.filter((i) => i.locacion_id === bulkEdit.location.sector_id).map((i) => (
+                              <SelectItem key={i.id} value={i.id.toString()}>{i.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="border rounded-md p-3 space-y-3">
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                      <Checkbox
+                        checked={bulkEdit.asset_type.enabled}
+                        onCheckedChange={(checked) =>
+                          setBulkEdit({ ...bulkEdit, asset_type: { ...bulkEdit.asset_type, enabled: !!checked } })
+                        }
+                      />
+                      Tipo de activo
+                    </label>
+                    {bulkEdit.asset_type.enabled && (
+                      <div className="pl-6">
+                        <Select
+                          value={bulkEdit.asset_type.value?.toString() || ""}
+                          onValueChange={(v) => setBulkEdit({ ...bulkEdit, asset_type: { enabled: true, value: v ? parseInt(v) : null } })}
+                        >
+                          <SelectTrigger><SelectValue placeholder="Tipo de activo" /></SelectTrigger>
+                          <SelectContent>
+                            {assetTypes?.map((at) => (
+                              <SelectItem key={at.id} value={at.id.toString()}>{at.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="border rounded-md p-3 space-y-3">
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                      <Checkbox
+                        checked={bulkEdit.brand.enabled}
+                        onCheckedChange={(checked) => setBulkEdit({ ...bulkEdit, brand: { ...bulkEdit.brand, enabled: !!checked } })}
+                      />
+                      Marca
+                    </label>
+                    {bulkEdit.brand.enabled && (
+                      <div className="pl-6">
+                        <Input
+                          value={bulkEdit.brand.value}
+                          onChange={(e) => setBulkEdit({ ...bulkEdit, brand: { enabled: true, value: e.target.value } })}
+                          placeholder="Marca"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="border rounded-md p-3 space-y-3">
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                      <Checkbox
+                        checked={bulkEdit.model.enabled}
+                        onCheckedChange={(checked) => setBulkEdit({ ...bulkEdit, model: { ...bulkEdit.model, enabled: !!checked } })}
+                      />
+                      Modelo
+                    </label>
+                    {bulkEdit.model.enabled && (
+                      <div className="pl-6">
+                        <Input
+                          value={bulkEdit.model.value}
+                          onChange={(e) => setBulkEdit({ ...bulkEdit, model: { enabled: true, value: e.target.value } })}
+                          placeholder="Modelo"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="border rounded-md p-3 space-y-3">
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                      <Checkbox
+                        checked={bulkEdit.name.enabled}
+                        onCheckedChange={(checked) => setBulkEdit({ ...bulkEdit, name: { ...bulkEdit.name, enabled: !!checked } })}
+                      />
+                      Nombre (buscar/reemplazar, prefijo o sufijo)
+                    </label>
+                    {bulkEdit.name.enabled && (
+                      <div className="pl-6 space-y-3">
+                        <Select
+                          value={bulkEdit.name.mode}
+                          onValueChange={(v) => setBulkEdit({ ...bulkEdit, name: { ...bulkEdit.name, mode: v as "replace" | "prefix" | "suffix" } })}
+                        >
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="replace">Reemplazar texto</SelectItem>
+                            <SelectItem value="prefix">Agregar prefijo</SelectItem>
+                            <SelectItem value="suffix">Agregar sufijo</SelectItem>
+                          </SelectContent>
+                        </Select>
+
+                        {bulkEdit.name.mode === "replace" && (
+                          <div className="grid grid-cols-2 gap-2">
+                            <Input
+                              placeholder="Buscar"
+                              value={bulkEdit.name.find}
+                              onChange={(e) => setBulkEdit({ ...bulkEdit, name: { ...bulkEdit.name, find: e.target.value } })}
+                            />
+                            <Input
+                              placeholder="Reemplazar por"
+                              value={bulkEdit.name.replace}
+                              onChange={(e) => setBulkEdit({ ...bulkEdit, name: { ...bulkEdit.name, replace: e.target.value } })}
+                            />
+                          </div>
+                        )}
+                        {bulkEdit.name.mode === "prefix" && (
+                          <Input
+                            placeholder="Prefijo"
+                            value={bulkEdit.name.prefix}
+                            onChange={(e) => setBulkEdit({ ...bulkEdit, name: { ...bulkEdit.name, prefix: e.target.value } })}
+                          />
+                        )}
+                        {bulkEdit.name.mode === "suffix" && (
+                          <Input
+                            placeholder="Sufijo"
+                            value={bulkEdit.name.suffix}
+                            onChange={(e) => setBulkEdit({ ...bulkEdit, name: { ...bulkEdit.name, suffix: e.target.value } })}
+                          />
+                        )}
+
+                        <div>
+                          <p className="text-xs text-muted-foreground mb-1">Vista previa:</p>
+                          <div className="border rounded-md divide-y max-h-40 overflow-y-auto">
+                            {renamePreview.map((r) => (
+                              <div key={r.id} className="flex items-center justify-between px-3 py-1.5 text-xs gap-2">
+                                <span className="text-muted-foreground truncate">{r.oldName}</span>
+                                <span>→</span>
+                                <span className="font-medium truncate">{r.newName}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {bulkApplyMutation.isError && (
+                    <p className="text-sm text-destructive">No se pudo aplicar la edición en lote.</p>
+                  )}
+
+                  <div className="flex gap-2 justify-end">
+                    <Button type="button" variant="outline" onClick={() => setShowBulkEditModal(false)}>
+                      Cancelar
+                    </Button>
+                    <Button
+                      type="submit"
+                      disabled={
+                        bulkApplyMutation.isPending ||
+                        !(bulkEdit.location.enabled || bulkEdit.asset_type.enabled || bulkEdit.brand.enabled || bulkEdit.model.enabled || bulkEdit.name.enabled)
+                      }
+                    >
+                      {bulkApplyMutation.isPending ? "Aplicando..." : `Aplicar a ${selectedIds.size} dispositivos`}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Modal de Interfaces de Red */}
         {showInterfaces && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
@@ -910,6 +1383,7 @@ function CreateDeviceForm({ onSuccess, onCancel, assetTypes, locations, sectors,
     model: null as string | null,
     brand: null as string | null,
     asset_type: null as number | null,
+    monitoring_enabled: true,
   });
 
   const mutation = useMutation({
@@ -953,79 +1427,13 @@ function CreateDeviceForm({ onSuccess, onCancel, assetTypes, locations, sectors,
             onChange={(e) => setFormData({ ...formData, hostname: e.target.value })}
           />
         </div>
-        <div>
-          <label className="text-sm font-medium">Ubicación</label>
-          <Select
-            value={formData.location_id?.toString() || ""}
-            onValueChange={(value) => {
-              const locationId = value ? parseInt(value) : null;
-              setFormData({
-                ...formData,
-                location_id: locationId,
-                sector_id: null,
-                instalacion_id: null,
-              });
-            }}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Seleccionar ubicación" />
-            </SelectTrigger>
-            <SelectContent>
-              {locations.map((location) => (
-                <SelectItem key={location.id} value={location.id.toString()}>
-                  {location.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <label className="text-sm font-medium">Locación</label>
-          <Select
-            value={formData.sector_id?.toString() || ""}
-            onValueChange={(value) => {
-              const sectorId = value ? parseInt(value) : null;
-              setFormData({ ...formData, sector_id: sectorId, instalacion_id: null });
-            }}
-            disabled={!formData.location_id}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={formData.location_id ? "Seleccionar locación" : "Seleccione primero una ubicación"} />
-            </SelectTrigger>
-            <SelectContent>
-              {sectors
-                .filter(sector => sector.location_id === formData.location_id)
-                .map((sector) => (
-                  <SelectItem key={sector.id} value={sector.id.toString()}>
-                    {sector.name}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <label className="text-sm font-medium">Instalación</label>
-          <Select
-            value={formData.instalacion_id?.toString() || ""}
-            onValueChange={(value) => {
-              setFormData({ ...formData, instalacion_id: value ? parseInt(value) : null });
-            }}
-            disabled={!formData.sector_id}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={formData.sector_id ? "Seleccionar instalación" : "Seleccione primero una locación"} />
-            </SelectTrigger>
-            <SelectContent>
-              {instalaciones
-                .filter(inst => inst.locacion_id === formData.sector_id)
-                .map((inst) => (
-                  <SelectItem key={inst.id} value={inst.id.toString()}>
-                    {inst.name}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <LocationHierarchyFields
+          value={{ location_id: formData.location_id, sector_id: formData.sector_id, instalacion_id: formData.instalacion_id }}
+          onChange={(v) => setFormData({ ...formData, ...v })}
+          locations={locations}
+          sectors={sectors}
+          instalaciones={instalaciones}
+        />
         <div>
           <label className="text-sm font-medium">Asset Type</label>
           <Select value={formData.asset_type?.toString() || ""} onValueChange={(value) => setFormData({ ...formData, asset_type: value ? parseInt(value) : null })}>
@@ -1062,6 +1470,13 @@ function CreateDeviceForm({ onSuccess, onCancel, assetTypes, locations, sectors,
             placeholder="Detalles adicionales del dispositivo"
           />
         </div>
+        <div className="col-span-2 flex items-center gap-2">
+          <Checkbox
+            checked={formData.monitoring_enabled}
+            onCheckedChange={(checked) => setFormData({ ...formData, monitoring_enabled: !!checked })}
+          />
+          <label className="text-sm font-medium">Monitoreo habilitado (ping periódico)</label>
+        </div>
       </div>
 
       <div className="flex gap-2 justify-end">
@@ -1087,6 +1502,7 @@ function EditDeviceForm({ device, onSuccess, onCancel, assetTypes, locations, se
     sector_id: device.sector_id || null,
     instalacion_id: device.instalacion_id || null,
     detail: device.detail || "",
+    monitoring_enabled: device.monitoring_enabled,
   });
 
   const mutation = useMutation({
@@ -1130,79 +1546,13 @@ function EditDeviceForm({ device, onSuccess, onCancel, assetTypes, locations, se
             onChange={(e) => setFormData({ ...formData, hostname: e.target.value })}
           />
         </div>
-        <div>
-          <label className="text-sm font-medium">Ubicación</label>
-          <Select
-            value={formData.location_id?.toString() || ""}
-            onValueChange={(value) => {
-              const locationId = value ? parseInt(value) : null;
-              setFormData({
-                ...formData,
-                location_id: locationId,
-                sector_id: null,
-                instalacion_id: null,
-              });
-            }}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Seleccionar ubicación" />
-            </SelectTrigger>
-            <SelectContent>
-              {locations.map((location) => (
-                <SelectItem key={location.id} value={location.id.toString()}>
-                  {location.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <label className="text-sm font-medium">Locación</label>
-          <Select
-            value={formData.sector_id?.toString() || ""}
-            onValueChange={(value) => {
-              const sectorId = value ? parseInt(value) : null;
-              setFormData({ ...formData, sector_id: sectorId, instalacion_id: null });
-            }}
-            disabled={!formData.location_id}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={formData.location_id ? "Seleccionar locación" : "Seleccione primero una ubicación"} />
-            </SelectTrigger>
-            <SelectContent>
-              {sectors
-                .filter(sector => sector.location_id === formData.location_id)
-                .map((sector) => (
-                  <SelectItem key={sector.id} value={sector.id.toString()}>
-                    {sector.name}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <label className="text-sm font-medium">Instalación</label>
-          <Select
-            value={formData.instalacion_id?.toString() || ""}
-            onValueChange={(value) => {
-              setFormData({ ...formData, instalacion_id: value ? parseInt(value) : null });
-            }}
-            disabled={!formData.sector_id}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={formData.sector_id ? "Seleccionar instalación" : "Seleccione primero una locación"} />
-            </SelectTrigger>
-            <SelectContent>
-              {instalaciones
-                .filter(inst => inst.locacion_id === formData.sector_id)
-                .map((inst) => (
-                  <SelectItem key={inst.id} value={inst.id.toString()}>
-                    {inst.name}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <LocationHierarchyFields
+          value={{ location_id: formData.location_id, sector_id: formData.sector_id, instalacion_id: formData.instalacion_id }}
+          onChange={(v) => setFormData({ ...formData, ...v })}
+          locations={locations}
+          sectors={sectors}
+          instalaciones={instalaciones}
+        />
         <div>
           <label className="text-sm font-medium">Asset Type</label>
           <Select value={formData.asset_type?.toString() || ""} onValueChange={(value) => setFormData({ ...formData, asset_type: value ? parseInt(value) : null })}>
@@ -1238,6 +1588,13 @@ function EditDeviceForm({ device, onSuccess, onCancel, assetTypes, locations, se
             onChange={(e) => setFormData({ ...formData, detail: e.target.value })}
             placeholder="Detalles adicionales del dispositivo"
           />
+        </div>
+        <div className="col-span-2 flex items-center gap-2">
+          <Checkbox
+            checked={formData.monitoring_enabled}
+            onCheckedChange={(checked) => setFormData({ ...formData, monitoring_enabled: !!checked })}
+          />
+          <label className="text-sm font-medium">Monitoreo habilitado (ping periódico)</label>
         </div>
       </div>
 

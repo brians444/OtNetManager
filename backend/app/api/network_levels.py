@@ -7,6 +7,7 @@ from ..crud.crud import (
   get_network_levels, get_network_level, create_network_level, update_network_level, delete_network_level
 )
 from ..core.deps import get_current_active_user
+from ..models.user import NetworkLevel
 
 router = APIRouter()
 
@@ -36,6 +37,8 @@ def create_new_network_level(
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
+  if db.query(NetworkLevel).filter(NetworkLevel.name == network_level.name).first():
+    raise HTTPException(status_code=400, detail=f"Ya existe un nivel de red con el nombre '{network_level.name}'")
   return create_network_level(db=db, network_level=network_level)
 
 @router.put("/{network_level_id}", response_model=NetworkLevelResponse)
@@ -45,6 +48,8 @@ def update_existing_network_level(
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
+  if network_level.name and db.query(NetworkLevel).filter(NetworkLevel.name == network_level.name, NetworkLevel.id != network_level_id).first():
+    raise HTTPException(status_code=400, detail=f"Ya existe un nivel de red con el nombre '{network_level.name}'")
   db_network_level = update_network_level(db, network_level_id=network_level_id, network_level=network_level)
   if db_network_level is None:
     raise HTTPException(status_code=404, detail="Network level not found")

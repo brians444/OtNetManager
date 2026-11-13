@@ -138,6 +138,62 @@ class InstalacionResponse(InstalacionBase):
   class Config:
     from_attributes = True
 
+class InstalacionTemplateItemBase(BaseModel):
+  name: str = Field(..., min_length=1, max_length=100)
+  asset_type_id: Optional[int] = None
+  model: Optional[str] = None
+  brand: Optional[str] = None
+  order: int = 0
+
+class InstalacionTemplateItemCreate(InstalacionTemplateItemBase):
+  pass
+
+class InstalacionTemplateItemResponse(InstalacionTemplateItemBase):
+  id: int
+  template_id: int
+
+  class Config:
+    from_attributes = True
+
+class InstalacionTemplateCreate(BaseModel):
+  name: str = Field(..., min_length=1, max_length=100)
+  description: Optional[str] = None
+  items: List[InstalacionTemplateItemCreate] = Field(default_factory=list)
+
+class InstalacionTemplateUpdate(BaseModel):
+  name: Optional[str] = Field(None, min_length=1, max_length=100)
+  description: Optional[str] = None
+  items: Optional[List[InstalacionTemplateItemCreate]] = None
+
+class InstalacionTemplateResponse(BaseModel):
+  id: int
+  name: str
+  description: Optional[str] = None
+  created_at: Optional[datetime] = None
+  items: List[InstalacionTemplateItemResponse] = Field(default_factory=list)
+
+  class Config:
+    from_attributes = True
+
+class ApplyInstalacionTemplateItemOverride(BaseModel):
+  item_id: int
+  ip_address: str
+  device_name: Optional[str] = Field(None, max_length=100)
+
+class ApplyInstalacionTemplateRequest(BaseModel):
+  template_id: int
+  instalacion_id: int
+  subnet_id: int
+  ip_overrides: Optional[List[ApplyInstalacionTemplateItemOverride]] = None
+
+class ApplyInstalacionTemplateResultItem(BaseModel):
+  device_id: int
+  device_name: str
+  ip_address: Optional[str] = None
+
+class ApplyInstalacionTemplateResponse(BaseModel):
+  created: List[ApplyInstalacionTemplateResultItem]
+
 class SubnetBase(BaseModel):
   name: str = Field(..., min_length=1, max_length=100)
   location_id: Optional[int] = None
@@ -179,6 +235,7 @@ class DeviceBase(BaseModel):
   model: Optional[str] = None
   brand: Optional[str] = None
   asset_type: Optional[int] = None
+  monitoring_enabled: bool = True
 
 class DeviceCreate(DeviceBase):
   pass
@@ -193,6 +250,39 @@ class DeviceUpdate(BaseModel):
   model: Optional[str] = None
   brand: Optional[str] = None
   asset_type: Optional[int] = None
+  monitoring_enabled: Optional[bool] = None
+
+class DeviceBulkUpdateRequest(BaseModel):
+  ids: List[int] = Field(..., min_length=1)
+  location_id: Optional[int] = None
+  sector_id: Optional[int] = None
+  instalacion_id: Optional[int] = None
+  asset_type: Optional[int] = None
+  model: Optional[str] = None
+  brand: Optional[str] = None
+  is_public: Optional[bool] = None
+  access_level: Optional[str] = None
+
+class DeviceBulkUpdateSkipped(BaseModel):
+  id: int
+  reason: str
+
+class DeviceBulkUpdateResponse(BaseModel):
+  updated_count: int
+  updated_ids: List[int]
+  skipped: List[DeviceBulkUpdateSkipped]
+
+class DeviceBulkRenameItem(BaseModel):
+  id: int
+  name: str = Field(..., min_length=1, max_length=100)
+
+class DeviceBulkRenameRequest(BaseModel):
+  items: List[DeviceBulkRenameItem] = Field(..., min_length=1)
+
+class DeviceBulkRenameResponse(BaseModel):
+  updated_count: int
+  updated_ids: List[int]
+  skipped: List[DeviceBulkUpdateSkipped]
 
 
 # Device Interface Schemas

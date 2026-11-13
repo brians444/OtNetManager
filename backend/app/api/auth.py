@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from datetime import timedelta
@@ -9,11 +9,13 @@ from ..schemas.schemas import Token, UserCreate, UserUpdate, UserResponse
 from ..core.security import create_access_token, create_refresh_token, verify_password, get_password_hash
 from ..core.config import settings
 from ..core.deps import get_current_active_user, get_current_admin_user
+from ..core.rate_limit import limiter
 
 router = APIRouter()
 
 @router.post("/login", response_model=Token)
-def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+@limiter.limit("10/minute")
+def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
   user = get_user_by_username(db, username=form_data.username)
   if not user or not verify_password(form_data.password, user.hashed_password):
     raise HTTPException(
@@ -33,7 +35,7 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
   }
 
 @router.post("/refresh", response_model=Token)
-def refresh_token(refresh_token: str, db: Session = Depends(get_db)):
+def refresh_token(refresh_token: str = Form(...), db: Session = Depends(get_db)):
   from ..core.security import decode_token
   payload = decode_token(refresh_token)
   if payload is None:
@@ -110,9 +112,9 @@ def list_users(
   skip: int = 0,
   limit: int = 100,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(get_current_admin_user)
 ):
-  """List all users"""
+  """List all users (admin only)"""
   return get_users(db, skip=skip, limit=limit)
 
 @router.put("/users/{user_id}", response_model=UserResponse)

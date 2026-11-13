@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { locationService, sectorService, instalacionService } from "@/lib/services";
-import { Location, Sector, LocationCreate, LocationUpdate, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate } from "@/types";
+import { locationService, sectorService, instalacionService, instalacionTemplateService, subnetService, assetTypeService } from "@/lib/services";
+import { Location, Sector, LocationCreate, LocationUpdate, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate, InstalacionTemplate, InstalacionTemplateCreate, InstalacionTemplateUpdate, InstalacionTemplateItemCreate, ApplyInstalacionTemplateResponse } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Plus, Edit, Trash2, MapPin, Building, Warehouse } from "lucide-react";
+import { Plus, Edit, Trash2, MapPin, Building, Warehouse, LayoutTemplate, Layers, X } from "lucide-react";
 import { useTranslation } from "@/i18n/i18n-provider";
 
 export default function LocationsSectorsPage() {
@@ -29,6 +29,20 @@ export default function LocationsSectorsPage() {
   const [sectorForm, setSectorForm] = useState<SectorCreate>({ name: "", location_id: null, description: "" });
   const [instalacionForm, setInstalacionForm] = useState<InstalacionCreate>({ name: "", locacion_id: null, description: "" });
 
+  // Plantillas de instalacion
+  const [showTemplateModal, setShowTemplateModal] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState<InstalacionTemplate | null>(null);
+  const [templateForm, setTemplateForm] = useState<InstalacionTemplateCreate>({ name: "", description: "", items: [] });
+
+  const [showApplyModal, setShowApplyModal] = useState(false);
+  const [applyingInstalacion, setApplyingInstalacion] = useState<Instalacion | null>(null);
+  const [applyForm, setApplyForm] = useState<{ template_id: number | null; subnet_id: number | null }>({ template_id: null, subnet_id: null });
+  const [applyStep, setApplyStep] = useState<"select" | "review">("select");
+  const [applyItems, setApplyItems] = useState<{ item_id: number; item_label: string; device_name: string; ip_address: string; ip_mode: "select" | "manual" }[]>([]);
+  const [availableFreeIps, setAvailableFreeIps] = useState<string[]>([]);
+  const [applyItemsLoading, setApplyItemsLoading] = useState(false);
+  const [applyResult, setApplyResult] = useState<ApplyInstalacionTemplateResponse | null>(null);
+
   // Table style
   const { tableStyle, setTableStyle } = useTableStyle();
 
@@ -45,6 +59,21 @@ export default function LocationsSectorsPage() {
   const { data: instalaciones, isLoading: instalacionesLoading } = useQuery({
     queryKey: ["instalaciones"],
     queryFn: () => instalacionService.getInstalaciones(),
+  });
+
+  const { data: templates, isLoading: templatesLoading } = useQuery({
+    queryKey: ["instalacion-templates"],
+    queryFn: () => instalacionTemplateService.getTemplates(),
+  });
+
+  const { data: subnets } = useQuery({
+    queryKey: ["subnets"],
+    queryFn: () => subnetService.getSubnets(),
+  });
+
+  const { data: assetTypes } = useQuery({
+    queryKey: ["asset-types"],
+    queryFn: () => assetTypeService.getAssetTypes(),
   });
 
   // Location mutations
@@ -142,6 +171,50 @@ export default function LocationsSectorsPage() {
     },
   });
 
+  // Plantillas de instalacion
+  const createTemplateMutation = useMutation({
+    mutationFn: (template: InstalacionTemplateCreate) => instalacionTemplateService.createTemplate(template),
+    onSuccess: () => {
+      setShowTemplateModal(false);
+      setSelectedTemplate(null);
+      setTemplateForm({ name: "", description: "", items: [] });
+      queryClient.invalidateQueries({ queryKey: ["instalacion-templates"] });
+    },
+  });
+
+  const updateTemplateMutation = useMutation({
+    mutationFn: ({ id, template }: { id: number; template: InstalacionTemplateUpdate }) =>
+      instalacionTemplateService.updateTemplate(id, template),
+    onSuccess: () => {
+      setShowTemplateModal(false);
+      setSelectedTemplate(null);
+      setTemplateForm({ name: "", description: "", items: [] });
+      queryClient.invalidateQueries({ queryKey: ["instalacion-templates"] });
+    },
+  });
+
+  const deleteTemplateMutation = useMutation({
+    mutationFn: (id: number) => instalacionTemplateService.deleteTemplate(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["instalacion-templates"] });
+    },
+  });
+
+  const applyTemplateMutation = useMutation({
+    mutationFn: () =>
+      instalacionTemplateService.applyTemplate({
+        template_id: applyForm.template_id as number,
+        instalacion_id: applyingInstalacion!.id,
+        subnet_id: applyForm.subnet_id as number,
+        ip_overrides: applyItems.map((it) => ({ item_id: it.item_id, ip_address: it.ip_address, device_name: it.device_name })),
+      }),
+    onSuccess: (data) => {
+      setApplyResult(data);
+      queryClient.invalidateQueries({ queryKey: ["devices"] });
+      queryClient.invalidateQueries({ queryKey: ["subnets"] });
+    },
+  });
+
   const handleCreateLocation = () => {
     setSelectedLocation(null);
     setLocationForm({ name: "", description: "" });
@@ -207,6 +280,87 @@ export default function LocationsSectorsPage() {
     }
   };
 
+  const handleCreateTemplate = () => {
+    setSelectedTemplate(null);
+    setTemplateForm({ name: "", description: "", items: [{ name: "", asset_type_id: null, model: "", brand: "", order: 0 }] });
+    setShowTemplateModal(true);
+  };
+
+  const handleEditTemplate = (template: InstalacionTemplate) => {
+    setSelectedTemplate(template);
+    setTemplateForm({
+      name: template.name,
+      description: template.description || "",
+      items: template.items.map((it) => ({
+        name: it.name,
+        asset_type_id: it.asset_type_id,
+        model: it.model || "",
+        brand: it.brand || "",
+        order: it.order,
+      })),
+    });
+    setShowTemplateModal(true);
+  };
+
+  const handleDeleteTemplate = (id: number) => {
+    if (confirm("¿Eliminar esta plantilla?")) {
+      deleteTemplateMutation.mutate(id);
+    }
+  };
+
+  const addTemplateItem = () => {
+    setTemplateForm({
+      ...templateForm,
+      items: [...templateForm.items, { name: "", asset_type_id: null, model: "", brand: "", order: templateForm.items.length }],
+    });
+  };
+
+  const removeTemplateItem = (index: number) => {
+    setTemplateForm({ ...templateForm, items: templateForm.items.filter((_, i) => i !== index) });
+  };
+
+  const updateTemplateItem = (index: number, patch: Partial<InstalacionTemplateItemCreate>) => {
+    setTemplateForm({
+      ...templateForm,
+      items: templateForm.items.map((it, i) => (i === index ? { ...it, ...patch } : it)),
+    });
+  };
+
+  const handleOpenApplyTemplate = (instalacion: Instalacion) => {
+    setApplyingInstalacion(instalacion);
+    setApplyForm({ template_id: null, subnet_id: null });
+    setApplyStep("select");
+    setApplyItems([]);
+    setAvailableFreeIps([]);
+    setApplyResult(null);
+    setShowApplyModal(true);
+  };
+
+  const handlePrepareApplyItems = async () => {
+    const template = templates?.find((t) => t.id === applyForm.template_id);
+    if (!template || !applyForm.subnet_id || !applyingInstalacion) return;
+    setApplyItemsLoading(true);
+    try {
+      const sortedItems = [...template.items].sort((a, b) => a.order - b.order);
+      const freeIps = await subnetService.getFreeIPs(applyForm.subnet_id, 0);
+      const freeIpList = freeIps.map((f) => f.ip);
+      const instalacionName = applyingInstalacion.name.trim();
+      setAvailableFreeIps(freeIpList);
+      setApplyItems(
+        sortedItems.map((item, i) => ({
+          item_id: item.id,
+          item_label: item.name,
+          device_name: `${instalacionName}-${item.name.trim()}`,
+          ip_address: freeIpList[i] || "",
+          ip_mode: "select" as const,
+        }))
+      );
+      setApplyStep("review");
+    } finally {
+      setApplyItemsLoading(false);
+    }
+  };
+
   if (locationsLoading || sectorsLoading || instalacionesLoading) {
     return <div className="min-h-screen flex items-center justify-center">{t("common.loading")}</div>;
   }
@@ -235,6 +389,10 @@ export default function LocationsSectorsPage() {
             <TabsTrigger value="instalaciones" className="flex items-center gap-2">
               <Warehouse className="h-4 w-4" />
               Instalaciones
+            </TabsTrigger>
+            <TabsTrigger value="templates" className="flex items-center gap-2">
+              <LayoutTemplate className="h-4 w-4" />
+              Plantillas
             </TabsTrigger>
           </TabsList>
 
@@ -412,6 +570,9 @@ export default function LocationsSectorsPage() {
                         <TableCell className={tableStyles[tableStyle].cellClass}>{instalacion.created_at ? new Date(instalacion.created_at).toLocaleDateString() : "-"}</TableCell>
                         <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
+                            <Button size="sm" variant="outline" title="Aplicar plantilla" onClick={() => handleOpenApplyTemplate(instalacion)}>
+                              <Layers className="h-3 w-3" />
+                            </Button>
                             <Button size="sm" variant="outline" onClick={() => handleEditInstalacion(instalacion)}>
                               <Edit className="h-3 w-3" />
                             </Button>
@@ -435,6 +596,74 @@ export default function LocationsSectorsPage() {
                     <Button className="mt-4" onClick={handleCreateInstalacion}>
                       <Plus className="mr-2 h-4 w-4" />
                       Agregar Primera Instalación
+                    </Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="templates">
+            <Card>
+              <CardHeader>
+                <div className="flex justify-between items-center">
+                  <div>
+                    <CardTitle>Plantillas de Instalación</CardTitle>
+                    <CardDescription>
+                      Defina el &quot;kit&quot; de equipos típico de una instalación (ej. un tablero de PAD) para crearlos todos de una vez, con IP asignada automáticamente.
+                    </CardDescription>
+                  </div>
+                  <Button onClick={handleCreateTemplate}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Agregar Plantilla
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {templatesLoading ? (
+                  <div className="text-center py-12 text-muted-foreground">{t("common.loading")}</div>
+                ) : (
+                  <div className="border rounded-md overflow-hidden">
+                    <Table className={tableStyles[tableStyle].tableClass}>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className={tableStyles[tableStyle].cellClass}>Nombre</TableHead>
+                          <TableHead className={tableStyles[tableStyle].cellClass}>Descripción</TableHead>
+                          <TableHead className={tableStyles[tableStyle].cellClass}>Equipos</TableHead>
+                          <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {templates?.map((template) => (
+                          <TableRow key={template.id} className={tableStyles[tableStyle].rowClass}>
+                            <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{template.name}</TableCell>
+                            <TableCell className={tableStyles[tableStyle].cellClass}>{template.description || "-"}</TableCell>
+                            <TableCell className={tableStyles[tableStyle].cellClass}>
+                              {template.items.map((it) => it.name).join(", ") || "-"}
+                            </TableCell>
+                            <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
+                              <div className="flex gap-2 justify-end">
+                                <Button size="sm" variant="outline" onClick={() => handleEditTemplate(template)}>
+                                  <Edit className="h-3 w-3" />
+                                </Button>
+                                <Button size="sm" variant="destructive" onClick={() => handleDeleteTemplate(template.id)}>
+                                  <Trash2 className="h-3 w-3" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+                {templates?.length === 0 && !templatesLoading && (
+                  <div className="text-center py-12">
+                    <LayoutTemplate className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+                    <p className="text-muted-foreground">No hay plantillas registradas.</p>
+                    <Button className="mt-4" onClick={handleCreateTemplate}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Agregar Primera Plantilla
                     </Button>
                   </div>
                 )}
@@ -615,6 +844,287 @@ export default function LocationsSectorsPage() {
                   </Button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Template Modal */}
+        {showTemplateModal && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+            <div className="bg-background p-6 rounded-lg shadow-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+              <h2 className="text-xl font-bold mb-4">
+                {selectedTemplate ? "Editar Plantilla" : "Nueva Plantilla"}
+              </h2>
+              <form onSubmit={(e) => {
+                e.preventDefault();
+                if (selectedTemplate) {
+                  updateTemplateMutation.mutate({ id: selectedTemplate.id, template: templateForm });
+                } else {
+                  createTemplateMutation.mutate(templateForm);
+                }
+              }} className="space-y-4">
+                <div>
+                  <label className="text-sm font-medium">Nombre *</label>
+                  <Input
+                    value={templateForm.name}
+                    onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })}
+                    placeholder="Tablero PAD estándar"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="text-sm font-medium">Descripción</label>
+                  <Input
+                    value={templateForm.description || ""}
+                    onChange={(e) => setTemplateForm({ ...templateForm, description: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="text-sm font-medium">Equipos de la plantilla</label>
+                    <Button type="button" size="sm" variant="outline" onClick={addTemplateItem}>
+                      <Plus className="h-3 w-3 mr-1" />
+                      Agregar equipo
+                    </Button>
+                  </div>
+                  <div className="space-y-2">
+                    {templateForm.items.map((item, index) => (
+                      <div key={index} className="flex gap-2 items-start border rounded-md p-2">
+                        <div className="flex-1 grid grid-cols-2 gap-2">
+                          <Input
+                            placeholder="Nombre (ej. PLC)"
+                            value={item.name}
+                            onChange={(e) => updateTemplateItem(index, { name: e.target.value })}
+                            required
+                          />
+                          <Select
+                            value={item.asset_type_id?.toString() || ""}
+                            onValueChange={(v) => updateTemplateItem(index, { asset_type_id: v ? parseInt(v) : null })}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Tipo de activo" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {assetTypes?.map((at) => (
+                                <SelectItem key={at.id} value={at.id.toString()}>{at.name}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <Input
+                            placeholder="Marca"
+                            value={item.brand || ""}
+                            onChange={(e) => updateTemplateItem(index, { brand: e.target.value })}
+                          />
+                          <Input
+                            placeholder="Modelo"
+                            value={item.model || ""}
+                            onChange={(e) => updateTemplateItem(index, { model: e.target.value })}
+                          />
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => removeTemplateItem(index)}
+                          title="Quitar equipo"
+                        >
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    ))}
+                    {templateForm.items.length === 0 && (
+                      <p className="text-sm text-muted-foreground">Agregue al menos un equipo a la plantilla.</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex gap-2 justify-end">
+                  <Button type="button" variant="outline" onClick={() => setShowTemplateModal(false)}>
+                    Cancelar
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={createTemplateMutation.isPending || updateTemplateMutation.isPending || templateForm.items.length === 0}
+                  >
+                    {createTemplateMutation.isPending || updateTemplateMutation.isPending ? "Guardando..." : "Guardar"}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Apply Template Modal */}
+        {showApplyModal && applyingInstalacion && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+            <div className="bg-background p-6 rounded-lg shadow-lg max-w-lg w-full">
+              <h2 className="text-xl font-bold mb-1">Aplicar Plantilla</h2>
+              <p className="text-sm text-muted-foreground mb-4">
+                Instalación: <span className="font-medium">{applyingInstalacion.name}</span>
+              </p>
+
+              {applyResult ? (
+                <div className="space-y-4">
+                  <p className="text-sm">Se crearon {applyResult.created.length} equipos:</p>
+                  <div className="border rounded-md divide-y">
+                    {applyResult.created.map((item) => (
+                      <div key={item.device_id} className="flex justify-between px-3 py-2 text-sm">
+                        <span>{item.device_name}</span>
+                        <span className="text-muted-foreground">{item.ip_address}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex justify-end">
+                    <Button onClick={() => { setShowApplyModal(false); setApplyingInstalacion(null); setApplyResult(null); }}>
+                      Cerrar
+                    </Button>
+                  </div>
+                </div>
+              ) : applyStep === "select" ? (
+                <form onSubmit={(e) => {
+                  e.preventDefault();
+                  handlePrepareApplyItems();
+                }} className="space-y-4">
+                  <div>
+                    <label className="text-sm font-medium">Plantilla *</label>
+                    <Select
+                      value={applyForm.template_id?.toString() || ""}
+                      onValueChange={(v) => setApplyForm({ ...applyForm, template_id: v ? parseInt(v) : null })}
+                      required
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Seleccionar plantilla" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {templates?.map((template) => (
+                          <SelectItem key={template.id} value={template.id.toString()}>
+                            {template.name} ({template.items.length} equipos)
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium">Subred (de donde se toman las IPs) *</label>
+                    <Select
+                      value={applyForm.subnet_id?.toString() || ""}
+                      onValueChange={(v) => setApplyForm({ ...applyForm, subnet_id: v ? parseInt(v) : null })}
+                      required
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Seleccionar subred" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {subnets?.map((subnet) => (
+                          <SelectItem key={subnet.id} value={subnet.id.toString()}>
+                            {subnet.name} ({subnet.subnet})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex gap-2 justify-end">
+                    <Button type="button" variant="outline" onClick={() => { setShowApplyModal(false); setApplyingInstalacion(null); }}>
+                      Cancelar
+                    </Button>
+                    <Button type="submit" disabled={applyItemsLoading || !applyForm.template_id || !applyForm.subnet_id}>
+                      {applyItemsLoading ? "Cargando IPs..." : "Siguiente"}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={(e) => {
+                  e.preventDefault();
+                  applyTemplateMutation.mutate();
+                }} className="space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    Revisá y, si hace falta, cambiá la IP que se le va a asignar a cada equipo antes de crearlos.
+                  </p>
+                  <div className="space-y-2">
+                    {applyItems.map((item, index) => {
+                      const otherSelectedIps = new Set(
+                        applyItems.filter((_, i) => i !== index).map((it) => it.ip_address)
+                      );
+                      const selectableIps = availableFreeIps.filter(
+                        (ip) => ip === item.ip_address || !otherSelectedIps.has(ip)
+                      );
+                      return (
+                        <div key={item.item_id} className="flex items-center gap-2 border rounded-md p-2">
+                          <span className="text-xs text-muted-foreground w-20 shrink-0">{item.item_label}</span>
+                          <Input
+                            className="flex-1"
+                            value={item.device_name}
+                            onChange={(e) =>
+                              setApplyItems(applyItems.map((it, i) => (i === index ? { ...it, device_name: e.target.value } : it)))
+                            }
+                            placeholder="Nombre del equipo"
+                            required
+                          />
+                          <div className="w-44">
+                            {item.ip_mode === "select" ? (
+                              <Select
+                                value={item.ip_address}
+                                onValueChange={(v) =>
+                                  setApplyItems(applyItems.map((it, i) => (i === index ? { ...it, ip_address: v } : it)))
+                                }
+                                required
+                              >
+                                <SelectTrigger>
+                                  <SelectValue placeholder="IP libre" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {selectableIps.map((ip) => (
+                                    <SelectItem key={ip} value={ip}>{ip}</SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            ) : (
+                              <Input
+                                value={item.ip_address}
+                                onChange={(e) =>
+                                  setApplyItems(applyItems.map((it, i) => (i === index ? { ...it, ip_address: e.target.value } : it)))
+                                }
+                                placeholder="IP manual"
+                                required
+                              />
+                            )}
+                            <button
+                              type="button"
+                              className="text-xs text-muted-foreground underline mt-1"
+                              onClick={() =>
+                                setApplyItems(
+                                  applyItems.map((it, i) =>
+                                    i === index ? { ...it, ip_mode: it.ip_mode === "select" ? "manual" : "select" } : it
+                                  )
+                                )
+                              }
+                            >
+                              {item.ip_mode === "select" ? "Ingresar manualmente" : "Elegir de la lista"}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {applyTemplateMutation.isError && (
+                    <p className="text-sm text-destructive">
+                      {(applyTemplateMutation.error as { response?: { data?: { detail?: string } } })?.response?.data?.detail || "No se pudo aplicar la plantilla."}
+                    </p>
+                  )}
+                  <div className="flex gap-2 justify-end">
+                    <Button type="button" variant="outline" onClick={() => setApplyStep("select")}>
+                      Atrás
+                    </Button>
+                    <Button
+                      type="submit"
+                      disabled={applyTemplateMutation.isPending || applyItems.some((it) => !it.ip_address.trim() || !it.device_name.trim())}
+                    >
+                      {applyTemplateMutation.isPending ? "Aplicando..." : "Aplicar"}
+                    </Button>
+                  </div>
+                </form>
+              )}
             </div>
           </div>
         )}

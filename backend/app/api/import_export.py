@@ -21,7 +21,7 @@ SUPPORTED_ENTITIES = {
     "devices": {
         "model": "Device",
         "required_fields": ["name"],
-        "optional_fields": ["hostname", "location_id", "sector_id", "instalacion_id", "detail", "model", "brand", "asset_type", "is_public", "access_level"],
+        "optional_fields": ["hostname", "location_id", "sector_id", "instalacion_id", "detail", "model", "brand", "asset_type", "is_public", "access_level", "monitoring_enabled"],
         "table": "devices"
     },
     "subnets": {
@@ -90,7 +90,83 @@ SUPPORTED_ENTITIES = {
         "optional_fields": ["vlan_id", "interface_id", "description"],
         "table": "switch_ports"
     },
+    "devices_report": {
+        # Entidad especial: une Device + DeviceInterface y resuelve nombres
+        # en lugar de IDs. Su import/export no sigue el mapeo generico de
+        # columnas (ver build_devices_report / apply_devices_report_rows).
+        "model": None,
+        "required_fields": ["device_name"],
+        "optional_fields": [
+            "hostname", "ubicacion", "locacion", "instalacion", "tipo_activo",
+            "modelo", "marca", "detalle", "monitoreo_habilitado", "interfaz",
+            "ip_address", "mac_address", "subred", "es_primaria", "descripcion_interfaz",
+        ],
+        "table": None,
+    },
 }
+
+DEVICES_REPORT_COLUMNS = [
+    "device_name", "hostname", "ubicacion", "locacion", "instalacion",
+    "tipo_activo", "modelo", "marca", "detalle", "monitoreo_habilitado",
+    "interfaz", "ip_address", "mac_address", "subred", "es_primaria", "descripcion_interfaz",
+]
+
+def normalize_devices_report_row(row: dict) -> dict:
+    """Acepta 'name' como sinonimo de 'device_name': si alguien reimporta el
+    export crudo de 'devices' (que usa el nombre de columna real 'name')
+    con el tipo de entidad devices_report, lo seguimos reconociendo."""
+    if not (row.get("device_name") or "").strip() and (row.get("name") or "").strip():
+        row["device_name"] = row["name"]
+    return row
+
+def build_devices_report(db: Session) -> list:
+    """Reporte legible de dispositivos: una fila por interfaz de red, con
+    los nombres de ubicacion/locacion/instalacion/subred/tipo de activo en
+    lugar de sus IDs. Un dispositivo sin interfaces genera una sola fila
+    con los campos de interfaz vacios."""
+    from sqlalchemy.orm import joinedload
+    from ..models.user import Device, DeviceInterface
+
+    devices = db.query(Device).options(
+        joinedload(Device.location_rel),
+        joinedload(Device.sector_rel),
+        joinedload(Device.instalacion_rel),
+        joinedload(Device.asset_type_rel),
+        joinedload(Device.interfaces).joinedload(DeviceInterface.subnet_rel),
+    ).order_by(Device.name).all()
+
+    rows = []
+    for device in devices:
+        base = {
+            "device_name": device.name,
+            "hostname": device.hostname or "",
+            "ubicacion": device.location_rel.name if device.location_rel else "",
+            "locacion": device.sector_rel.name if device.sector_rel else "",
+            "instalacion": device.instalacion_rel.name if device.instalacion_rel else "",
+            "tipo_activo": device.asset_type_rel.name if device.asset_type_rel else "",
+            "modelo": device.model or "",
+            "marca": device.brand or "",
+            "detalle": device.detail or "",
+            "monitoreo_habilitado": "Si" if device.monitoring_enabled else "No",
+        }
+        interfaces = sorted(device.interfaces, key=lambda i: (not i.is_primary, i.name or ""))
+        if not interfaces:
+            rows.append({
+                **base, "interfaz": "", "ip_address": "", "mac_address": "",
+                "subred": "", "es_primaria": "", "descripcion_interfaz": "",
+            })
+        else:
+            for iface in interfaces:
+                rows.append({
+                    **base,
+                    "interfaz": iface.name,
+                    "ip_address": iface.ip_address or "",
+                    "mac_address": iface.mac_address or "",
+                    "subred": iface.subnet_rel.name if iface.subnet_rel else "",
+                    "es_primaria": "Si" if iface.is_primary else "No",
+                    "descripcion_interfaz": iface.description or "",
+                })
+    return rows
 
 def validate_entity_data(entity_type: str, data: dict, db: Session) -> ImportPreviewItem:
     """Validar una fila de datos para importación"""
@@ -180,7 +256,37 @@ def validate_entity_data(entity_type: str, data: dict, db: Session) -> ImportPre
                 status="error",
                 message=f"vlan_number debe ser un número: {vlan_num}"
             )
-    
+
+    elif entity_type == "devices_report":
+        ip = data.get("ip_address", "")
+        if ip and not is_valid_ip(ip):
+            return ImportPreviewItem(
+                row_number=data.get("_row_number", 0),
+                data=data,
+                status="error",
+                message=f"Formato de IP inválido: {ip}"
+            )
+        mac = data.get("mac_address", "")
+        if mac and not is_valid_mac(mac):
+            warnings.append(f"Formato de MAC inválido: {mac}")
+
+        for label, field in [
+            ("Ubicación", "ubicacion"), ("Locación", "locacion"), ("Instalación", "instalacion"),
+            ("Tipo de activo", "tipo_activo"), ("Subred", "subred"),
+        ]:
+            value = data.get(field, "")
+            if not value:
+                continue
+            finder = {
+                "ubicacion": find_location_id_by_name,
+                "locacion": find_sector_id_by_name,
+                "instalacion": find_instalacion_id_by_name,
+                "tipo_activo": find_asset_type_id_by_name,
+                "subred": find_subnet_id_by_name,
+            }[field]
+            if finder(db, value) is None:
+                warnings.append(f"{label} '{value}' no existe, se importará sin asignar")
+
     return ImportPreviewItem(
         row_number=data.get("_row_number", 0),
         data=data,
@@ -234,6 +340,128 @@ def get_user_by_username(db: Session, username: str):
     from ..models.user import User
     return db.query(User).filter(User.username == username).first()
 
+def find_location_id_by_name(db: Session, name: str):
+    if not name or not name.strip():
+        return None
+    from ..models.user import Location
+    loc = db.query(Location).filter(Location.name == name.strip()).first()
+    return loc.id if loc else None
+
+def find_sector_id_by_name(db: Session, name: str):
+    if not name or not name.strip():
+        return None
+    from ..models.user import Sector
+    sector = db.query(Sector).filter(Sector.name == name.strip()).first()
+    return sector.id if sector else None
+
+def find_instalacion_id_by_name(db: Session, name: str):
+    if not name or not name.strip():
+        return None
+    from ..models.user import Instalacion
+    inst = db.query(Instalacion).filter(Instalacion.name == name.strip()).first()
+    return inst.id if inst else None
+
+def find_asset_type_id_by_name(db: Session, name: str):
+    if not name or not name.strip():
+        return None
+    from ..models.user import AssetType
+    at = db.query(AssetType).filter(AssetType.name == name.strip()).first()
+    return at.id if at else None
+
+def find_subnet_id_by_name(db: Session, name: str):
+    if not name or not name.strip():
+        return None
+    from ..models.user import Subnet
+    subnet = db.query(Subnet).filter(Subnet.name == name.strip()).first()
+    return subnet.id if subnet else None
+
+def apply_devices_report_rows(valid_data: list, db: Session, current_user) -> tuple:
+    """Agrupa las filas validadas por device_name (una fila = una interfaz)
+    y crea/actualiza el Device y cada DeviceInterface correspondiente.
+    Devuelve (cantidad_de_equipos_procesados, lista_de_errores)."""
+    from collections import OrderedDict
+    from ..models.user import Device, DeviceInterface
+
+    groups = OrderedDict()
+    for row in valid_data:
+        name = (row.get("device_name") or "").strip()
+        if not name:
+            continue
+        groups.setdefault(name, []).append(row)
+
+    imported_count = 0
+    errors = []
+    for device_name, rows in groups.items():
+        sp = db.begin_nested()
+        try:
+            first = rows[0]
+            device = db.query(Device).filter(Device.name == device_name).first()
+            if device is None:
+                device = Device(name=device_name, created_by=current_user.id)
+                db.add(device)
+
+            device.hostname = (first.get("hostname") or "").strip() or None
+            device.location_id = find_location_id_by_name(db, first.get("ubicacion", ""))
+            device.sector_id = find_sector_id_by_name(db, first.get("locacion", ""))
+            device.instalacion_id = find_instalacion_id_by_name(db, first.get("instalacion", ""))
+            device.asset_type = find_asset_type_id_by_name(db, first.get("tipo_activo", ""))
+            device.model = (first.get("modelo") or "").strip() or None
+            device.brand = (first.get("marca") or "").strip() or None
+            if (first.get("detalle") or "").strip():
+                device.detail = first.get("detalle").strip()
+
+            monitoring_value = (first.get("monitoreo_habilitado") or "").strip().lower()
+            if monitoring_value:
+                device.monitoring_enabled = monitoring_value in ("si", "sí", "true", "1", "yes")
+            elif device.monitoring_enabled is None:
+                # equipo nuevo y la columna vino vacia/ausente (export viejo): default encendido
+                device.monitoring_enabled = True
+            db.flush()
+
+            for row in rows:
+                iface_name = (row.get("interfaz") or "").strip()
+                ip_address = (row.get("ip_address") or "").strip() or None
+                mac_address = (row.get("mac_address") or "").strip() or None
+                description = (row.get("descripcion_interfaz") or "").strip() or None
+                is_primary = (row.get("es_primaria") or "").strip().lower() in ("si", "sí", "true", "1", "yes")
+                subnet_id = find_subnet_id_by_name(db, row.get("subred", ""))
+
+                if not iface_name and not ip_address:
+                    continue  # fila de equipo sin datos de interfaz: nada que crear
+
+                iface = None
+                if iface_name:
+                    iface = db.query(DeviceInterface).filter(
+                        DeviceInterface.device_id == device.id,
+                        DeviceInterface.name == iface_name,
+                    ).first()
+                if iface is None and ip_address:
+                    iface = db.query(DeviceInterface).filter(
+                        DeviceInterface.device_id == device.id,
+                        DeviceInterface.ip_address == ip_address,
+                    ).first()
+                if iface is None:
+                    iface = DeviceInterface(device_id=device.id, name=iface_name or "eth0")
+                    db.add(iface)
+                elif iface_name:
+                    iface.name = iface_name
+
+                iface.ip_address = ip_address
+                iface.mac_address = mac_address
+                iface.subnet_id = subnet_id
+                iface.is_primary = is_primary
+                if description:
+                    iface.description = description
+
+            sp.commit()
+            imported_count += 1
+        except Exception as e:
+            sp.rollback()
+            errors.append(f"Error en equipo '{device_name}': {str(e)}")
+
+    db.commit()
+    return imported_count, errors
+
 def parse_csv_file(file_content: str) -> List[dict]:
     """Parsear archivo CSV a lista de diccionarios"""
     reader = csv.DictReader(io.StringIO(file_content))
@@ -282,6 +510,8 @@ async def preview_import(
     preview_items = []
     for i, row in enumerate(data_rows, 1):
         row["_row_number"] = i
+        if entity_type == "devices_report":
+            row = normalize_devices_report_row(row)
         item = validate_entity_data(entity_type, row, db)
         preview_items.append(item)
     
@@ -334,6 +564,8 @@ async def import_data(
     valid_data = []
     for i, row in enumerate(data_rows, 1):
         row["_row_number"] = i
+        if entity_type == "devices_report":
+            row = normalize_devices_report_row(row)
         item = validate_entity_data(entity_type, row, db)
         preview_items.append(item)
         
@@ -364,7 +596,16 @@ async def import_data(
     # Aplicar importación real
     imported_count = 0
     errors = []
-    
+
+    if entity_type == "devices_report":
+        imported_count, errors = apply_devices_report_rows(valid_data, db, current_user)
+        return ImportResponse(
+            success=True,
+            message=f"Importación completada. {imported_count} equipos procesados.",
+            imported_count=imported_count,
+            errors=errors if errors else None
+        )
+
     try:
         from ..models.user import (
             Device, Subnet, User, Location, Sector, Instalacion,
@@ -477,6 +718,8 @@ async def import_data(
                         clean["is_primary"] = str(clean["is_primary"]).lower() in ("true", "1", "yes")
                     if entity_type == "devices" and "is_public" in clean:
                         clean["is_public"] = str(clean["is_public"]).lower() in ("true", "1", "yes")
+                    if entity_type == "devices" and "monitoring_enabled" in clean:
+                        clean["monitoring_enabled"] = str(clean["monitoring_enabled"]).lower() in ("true", "1", "yes")
                     # Filter out unknown columns for compatibility with old CSVs
                     valid_columns = {c.key for c in model_class.__table__.columns}
                     clean = {k: v for k, v in clean.items() if k in valid_columns}
@@ -545,13 +788,13 @@ async def export_data(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Tipo de entidad no soportado: {entity_type}"
         )
-    
+
     if format not in ["csv", "json"]:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Formato no soportado: {format}"
         )
-    
+
     # Parsear filtros
     filter_dict = {}
     if filters:
@@ -559,36 +802,43 @@ async def export_data(
             filter_dict = json.loads(filters)
         except:
             pass
-    
+
     # Obtener datos
-    entity_config = SUPPORTED_ENTITIES[entity_type]
-    table_name = entity_config["table"]
-    
-    # Construir query
-    query = f"SELECT * FROM {table_name}"
-    if filter_dict:
-        # Aquí iría la lógica de filtros (implementación básica)
-        pass
-    
-    result = db.execute(text(query))
-    rows = result.fetchall()
-    
-    # Convertir a lista de diccionarios
-    columns = result.keys()
-    data = [dict(zip(columns, row)) for row in rows]
-    
+    if entity_type == "devices_report":
+        data = build_devices_report(db)
+    else:
+        entity_config = SUPPORTED_ENTITIES[entity_type]
+        table_name = entity_config["table"]
+
+        # Construir query
+        query = f"SELECT * FROM {table_name}"
+        if filter_dict:
+            # Aquí iría la lógica de filtros (implementación básica)
+            pass
+
+        result = db.execute(text(query))
+        rows = result.fetchall()
+
+        # Convertir a lista de diccionarios
+        columns = result.keys()
+        data = [dict(zip(columns, row)) for row in rows]
+
     # Generar archivo
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     filename = f"{entity_type}_export_{timestamp}.{format}"
     filepath = f"exports/{filename}"
-    
+
     # Crear directorio si no existe
     os.makedirs("exports", exist_ok=True)
-    
+
     if format == "csv":
         # Exportar a CSV
         with open(filepath, 'w', newline='', encoding='utf-8') as csvfile:
-            if data:
+            if entity_type == "devices_report":
+                writer = csv.DictWriter(csvfile, fieldnames=DEVICES_REPORT_COLUMNS)
+                writer.writeheader()
+                writer.writerows(data)
+            elif data:
                 writer = csv.DictWriter(csvfile, fieldnames=data[0].keys())
                 writer.writeheader()
                 writer.writerows(data)

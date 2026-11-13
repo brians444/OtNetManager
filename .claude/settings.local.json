@@ -23,7 +23,8 @@
       "Bash(__NEW_LINE_bb85bfcbe16fe461__ echo \"\")",
       "Bash(npm install:*)",
       "Bash(npm run lint)",
-      "Bash(git add:*)"
+      "Bash(git add:*)",
+      "Bash(cd:*)"
     ]
   }
 }

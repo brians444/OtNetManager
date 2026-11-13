@@ -14,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Plus, Pencil, Trash2, Shield, Users, KeyRound, X, MapPin } from "lucide-react";
 import { useTranslation } from "@/i18n/i18n-provider";
+import { AdminGuard } from "@/components/admin-guard";
 
 const CATEGORY_LABEL_KEYS: Record<string, string> = {
   device: "roles.categories.devices",
@@ -42,6 +43,14 @@ const CATEGORY_COLORS: Record<string, string> = {
 type Tab = "roles" | "assign" | "locations";
 
 export default function RolesPage() {
+  return (
+    <AdminGuard>
+      <RolesPageContent />
+    </AdminGuard>
+  );
+}
+
+function RolesPageContent() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<Tab>("roles");

@@ -92,11 +92,17 @@ def check_location_access(allowed_ids: Optional[List[int]], resource_location_id
   return resource_location_id in allowed_ids
 
 def require_permission(permission_name: str):
-  """Dependency factory that checks if user has a specific permission"""
+  """Dependency factory that checks if user has a specific permission.
+  is_admin es un bypass directo: no depende de que la tabla de permisos ya
+  este seedeada (get_user_permissions solo devuelve "todos los permisos"
+  para un admin si esa tabla tiene filas — en una instalacion nueva, antes
+  de seedear roles, eso dejaria afuera a los admins)."""
   async def permission_checker(
     current_user = Depends(get_current_active_user),
     db: Session = Depends(get_db)
   ):
+    if current_user.is_admin:
+      return current_user
     user_perms = get_user_permissions(db, current_user.id)
     if permission_name not in user_perms:
       raise HTTPException(

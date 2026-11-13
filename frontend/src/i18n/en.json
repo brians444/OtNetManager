@@ -417,6 +417,7 @@
     "entityType": "Entity Type",
     "entities": {
       "devices": "Devices",
+      "devices_report": "Devices (readable report: name, location, IP, subnet, etc.)",
       "subnets": "Subnets",
       "users": "Users",
       "locations": "Locations",

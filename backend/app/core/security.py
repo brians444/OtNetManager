@@ -35,20 +35,31 @@ def decode_token(token: str) -> Optional[dict]:
   except JWTError:
     return None
 
-def get_encryption_key() -> bytes:
-  from cryptography.fernet import Fernet
-  key = settings.security.encryption.key
+def derive_fernet_key(passphrase: str) -> bytes:
+  """Deriva una clave Fernet valida (32 bytes, base64 url-safe) a partir de
+  una passphrase de cualquier longitud, usando SHA-256 como KDF simple.
+  A diferencia de rellenar/truncar la passphrase cruda, esto siempre produce
+  32 bytes con entropia pareja sin importar el largo de la passphrase."""
+  import base64
+  import hashlib
+  digest = hashlib.sha256(passphrase.encode()).digest()
+  return base64.urlsafe_b64encode(digest)
+
+def derive_fernet_key_legacy(passphrase: str) -> bytes:
+  """Derivacion anterior (relleno/truncado con ceros). Solo para migrar
+  datos cifrados antes del cambio a derive_fernet_key — ver
+  backend/migrate_credential_encryption.py. No usar para datos nuevos."""
+  import base64
+  key = passphrase
   if len(key.encode()) < 32:
     key = key.ljust(32, '0')[:32]
   elif len(key.encode()) > 32:
     key = key[:32]
-  
-  # Generar una clave Fernet válida a partir de la clave proporcionada
-  # Fernet necesita una clave de 32 bytes codificada en base64 url-safe
-  import base64
-  # Usar los primeros 32 bytes y codificar en base64 url-safe
   key_bytes = key.encode()[:32].ljust(32, b'\0')
   return base64.urlsafe_b64encode(key_bytes)
+
+def get_encryption_key() -> bytes:
+  return derive_fernet_key(settings.security.encryption.key)
 
 cipher_suite = Fernet(get_encryption_key())
 

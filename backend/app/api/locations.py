@@ -244,6 +244,9 @@ def create_sector(
     if not location:
       raise HTTPException(status_code=404, detail="Location not found")
 
+  if db.query(Sector).filter(Sector.name == sector.name).first():
+    raise HTTPException(status_code=400, detail=f"Ya existe una locación con el nombre '{sector.name}'")
+
   allowed_ids = get_allowed_location_ids(db, current_user)
   if not check_location_access(allowed_ids, sector.location_id):
     raise HTTPException(status_code=403, detail="No access to this location")
@@ -282,6 +285,9 @@ def update_sector(
   allowed_ids = get_allowed_location_ids(db, current_user)
   if not check_location_access(allowed_ids, existing.location_id):
     raise HTTPException(status_code=403, detail="No access to this location")
+
+  if sector.name and db.query(Sector).filter(Sector.name == sector.name, Sector.id != sector_id).first():
+    raise HTTPException(status_code=400, detail=f"Ya existe una locación con el nombre '{sector.name}'")
 
   db_sector = crud.update_sector(db, sector_id=sector_id, sector=sector)
 
@@ -350,6 +356,9 @@ def create_location(
   current_user: User = Depends(get_current_active_user)
 ):
   """Create a new location"""
+  if db.query(Location).filter(Location.name == location.name).first():
+    raise HTTPException(status_code=400, detail=f"Ya existe una ubicación con el nombre '{location.name}'")
+
   db_location = crud.create_location(db, location=location)
   # Auto-assign the created location to the creator
   from ..models.permissions import user_locations
@@ -373,6 +382,10 @@ def update_location(
   allowed_ids = get_allowed_location_ids(db, current_user)
   if not check_location_access(allowed_ids, existing.id):
     raise HTTPException(status_code=403, detail="No access to this location")
+
+  if location.name and db.query(Location).filter(Location.name == location.name, Location.id != location_id).first():
+    raise HTTPException(status_code=400, detail=f"Ya existe una ubicación con el nombre '{location.name}'")
+
   db_location = crud.update_location(db, location_id=location_id, location=location)
   return db_location
 

@@ -109,6 +109,7 @@ class Device(Base):
   model = Column(String(100))
   brand = Column(String(100))
   asset_type = Column(Integer, ForeignKey("asset_types.id", ondelete="SET NULL"))
+  monitoring_enabled = Column(Boolean, default=True, nullable=False, server_default="1")
   created_by = Column(Integer, ForeignKey("users.id"))
   created_at = Column(DateTime, server_default=func.now())
   updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())

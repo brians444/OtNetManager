@@ -1,0 +1,178 @@
+import csv
+import io
+
+
+def test_export_devices_report_shape(
+  client, admin_headers, location_factory, sector_factory, instalacion_factory,
+  subnet_factory, device_factory, interface_factory
+):
+  loc = location_factory(name="FDP")
+  sector = sector_factory(name="FDP:PAD1", location_id=loc.id)
+  inst = instalacion_factory(name="Tablero 5", locacion_id=sector.id)
+  subnet = subnet_factory(name="SUB24", cidr="10.10.20.0/24", location_id=loc.id)
+
+  with_ifaces = device_factory(
+    name="Tablero 5-PLC", location_id=loc.id, sector_id=sector.id, instalacion_id=inst.id,
+  )
+  interface_factory(with_ifaces.id, name="eth0", ip_address="10.10.20.5", subnet_id=subnet.id, is_primary=True)
+  interface_factory(with_ifaces.id, name="eth1", ip_address="10.10.20.6", subnet_id=subnet.id, is_primary=False)
+
+  device_factory(name="SinInterfaces")
+  device_factory(name="SinMonitoreo", monitoring_enabled=False)
+
+  export_response = client.post(
+    "/api/import-export/export",
+    headers=admin_headers,
+    data={"entity_type": "devices_report", "format": "csv"},
+  )
+  assert export_response.status_code == 200
+  filename = export_response.json()["filename"]
+
+  download_response = client.get(f"/api/import-export/download/{filename}", headers=admin_headers)
+  assert download_response.status_code == 200
+
+  rows = list(csv.DictReader(io.StringIO(download_response.text)))
+  assert rows[0]["device_name"] == rows[0]["device_name"]  # columna existe
+  by_name = {}
+  for r in rows:
+    by_name.setdefault(r["device_name"], []).append(r)
+
+  assert len(by_name["Tablero 5-PLC"]) == 2  # una fila por interfaz
+  assert {r["ip_address"] for r in by_name["Tablero 5-PLC"]} == {"10.10.20.5", "10.10.20.6"}
+  assert by_name["Tablero 5-PLC"][0]["ubicacion"] == "FDP"
+  assert by_name["Tablero 5-PLC"][0]["subred"] == "SUB24"
+
+  assert len(by_name["SinInterfaces"]) == 1  # sin interfaces: una fila con campos vacios
+  assert by_name["SinInterfaces"][0]["ip_address"] == ""
+
+  assert by_name["Tablero 5-PLC"][0]["monitoreo_habilitado"] == "Si"
+  assert by_name["SinMonitoreo"][0]["monitoreo_habilitado"] == "No"
+
+
+def _upload_csv(client, headers, entity_type, csv_content, endpoint="import"):
+  files = {"file": ("report.csv", csv_content, "text/csv")}
+  return client.post(
+    f"/api/import-export/{endpoint}",
+    headers=headers,
+    data={"entity_type": entity_type, "merge_mode": "true", "dry_run": "false"},
+    files=files,
+  )
+
+
+def test_import_devices_report_creates_and_updates(
+  client, admin_headers, location_factory, sector_factory, instalacion_factory, device_factory
+):
+  loc = location_factory(name="FDP")
+  sector = sector_factory(name="FDP:PAD1", location_id=loc.id)
+  instalacion_factory(name="Tablero 5", locacion_id=sector.id)
+  existing = device_factory(name="Tablero 5-PLC", location_id=loc.id)
+
+  csv_content = (
+    "device_name,hostname,ubicacion,locacion,instalacion,tipo_activo,modelo,marca,detalle,"
+    "interfaz,ip_address,mac_address,subred,es_primaria,descripcion_interfaz\n"
+    "Tablero 5-PLC,,FDP,FDP:PAD1,Tablero 5,,ET200-NUEVO,Siemens,,eth0,10.10.20.5,,,Si,\n"
+    "Equipo Nuevo,,FDP,FDP:PAD1,Tablero 5,,,,,eth0,10.10.20.7,,,Si,\n"
+  )
+  response = _upload_csv(client, admin_headers, "devices_report", csv_content)
+  assert response.status_code == 200
+  assert response.json()["imported_count"] == 2
+
+  updated = client.get(f"/api/devices/{existing.id}", headers=admin_headers).json()
+  assert updated["model"] == "ET200-NUEVO"
+
+  all_devices = client.get("/api/devices", headers=admin_headers).json()
+  names = [d["name"] for d in all_devices]
+  assert "Equipo Nuevo" in names
+
+  # el CSV no tiene columna 'monitoreo_habilitado': el equipo nuevo debe
+  # quedar con el default (habilitado), y el existente no debe cambiar
+  nuevo = next(d for d in all_devices if d["name"] == "Equipo Nuevo")
+  assert nuevo["monitoring_enabled"] is True
+
+
+def test_import_devices_report_sets_monitoring_enabled(
+  client, admin_headers, location_factory, sector_factory, instalacion_factory
+):
+  loc = location_factory(name="FDP")
+  sector = sector_factory(name="FDP:PAD1", location_id=loc.id)
+  instalacion_factory(name="Tablero 5", locacion_id=sector.id)
+
+  csv_content = (
+    "device_name,ubicacion,locacion,instalacion,monitoreo_habilitado,interfaz,ip_address,es_primaria\n"
+    "ConMonitoreo,FDP,FDP:PAD1,Tablero 5,Si,eth0,10.10.20.8,Si\n"
+    "SinMonitoreo,FDP,FDP:PAD1,Tablero 5,No,eth0,10.10.20.9,Si\n"
+  )
+  response = _upload_csv(client, admin_headers, "devices_report", csv_content)
+  assert response.status_code == 200
+  assert response.json()["imported_count"] == 2
+
+  all_devices = client.get("/api/devices", headers=admin_headers).json()
+  by_name = {d["name"]: d for d in all_devices}
+  assert by_name["ConMonitoreo"]["monitoring_enabled"] is True
+  assert by_name["SinMonitoreo"]["monitoring_enabled"] is False
+
+
+def test_import_devices_report_preserves_monitoring_flag_when_column_missing(
+  client, admin_headers, device_factory
+):
+  """Reimportar un export viejo (sin la columna monitoreo_habilitado) no
+  debe tocar el estado de monitoreo de un equipo que ya existia."""
+  device_factory(name="YaDeshabilitado", monitoring_enabled=False)
+
+  csv_content = "device_name,modelo\nYaDeshabilitado,NuevoModelo\n"
+  response = _upload_csv(client, admin_headers, "devices_report", csv_content)
+  assert response.status_code == 200
+
+  updated = client.get("/api/devices", headers=admin_headers).json()
+  device = next(d for d in updated if d["name"] == "YaDeshabilitado")
+  assert device["model"] == "NuevoModelo"
+  assert device["monitoring_enabled"] is False
+
+
+def test_import_devices_report_accepts_name_as_device_name_alias(client, admin_headers):
+  """Compatibilidad: un CSV con columna 'name' (export crudo de 'devices')
+  en vez de 'device_name' debe seguir funcionando."""
+  csv_content = "name,ip_address,interfaz\nEquipoViejoCSV,10.0.0.5,eth0\n"
+  response = _upload_csv(client, admin_headers, "devices_report", csv_content)
+  assert response.status_code == 200
+  assert response.json()["imported_count"] == 1
+
+  all_devices = client.get("/api/devices", headers=admin_headers).json()
+  assert any(d["name"] == "EquipoViejoCSV" for d in all_devices)
+
+
+def test_import_devices_report_unmatched_location_is_warning_not_error(client, admin_headers):
+  csv_content = (
+    "device_name,ubicacion,locacion,instalacion\n"
+    "EquipoSinUbicacion,ZonaInexistente,SectorInexistente,InstalacionInexistente\n"
+  )
+  preview = _upload_csv(client, admin_headers, "devices_report", csv_content, endpoint="import/preview")
+  assert preview.status_code == 200
+  body = preview.json()
+  assert body["errors"] == 0
+  assert body["warnings"] == 1
+  assert body["items"][0]["status"] == "warning"
+
+
+def test_reimporting_unmodified_export_is_idempotent(
+  client, admin_headers, device_factory, interface_factory
+):
+  device = device_factory(name="Idempotente")
+  interface_factory(device.id, name="eth0", ip_address="10.0.0.9", is_primary=True)
+
+  export_response = client.post(
+    "/api/import-export/export",
+    headers=admin_headers,
+    data={"entity_type": "devices_report", "format": "csv"},
+  )
+  filename = export_response.json()["filename"]
+  csv_content = client.get(f"/api/import-export/download/{filename}", headers=admin_headers).text
+
+  for _ in range(2):
+    response = _upload_csv(client, admin_headers, "devices_report", csv_content)
+    assert response.status_code == 200
+
+  all_devices = client.get("/api/devices", headers=admin_headers).json()
+  matching = [d for d in all_devices if d["name"] == "Idempotente"]
+  assert len(matching) == 1
+  assert len(matching[0]["interfaces"]) == 1
