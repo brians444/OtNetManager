@@ -46,7 +46,7 @@ def upgrade() -> None:
   # Insert default monitoring config
   op.execute("""
     INSERT INTO monitoring_config (id, enabled, ping_interval_seconds, ping_timeout_seconds, ping_count, history_retention_days)
-    VALUES (1, 1, 300, 5, 3, 30)
+    VALUES (1, TRUE, 300, 5, 3, 30)
   """)
 
   # 3. Alert configs table
@@ -68,7 +68,7 @@ def upgrade() -> None:
   # Insert default global alert config
   op.execute("""
     INSERT INTO alert_configs (id, name, interface_id, enabled, offline_threshold, severity)
-    VALUES (1, 'Default Alert', NULL, 1, 3, 'warning')
+    VALUES (1, 'Default Alert', NULL, TRUE, 3, 'warning')
   """)
 
   # 4. Alerts table
@@ -129,7 +129,7 @@ def upgrade() -> None:
   # Insert default backup config
   op.execute("""
     INSERT INTO backup_config (id, enabled, schedule_cron, retention_count, backup_directory, compress)
-    VALUES (1, 0, '0 2 * * *', 7, 'backups', 1)
+    VALUES (1, FALSE, '0 2 * * *', 7, 'backups', TRUE)
   """)
 
 

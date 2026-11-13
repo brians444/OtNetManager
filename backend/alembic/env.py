@@ -1,6 +1,7 @@
 from logging.config import fileConfig
 from sqlalchemy import engine_from_config, pool
 from alembic import context
+import os
 import sys
 from pathlib import Path
 
@@ -14,7 +15,14 @@ from app.models.instalacion_template import InstalacionTemplate, InstalacionTemp
 
 config = context.config
 
-config.set_main_option("sqlalchemy.url", settings.database.url)
+# Permite correr las migraciones contra una URL distinta a la configurada en
+# config.yaml (usado por la migracion sqlite->postgres para crear el esquema
+# en la base destino antes de que config.yaml apunte ahi). Sin esta variable
+# de entorno seteada, el comportamiento es identico al de siempre.
+config.set_main_option(
+  "sqlalchemy.url",
+  os.environ.get("ALEMBIC_OVERRIDE_DATABASE_URL") or settings.database.url,
+)
 
 if config.config_file_name is not None:
   fileConfig(config.config_file_name)
