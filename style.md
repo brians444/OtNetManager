@@ -6,7 +6,7 @@ patrones de layout/componentes que se repiten en toda la app.
 
 ## 1. Stack
 
-- **Next.js 14** (App Router) + **React 18** + **TypeScript 5**
+- **Next.js 16** (App Router, Turbopack) + **React 19** + **TypeScript 5**
 - **Tailwind CSS 3** como sistema de utilidades
 - **shadcn/ui** (no es una librería instalada, son componentes copiados a
   `src/components/ui/`) sobre primitivas de **Radix UI**
@@ -36,14 +36,14 @@ patrones de layout/componentes que se repiten en toda la app.
     "@radix-ui/react-tabs": "^1.1.13",
     "@tanstack/react-query": "^5.17.19",
     "@tanstack/react-table": "^8.21.3",
-    "axios": "^1.6.5",
+    "axios": "^1.21.1",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.0",
     "date-fns": "^3.3.1",
-    "lucide-react": "^0.316.0",
-    "next": "14.1.0",
-    "react": "^18",
-    "react-dom": "^18",
+    "lucide-react": "^1.72.0",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "react-hook-form": "^7.49.3",
     "recharts": "^3.7.0",
     "tailwind-merge": "^2.2.1",
@@ -52,14 +52,18 @@ patrones de layout/componentes que se repiten en toda la app.
   },
   "devDependencies": {
     "@types/node": "^20",
-    "@types/react": "^18",
-    "@types/react-dom": "^18",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
     "autoprefixer": "^10.0.1",
-    "eslint": "^8",
-    "eslint-config-next": "14.1.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.4.6",
     "postcss": "^8",
     "tailwindcss": "^3.3.0",
     "typescript": "^5"
+  },
+  "overrides": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0"
   }
 }
 ```
@@ -68,10 +72,21 @@ Nota: este proyecto no tiene `components.json` (los componentes de
 `src/components/ui/` están copiados a mano, no vía CLI de shadcn), pero las
 clases coinciden exactamente con el preset **default** de shadcn/ui (no
 "new-york" — se nota en el radius, el alto de los botones `h-10`, etc.). Para
-un proyecto nuevo: `npx create-next-app@14` (App Router, TypeScript, Tailwind)
-y luego `npx shadcn@latest init` eligiendo el estilo **default**, después
-`npx shadcn@latest add button input label card table badge tabs alert
-progress checkbox dialog switch select`.
+un proyecto nuevo: `npx create-next-app@latest` (App Router, TypeScript,
+Tailwind, React 19) y luego `npx shadcn@latest init` eligiendo el estilo
+**default**, después `npx shadcn@latest add button input label card table
+badge tabs alert progress checkbox dialog switch select`.
+
+Nota sobre ESLint: desde `eslint-config-next` 16 el preset ya exporta **flat
+config** nativo (`eslint-config-next/core-web-vitals`), así que
+`eslint.config.mjs` lo importa directo — ya no hace falta el shim
+`FlatCompat`/`@eslint/eslintrc` que necesitaban las versiones 14/15. La
+versión de `eslint-plugin-react-hooks` que trae Next 16 es bastante más
+estricta (reglas pensadas para React Compiler, ej.
+`react-hooks/set-state-in-effect`) y puede marcar como error el patrón común
+de hidratar estado desde `localStorage` en un `useEffect` de montaje —
+evaluar si conviene desactivar esa regla puntual si el proyecto usa ese
+patrón para evitar mismatches de hidratación SSR.
 
 ## 2. Tokens de diseño (colores)
 
@@ -406,10 +421,10 @@ en la sidebar/navbar (`LanguageSelector`), persistido en `localStorage`.
 
 ## 10. Checklist para bootstrapear un proyecto nuevo con este mismo estilo
 
-1. `npx create-next-app@14` — TypeScript, Tailwind, App Router, `src/`.
+1. `npx create-next-app@latest` — TypeScript, Tailwind, App Router, `src/` (React 19 por defecto).
 2. Copiar `tailwind.config.js` y las variables de `globals.css` de la sección 2.
-3. `npx shadcn-ui@latest init` (preset default, no "new-york"; radius `0.5rem`).
-4. `npx shadcn-ui@latest add button input label card table badge tabs alert progress checkbox dialog switch select`.
+3. `npx shadcn@latest init` (preset default, no "new-york"; radius `0.5rem`).
+4. `npx shadcn@latest add button input label card table badge tabs alert progress checkbox dialog switch select`.
 5. Instalar `@tanstack/react-query axios class-variance-authority clsx tailwind-merge lucide-react date-fns`.
 6. Copiar `lib/utils.ts` (`cn`), el hook `use-theme.ts` (toggle dark/light con
    `localStorage` + `CustomEvent`), y opcionalmente `use-nav-layout.ts` +
