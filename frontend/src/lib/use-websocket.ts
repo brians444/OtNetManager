@@ -11,6 +11,7 @@ export function useWebSocket(topics: string[]) {
   const wsRef = useRef<WebSocket | null>(null);
   const keepaliveRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const connectRef = useRef<() => void>(() => {});
 
   const handleMessage = useCallback((event: MessageEvent) => {
     if (event.data === "pong") return;
@@ -70,7 +71,7 @@ export function useWebSocket(topics: string[]) {
       ws.onclose = () => {
         cleanup();
         // Auto-reconnect
-        reconnectRef.current = setTimeout(connect, WS_RECONNECT_DELAY);
+        reconnectRef.current = setTimeout(() => connectRef.current(), WS_RECONNECT_DELAY);
       };
 
       ws.onerror = () => {
@@ -78,9 +79,13 @@ export function useWebSocket(topics: string[]) {
       };
     } catch {
       // Reconnect on error
-      reconnectRef.current = setTimeout(connect, WS_RECONNECT_DELAY);
+      reconnectRef.current = setTimeout(() => connectRef.current(), WS_RECONNECT_DELAY);
     }
   }, [topics, handleMessage, cleanup]);
+
+  useEffect(() => {
+    connectRef.current = connect;
+  });
 
   useEffect(() => {
     connect();
