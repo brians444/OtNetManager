@@ -45,7 +45,7 @@ echo.
 REM ============================================================
 REM  1. Copy runtime
 REM ============================================================
-echo [1/6] Copying runtime files...
+echo [1/8] Copying runtime files...
 if not exist "%INSTALL_DIR%\runtime" mkdir "%INSTALL_DIR%\runtime"
 xcopy "%BUNDLE_DIR%\runtime\*" "%INSTALL_DIR%\runtime\" /E /I /Q /Y >nul
 if errorlevel 1 (echo ERROR: Failed to copy runtime files & pause & exit /b 1)
@@ -53,7 +53,7 @@ if errorlevel 1 (echo ERROR: Failed to copy runtime files & pause & exit /b 1)
 REM ============================================================
 REM  2. Copy application
 REM ============================================================
-echo [2/6] Copying application files...
+echo [2/8] Copying application files...
 if not exist "%INSTALL_DIR%\app" mkdir "%INSTALL_DIR%\app"
 xcopy "%BUNDLE_DIR%\app\*" "%INSTALL_DIR%\app\" /E /I /Q /Y >nul
 if errorlevel 1 (echo ERROR: Failed to copy application files & pause & exit /b 1)
@@ -61,7 +61,7 @@ if errorlevel 1 (echo ERROR: Failed to copy application files & pause & exit /b 
 REM ============================================================
 REM  3. Install Python dependencies from wheels
 REM ============================================================
-echo [3/6] Installing Python dependencies (offline)...
+echo [3/8] Installing Python dependencies (offline)...
 set "PYTHON=%INSTALL_DIR%\runtime\python\python.exe"
 set "WHEELS=%INSTALL_DIR%\runtime\python-wheels"
 
@@ -76,7 +76,7 @@ if errorlevel 1 (
 REM ============================================================
 REM  4. Generate config.yaml with random secrets
 REM ============================================================
-echo [4/6] Generating configuration...
+echo [4/8] Generating configuration...
 
 REM Generate random keys using PowerShell
 for /f "delims=" %%i in ('powershell -Command "[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')"') do set "JWT_SECRET=%%i"
@@ -114,6 +114,8 @@ echo.
 echo server:
 echo   host: 0.0.0.0
 echo   port: 8006
+echo   ssl_keyfile: ""
+echo   ssl_certfile: ""
 echo   cors_origins:
 echo     - "http://localhost:3000"
 echo     - "http://127.0.0.1:3000"
@@ -128,7 +130,7 @@ echo    Server IP detected: %DETECTED_IP%
 REM ============================================================
 REM  5. Run database migrations
 REM ============================================================
-echo [5/7] Running database migrations...
+echo [5/8] Running database migrations...
 cd /d "%INSTALL_DIR%\app\backend"
 "%PYTHON%" -m alembic upgrade head
 if errorlevel 1 (
@@ -140,8 +142,9 @@ if errorlevel 1 (
 REM ============================================================
 REM  6. Generate SSL certificate
 REM ============================================================
-echo [6/7] Generating self-signed SSL certificate...
+echo [6/8] Generating self-signed SSL certificate...
 set "BACKEND_DIR=%INSTALL_DIR%\app\backend"
+set "SCHEME=http"
 "%PYTHON%" "%BACKEND_DIR%\generate_cert.py"
 if errorlevel 1 (
     echo WARNING: SSL certificate generation failed. HTTPS will not be available.
@@ -160,17 +163,33 @@ if errorlevel 1 (
       "if ($c -notmatch 'https://localhost:3000') { " ^
       "$c=$c -replace '(cors_origins:.*?)(- \"http://localhost:3000\")',\"`$1`$2`n    - \"\"https://localhost:3000\"\"\"; " ^
       "Set-Content $f $c }"
+    set "SCHEME=https"
     echo    SSL certificate ready. Backend will start with HTTPS.
 )
 
 REM ============================================================
-REM  7. Copy control scripts
+REM  7. Configure backend URL in the frontend build
 REM ============================================================
-echo [7/7] Installing control scripts...
+echo [7/8] Configuring backend URL in frontend...
+set "BACKEND_URL=%SCHEME%://%DETECTED_IP%:8006"
+powershell -Command ^
+  "$p='http://BACKEND_URL_PLACEHOLDER'; $u='%BACKEND_URL%'; " ^
+  "$files = Get-ChildItem -Path '%INSTALL_DIR%\app\frontend' -Recurse -Include '*.js' -ErrorAction SilentlyContinue | Where-Object { try { [IO.File]::ReadAllText($_.FullName).Contains($p) } catch { $false } }; " ^
+  "$files | ForEach-Object { [IO.File]::WriteAllText($_.FullName, [IO.File]::ReadAllText($_.FullName).Replace($p, $u)) }; " ^
+  "Write-Host \"   Backend URL: $u ($($files.Count) archivo(s) actualizados)\""
+if errorlevel 1 (
+    echo WARNING: No se pudo configurar la URL del backend en el frontend.
+    echo    Usa scripts\set-backend-url.bat para corregirlo manualmente.
+)
+
+REM ============================================================
+REM  8. Copy control scripts
+REM ============================================================
+echo [8/8] Installing control scripts...
 if not exist "%INSTALL_DIR%\logs" mkdir "%INSTALL_DIR%\logs"
 
 REM Copy scripts to install root, replacing INSTALL_DIR placeholder
-for %%f in (start.bat stop.bat install-service.bat uninstall-service.bat create-admin.bat) do (
+for %%f in (start.bat stop.bat install-service.bat uninstall-service.bat create-admin.bat set-backend-url.bat) do (
     copy "%BUNDLE_DIR%\scripts\%%f" "%INSTALL_DIR%\%%f" >nul
 )
 
@@ -191,6 +210,7 @@ echo ============================================================
 echo.
 echo  Installed to: %INSTALL_DIR%
 echo  Server IP:    %DETECTED_IP%
+echo  Backend URL:  %BACKEND_URL%  (configurado en el frontend)
 echo.
 echo  Next steps:
 echo    1. Run create-admin.bat to create an admin user
@@ -201,9 +221,11 @@ echo  Access the application at:
 echo    http://%DETECTED_IP%:3000
 echo    http://localhost:3000
 echo.
-echo  API (HTTPS if cert was generated):
-echo    https://localhost:8006/api/docs
-echo    http://localhost:8006/api/docs
+echo  API:
+echo    %BACKEND_URL%/api/docs
+echo.
+echo  Si despues cambias de servidor/IP, usa set-backend-url.bat
+echo  para apuntar el frontend al backend correcto sin reinstalar.
 echo.
 echo  See docs\INSTALLATION_GUIDE.txt for more information.
 echo ============================================================

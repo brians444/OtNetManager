@@ -122,11 +122,18 @@ REM ============================================================
 echo.
 echo [6/7] Building frontend (Next.js standalone)...
 cd /d "%ROOT%frontend"
+
+REM URL placeholder: la URL real del backend se configura en install.bat
+REM sin necesidad de recompilar (ver scripts\install.bat paso 7).
+echo NEXT_PUBLIC_API_URL=http://BACKEND_URL_PLACEHOLDER> .env.production.local
+
 call npm install
-if errorlevel 1 (echo ERROR: npm install failed & exit /b 1)
+if errorlevel 1 (echo ERROR: npm install failed & del .env.production.local & exit /b 1)
 
 call npm run build
-if errorlevel 1 (echo ERROR: npm run build failed & exit /b 1)
+if errorlevel 1 (echo ERROR: npm run build failed & del .env.production.local & exit /b 1)
+
+del .env.production.local >nul 2>&1
 
 REM Copy standalone build
 echo Copying frontend standalone build...
@@ -163,6 +170,7 @@ copy "%ROOT%scripts\uninstall-service.bat" "%BUNDLE_DIR%\scripts\uninstall-servi
 copy "%ROOT%scripts\create-admin.bat" "%BUNDLE_DIR%\scripts\create-admin.bat" >nul
 copy "%ROOT%scripts\init-db.bat" "%BUNDLE_DIR%\scripts\init-db.bat" >nul
 copy "%ROOT%scripts\migrate-db.bat" "%BUNDLE_DIR%\scripts\migrate-db.bat" >nul
+copy "%ROOT%scripts\set-backend-url.bat" "%BUNDLE_DIR%\scripts\set-backend-url.bat" >nul
 copy "%ROOT%docs\INSTALLATION_GUIDE.txt" "%BUNDLE_DIR%\docs\INSTALLATION_GUIDE.txt" >nul
 copy "%ROOT%docs\TROUBLESHOOTING.txt" "%BUNDLE_DIR%\docs\TROUBLESHOOTING.txt" >nul
 copy "%ROOT%docs\CONFIGURATION.txt" "%BUNDLE_DIR%\docs\CONFIGURATION.txt" >nul

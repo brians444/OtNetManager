@@ -88,7 +88,14 @@ REMOTE ACCESS
   using the server's IP address and port 3000.
 
   The installer automatically detects the server's IP and
-  configures CORS accordingly.
+  configures CORS accordingly. It also configures the frontend to
+  call the backend at that same IP (http:// or https:// depending on
+  whether the SSL certificate was generated) — this does not require
+  rebuilding the bundle.
+
+  If the server later gets a different IP, or you need to point the
+  frontend at a different backend URL, run set-backend-url.bat
+  (installed alongside start.bat/stop.bat) instead of reinstalling.
 
 UPDATING
 ========

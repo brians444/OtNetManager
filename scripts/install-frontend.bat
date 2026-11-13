@@ -59,7 +59,7 @@ REM ============================================================
 REM  3. Configurar URL del backend (reemplazar placeholder en JS)
 REM ============================================================
 echo [3/4] Configurando URL del backend en archivos JS...
-powershell -Command "$p='http://BACKEND_URL_PLACEHOLDER'; $u='%BACKEND_URL%'; $files = Get-ChildItem -Path '%INSTALL_DIR%\app\frontend' -Recurse -Include '*.js' | Where-Object { [IO.File]::ReadAllText($_.FullName).Contains($p) }; $files | ForEach-Object { [IO.File]::WriteAllText($_.FullName, [IO.File]::ReadAllText($_.FullName).Replace($p, $u)) }; Write-Host \"  Archivos actualizados: $($files.Count)\""
+powershell -Command "$p='http://BACKEND_URL_PLACEHOLDER'; $u='%BACKEND_URL%'; $files = Get-ChildItem -Path '%INSTALL_DIR%\app\frontend' -Recurse -Include '*.js' -ErrorAction SilentlyContinue | Where-Object { try { [IO.File]::ReadAllText($_.FullName).Contains($p) } catch { $false } }; $files | ForEach-Object { [IO.File]::WriteAllText($_.FullName, [IO.File]::ReadAllText($_.FullName).Replace($p, $u)) }; Write-Host \"  Archivos actualizados: $($files.Count)\""
 if errorlevel 1 (echo ERROR: Fallo al configurar URL del backend & pause & exit /b 1)
 
 REM ============================================================

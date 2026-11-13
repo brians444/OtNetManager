@@ -48,8 +48,8 @@ echo.
 
 powershell -Command ^
   "$old='%OLD_URL%'; $new='%NEW_URL%';" ^
-  "$files = Get-ChildItem -Path '%INSTALL_DIR%\app\frontend' -Recurse -Include '*.js'" ^
-  "  | Where-Object { [IO.File]::ReadAllText($_.FullName).Contains($old) };" ^
+  "$files = Get-ChildItem -Path '%INSTALL_DIR%\app\frontend' -Recurse -Include '*.js' -ErrorAction SilentlyContinue" ^
+  "  | Where-Object { try { [IO.File]::ReadAllText($_.FullName).Contains($old) } catch { $false } };" ^
   "$files | ForEach-Object { [IO.File]::WriteAllText($_.FullName, [IO.File]::ReadAllText($_.FullName).Replace($old, $new)) };" ^
   "if ($files.Count -gt 0) {" ^
   "  Write-Host \"  OK - $($files.Count) archivo(s) actualizados.\"" ^
