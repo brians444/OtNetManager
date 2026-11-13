@@ -31,12 +31,55 @@ Revisión completa de backend y frontend antes de producción. Corregido en esa 
 
 - [ ] **Revocación de refresh tokens.** No hay blacklist ni rotación con invalidación — un refresh token robado es válido 7 días sin forma de revocarlo. Necesitaría columna nueva (ej. `token_version` en `User`) + migración. No implementado en esta pasada (se decidió explícitamente dejarlo fuera de alcance).
   - **Estado:** pendiente
-- [ ] **Next.js 14.1.0 y axios 1.6.5 desactualizados** (~3 años), con CVEs conocidas (incluye un bypass de autenticación en middleware de Next.js). Upgrade requiere su propio ciclo de regresión, no se hizo en esta pasada a propósito.
-  - **Estado:** pendiente
+- [x] **Next.js 14.1.0 y axios 1.6.5 desactualizados** (~3 años), con CVEs conocidas (incluye un bypass de autenticación en middleware de Next.js). Upgrade requiere su propio ciclo de regresión, no se hizo en esta pasada a propósito.
+  - **Estado:** resuelto (2026-11-13), ver sección "Migración de dependencias" más abajo.
 - [ ] **Token del WebSocket en la URL** (`frontend/src/lib/use-websocket.ts`) — puede quedar expuesto en logs de proxy/servidor. Mitigación aceptada por ahora: servir siempre por WSS en producción. Resolverlo bien implicaría cambiar el mecanismo de auth de WS.
   - **Estado:** aceptado como riesgo, no resuelto
 - [ ] **Entorno Python inconsistente.** `backend/venv/` es el venv real del proyecto, pero hay un Python global en la máquina con las mismas dependencias instaladas (y usado sin querer durante gran parte de esta sesión) que además sirve a otro proyecto no relacionado ("jesse"). Quedó `pytest`/`slowapi` instalados en ambos entornos. Sería bueno confirmar cuál usa realmente el servicio de Windows/NSSM en producción y desinstalar del global lo que no corresponda.
   - **Estado:** pendiente (decisión operativa, no de código)
+
+## Migración de dependencias (2026-11-13)
+
+Backend: fastapi 0.109→0.162.6, starlette resuelto transitivamente a 1.10.0,
+sqlalchemy 2.0.36→2.1.8, cryptography 41.0.7→50.0.2, bcrypt 3.2.2→5.0.0,
+httpx 0.26→0.28.1, alembic/pydantic/pydantic-settings/python-jose/uvicorn/
+python-multipart/python-dotenv a sus últimas versiones estables. Se
+eliminaron 4 dependencias muertas (`passlib`, `pythonping`, `numpy`,
+`pandas` — ninguna se usaba realmente en el código, y numpy/pandas en las
+versiones pineadas ni siquiera eran instalables en el Python 3.13 del venv,
+que era la causa real del desvío entre `requirements.txt` y lo instalado).
+62 tests en verde en cada paso de la migración, en rama `upgrade/deps-2026-11`.
+
+Frontend: Next.js 14.1.0→16.4.6, React 18→19.3.1, axios 1.6.5→1.21.1,
+vía `@next/codemod` paso a paso (14→15→16). `tsc`/`lint`/`build` en verde.
+
+- [x] Hallazgo nuevo durante la migración (no causado por ella, preexistente
+  en React 18 también): en `frontend/src/components/location-hierarchy-fields.tsx`,
+  los diálogos de creación rápida de Ubicación/Locación/Instalación tienen su
+  propio `<form onSubmit>` con `type="submit"` sin `stopPropagation()`. Como
+  React hace bubbling de eventos sintéticos por el árbol de componentes (no
+  por el DOM real, ni siquiera a través de un portal), al crear una
+  ubicación/locación/instalación desde el modal "Agregar dispositivo" también
+  se dispara el `onSubmit` del formulario padre, mandando un `POST
+  /api/devices` incompleto (422, inofensivo pero innecesario — no crea nada
+  corrupto, solo ensucia la consola/red).
+  - **Estado:** pendiente (no se tocó en esta pasada, es un fix aparte).
+- [ ] `react-hooks/set-state-in-effect` desactivada en `eslint.config.mjs`.
+  Next 16 trae una versión de `eslint-plugin-react-hooks` mucho más estricta
+  (pensada para React Compiler) que marca como error el patrón "hidratar
+  estado desde localStorage en un `useEffect` de montaje" — patrón correcto
+  para evitar mismatches de hidratación SSR, usado en 8 archivos (tema,
+  layout de nav, idioma, columnas de dispositivos, etc.). La reescritura
+  "ideal" con `useSyncExternalStore` es un refactor de esos 8 archivos con
+  riesgo real de romper la hidratación si queda mal — se decidió desactivar
+  la regla en vez de forzar el refactor dentro de esta migración.
+  - **Estado:** decisión aceptada, no pendiente salvo que se quiera adoptar
+    `useSyncExternalStore` más adelante.
+- [ ] En desarrollo (`npm run dev` con Turbopack, Next 16), el WebSocket de
+  HMR solo conecta accediendo por `http://localhost:3000`, no por
+  `http://127.0.0.1:3000` (mismo loopback, pero Next ahora valida el origen
+  de forma más estricta). No afecta producción (`next start`/standalone).
+  - **Estado:** caveat documentado, no requiere fix.
 
 ## Limpieza menor (detectado en `git status`, no afecta código)
 
