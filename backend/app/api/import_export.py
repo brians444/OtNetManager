@@ -12,7 +12,6 @@ from ..core.database import get_db
 from ..core.deps import get_current_admin_user
 from ..schemas.schemas import ImportRequest, ImportResponse, ImportPreview, ImportPreviewItem, ExportRequest, ExportResponse
 from ..crud.crud import get_device, get_subnet, get_user
-import pandas as pd
 
 router = APIRouter()
 
