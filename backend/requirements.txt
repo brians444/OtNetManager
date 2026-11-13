@@ -1,4 +1,4 @@
-fastapi==0.109.0
+fastapi==0.162.6
 uvicorn[standard]==0.54.0
 sqlalchemy==2.0.36
 psycopg2-binary==2.9.11
@@ -16,7 +16,7 @@ alembic==1.20.1
 python-dotenv==1.2.4
 apscheduler==3.10.4
 python-dateutil==2.8.2
-httpx==0.26.0
+httpx==0.28.1
 pytest==8.3.4
 
 
