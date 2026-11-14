@@ -81,6 +81,39 @@ vía `@next/codemod` paso a paso (14→15→16). `tsc`/`lint`/`build` en verde.
   de forma más estricta). No afecta producción (`next start`/standalone).
   - **Estado:** caveat documentado, no requiere fix.
 
+## Migración SQLite → PostgreSQL + escritura dual (2026-11-14)
+
+Implementado el botón "Migrar" real en Configuración (antes era un stub que
+solo reescribía `config.yaml` sin crear tablas ni copiar datos), más un modo
+de escritura dual para validar Postgres antes de cortar del todo. En el
+camino se encontraron y corrigieron 4 bugs reales de portabilidad a
+Postgres: dos migraciones con `INSERT`/`WHERE` de enteros sin comillas
+contra columnas `Boolean` (`1_5_0`, `1_6_0`), una con `recreate='always'`
+forzando la estrategia de SQLite viejo en todos los dialectos (`1_8_0`), y
+el driver por defecto de SQLAlchemy 2.1 para `postgresql://` (psycopg v3,
+no instalado) sin especificar `+psycopg2` explícito — este último afectaba
+a **cualquier** conexión a Postgres, no solo a la migración.
+
+- [ ] **`create_database_backup()` tiene el nombre de archivo SQLite
+  hardcodeado.** `backend/app/api/config.py`, rama `if db_type == "sqlite"`:
+  hace `shutil.copy2("ipcontroller.db", backup_path)` sin mirar
+  `config['database']['name']` — si alguna vez la base no se llama
+  literalmente `ipcontroller.db` (nombre custom, o la base de pruebas usada
+  para verificar esta misma migración), el backup termina copiando el
+  archivo equivocado en vez de fallar o copiar el correcto. Detectado
+  durante la verificación de esta feature (dejó 4 backups de la base real
+  como efecto secundario de probar contra una base de prueba). No se
+  corrigió en esta pasada — no formaba parte de lo pedido.
+  - **Estado:** pendiente
+- [ ] **Downgrade de migraciones nunca probado.** Las correcciones de este
+  commit (`1_5_0`, `1_6_0`, `1_8_0`) se verificaron con `alembic upgrade
+  head` contra SQLite y PostgreSQL reales, pero `alembic downgrade` no se
+  ejecutó en ningún momento (ni antes ni después del fix) — si algún
+  `downgrade()` tiene el mismo tipo de bug u otro no detectado, seguiría
+  sin probar.
+  - **Estado:** pendiente (riesgo bajo, downgrade no se usa en el flujo
+    normal de la app)
+
 ## Limpieza menor (detectado en `git status`, no afecta código)
 
 - [ ] Archivos de exportación de prueba sin trackear en el repo: `backend/exports/*.csv` y carpeta `exports/`. Confirmar si se deben borrar o agregar a `.gitignore`.
