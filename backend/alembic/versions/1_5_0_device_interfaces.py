@@ -54,7 +54,7 @@ def upgrade() -> None:
   for device in devices:
     conn.execute(sa.text("""
       INSERT INTO device_interfaces (device_id, name, ip_address, mac_address, subnet_id, netmask, default_gateway, is_primary)
-      VALUES (:device_id, :name, :ip_address, :mac_address, :subnet_id, :netmask, :default_gateway, 1)
+      VALUES (:device_id, :name, :ip_address, :mac_address, :subnet_id, :netmask, :default_gateway, TRUE)
     """), {
       'device_id': device[0],
       'name': 'eth0',
@@ -75,7 +75,7 @@ def upgrade() -> None:
     UPDATE switch_ports
     SET interface_id = (
       SELECT di.id FROM device_interfaces di
-      WHERE di.device_id = switch_ports.device_id AND di.is_primary = 1
+      WHERE di.device_id = switch_ports.device_id AND di.is_primary = TRUE
       LIMIT 1
     )
     WHERE device_id IS NOT NULL
@@ -122,11 +122,11 @@ def downgrade() -> None:
   conn.execute(sa.text("""
     UPDATE devices
     SET
-      ip_address = (SELECT ip_address FROM device_interfaces WHERE device_id = devices.id AND is_primary = 1 LIMIT 1),
-      mac_address = (SELECT mac_address FROM device_interfaces WHERE device_id = devices.id AND is_primary = 1 LIMIT 1),
-      subnet_id = (SELECT subnet_id FROM device_interfaces WHERE device_id = devices.id AND is_primary = 1 LIMIT 1),
-      netmask = (SELECT netmask FROM device_interfaces WHERE device_id = devices.id AND is_primary = 1 LIMIT 1),
-      default_gateway = (SELECT default_gateway FROM device_interfaces WHERE device_id = devices.id AND is_primary = 1 LIMIT 1)
+      ip_address = (SELECT ip_address FROM device_interfaces WHERE device_id = devices.id AND is_primary = TRUE LIMIT 1),
+      mac_address = (SELECT mac_address FROM device_interfaces WHERE device_id = devices.id AND is_primary = TRUE LIMIT 1),
+      subnet_id = (SELECT subnet_id FROM device_interfaces WHERE device_id = devices.id AND is_primary = TRUE LIMIT 1),
+      netmask = (SELECT netmask FROM device_interfaces WHERE device_id = devices.id AND is_primary = TRUE LIMIT 1),
+      default_gateway = (SELECT default_gateway FROM device_interfaces WHERE device_id = devices.id AND is_primary = TRUE LIMIT 1)
   """))
 
   # 3. Restore switch_ports.device_id

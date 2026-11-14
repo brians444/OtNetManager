@@ -16,10 +16,17 @@ depends_on = None
 
 
 def upgrade() -> None:
-  with op.batch_alter_table('devices', recreate='always') as batch_op:
+  # recreate='always' forzaba la estrategia de "recrear tabla" (necesaria en
+  # SQLite viejo sin soporte nativo de DROP COLUMN) incluso en PostgreSQL,
+  # donde rompe por las FKs de otras tablas que apuntan a devices/
+  # device_interfaces (Postgres no puede recrear una tabla referenciada sin
+  # CASCADE). El modo por defecto (recreate='auto') usa ALTER TABLE nativo
+  # en los dialectos que lo soportan (Postgres, y el SQLite moderno de este
+  # proyecto) y solo recrea la tabla si hace falta.
+  with op.batch_alter_table('devices') as batch_op:
     batch_op.drop_column('network_level')
 
-  with op.batch_alter_table('device_interfaces', recreate='always') as batch_op:
+  with op.batch_alter_table('device_interfaces') as batch_op:
     batch_op.drop_column('netmask')
     batch_op.drop_column('default_gateway')
 
