@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import create_engine, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from alembic.config import Config as AlembicConfig
 from alembic import command as alembic_command
 from typing import Optional
@@ -225,12 +226,18 @@ def _run_alembic_upgrade(target_url: str) -> None:
 def _copy_all_data(source_url: str, target_url: str) -> list[dict]:
     """Copia todas las filas de source_url a target_url preservando las
     primary keys (upsert por PK, no inserta IDs nuevos), en el orden que
-    respeta las dependencias de foreign key. Al final resetea las
-    secuencias de Postgres para que el primer INSERT nuevo de la app no
-    choque con un ID ya usado. Devuelve [{"name": tabla, "rows": N}, ...].
+    respeta las dependencias de foreign key. Si el destino es PostgreSQL,
+    al final resetea las secuencias para que el primer INSERT nuevo de la
+    app no choque con un ID ya usado -- SQLite no lo necesita, su
+    autoincrement toma siempre max(rowid)+1 dinamicamente, sin un contador
+    separado que se pueda desincronizar. Funciona en cualquier sentido
+    (sqlite->postgresql o postgresql->sqlite). Devuelve
+    [{"name": tabla, "rows": N}, ...].
     """
     source_engine = create_engine(source_url)
     target_engine = create_engine(target_url)
+    target_is_postgres = target_engine.dialect.name == "postgresql"
+    insert_ = pg_insert if target_is_postgres else sqlite_insert
     results = []
     try:
         with source_engine.connect() as src_conn, target_engine.begin() as tgt_conn:
@@ -239,7 +246,7 @@ def _copy_all_data(source_url: str, target_url: str) -> list[dict]:
                 pk_cols = [c.name for c in table.primary_key.columns]
                 for row in rows:
                     values = dict(row)
-                    stmt = pg_insert(table).values(**values)
+                    stmt = insert_(table).values(**values)
                     if pk_cols:
                         update_cols = {c: stmt.excluded[c] for c in values if c not in pk_cols}
                         if update_cols:
@@ -248,7 +255,7 @@ def _copy_all_data(source_url: str, target_url: str) -> list[dict]:
                             stmt = stmt.on_conflict_do_nothing(index_elements=pk_cols)
                     tgt_conn.execute(stmt)
 
-                if "id" in table.c:
+                if target_is_postgres and "id" in table.c:
                     # El 3er argumento (is_called) es clave: si la tabla esta
                     # vacia, MAX(id) es NULL y hay que decirle a la secuencia
                     # que "1" todavia NO fue consumido (is_called=false) para
@@ -274,23 +281,19 @@ def migrate_database(
     current_user = Depends(get_current_admin_user),
     db: Session = Depends(get_db)
 ):
-    """Migrar de la base SQLite actual a una base PostgreSQL destino: crea
-    el esquema completo (misma cadena de Alembic que cualquier instalacion
-    nueva) y copia todos los datos. Si algo falla, config.yaml no se toca
-    y la app sigue funcionando contra la SQLite original intacta."""
+    """Migrar de la base actual a una base destino de otro tipo (SQLite <->
+    PostgreSQL, en cualquier sentido): crea el esquema completo (misma
+    cadena de Alembic que cualquier instalacion nueva) y copia todos los
+    datos. Si algo falla, config.yaml no se toca y la app sigue funcionando
+    contra la base original intacta."""
     current_config = load_config()
     current_db = current_config.get('database', {})
     current_type = current_db.get('type', 'sqlite')
 
-    if current_type != "sqlite":
+    if target_config.type == current_type:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Esta migración solo soporta SQLite → PostgreSQL. La base actual ya es '{current_type}'."
-        )
-    if target_config.type != "postgresql":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="El destino de la migración debe ser PostgreSQL."
+            detail=f"La base destino ya es del mismo tipo que la actual ('{current_type}')."
         )
 
     backup_result = create_database_backup(current_user, db)
@@ -318,7 +321,7 @@ def migrate_database(
         _run_alembic_upgrade(target_url)
         tables = _copy_all_data(source_url, target_url)
     except Exception as e:
-        logger.exception("Migración SQLite -> PostgreSQL fallida, config.yaml no se modificó")
+        logger.exception("Migración de base de datos fallida, config.yaml no se modificó")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"La migración falló y no se completó: {str(e)}. "
@@ -363,18 +366,14 @@ def enable_dual_write(
     """Habilita la escritura dual: migra (o resincroniza, si ya se habia
     migrado antes) hacia el destino y lo guarda como base secundaria en
     config.yaml. Requiere reiniciar el backend para que los listeners de
-    replica se activen."""
+    replica se activen. Funciona en cualquier sentido (la secundaria debe
+    ser simplemente de un tipo distinto al de la base principal actual)."""
     config = load_config()
     current_db = config.get('database', {})
-    if current_db.get('type') != "sqlite":
+    if target_config.type == current_db.get('type'):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="La escritura dual solo aplica mientras la base principal sigue siendo SQLite."
-        )
-    if target_config.type != "postgresql":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="La base secundaria debe ser PostgreSQL."
+            detail=f"La base secundaria debe ser de un tipo distinto a la principal actual ('{current_db.get('type')}')."
         )
 
     test_result = test_database_connection(
@@ -487,5 +486,5 @@ def cutover_to_secondary(current_user = Depends(get_current_admin_user)):
 
     return {
         "success": True,
-        "message": "PostgreSQL pasó a ser la base principal. Reiniciá el backend para que tome efecto.",
+        "message": f"'{new_primary.get('type')}' pasó a ser la base principal. Reiniciá el backend para que tome efecto.",
     }

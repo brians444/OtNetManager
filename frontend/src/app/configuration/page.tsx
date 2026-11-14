@@ -233,11 +233,11 @@ export default function ConfigurationPage() {
 
   const handleMigrate = () => {
     if (confirm(
-      "Esto va a crear el esquema completo en la base PostgreSQL destino y copiar " +
-      "todos los datos de la base SQLite actual (se crea un backup de la SQLite " +
-      "actual antes de empezar). Si algo falla, no se modifica nada y la app sigue " +
-      "usando la base SQLite original. Si termina bien, vas a tener que reiniciar " +
-      "el backend para que empiece a usar PostgreSQL. ¿Continuar?"
+      `Esto va a crear el esquema completo en la base ${formData.type} destino y copiar ` +
+      `todos los datos de la base ${config?.current_type} actual (se crea un backup de la ` +
+      `base actual antes de empezar). Si algo falla, no se modifica nada y la app sigue ` +
+      `usando la base original. Si termina bien, vas a tener que reiniciar ` +
+      `el backend para que empiece a usar ${formData.type}. ¿Continuar?`
     )) {
       migrateMutation.mutate(formData);
     }
@@ -245,10 +245,10 @@ export default function ConfigurationPage() {
 
   const handleEnableDualWrite = () => {
     if (confirm(
-      "Esto va a copiar todos los datos actuales a la base PostgreSQL configurada arriba " +
-      "y, a partir de que reinicies el backend, cada escritura se va a replicar tambien ahi. " +
-      "SQLite sigue siendo la base real durante este periodo -- si la replica a Postgres " +
-      "falla, la app sigue funcionando normal, solo queda logueado el error. ¿Continuar?"
+      `Esto va a copiar todos los datos actuales a la base ${formData.type} configurada arriba ` +
+      `y, a partir de que reinicies el backend, cada escritura se va a replicar tambien ahi. ` +
+      `${config?.current_type} sigue siendo la base real durante este periodo -- si la replica ` +
+      `falla, la app sigue funcionando normal, solo queda logueado el error. ¿Continuar?`
     )) {
       enableDualWriteMutation.mutate(formData);
     }
@@ -544,24 +544,26 @@ export default function ConfigurationPage() {
                     Migración de Datos
                   </CardTitle>
                   <CardDescription>
-                    Migra todos los datos de la base SQLite actual a una base PostgreSQL
-                    destino (crea el esquema completo y copia cada fila).
+                    Migra todos los datos de la base actual a una base destino de otro tipo
+                    (SQLite ↔ PostgreSQL, en cualquier sentido) -- crea el esquema completo
+                    y copia cada fila.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {config?.current_type !== "sqlite" ? (
+                  {formData.type === config?.current_type ? (
                     <p className="text-sm text-muted-foreground">
-                      La migración solo está disponible cuando la base actual es SQLite.
+                      Elegí un tipo de base distinto al actual ({config?.current_type}) en la
+                      pestaña &quot;Base de Datos&quot; para migrar.
                     </p>
                   ) : (
                     <p className="text-sm text-muted-foreground">
-                      Configure primero la base PostgreSQL destino en la pestaña &quot;Base de Datos&quot;
+                      Configure primero la base destino en la pestaña &quot;Base de Datos&quot;
                       y probá la conexión, luego hacé clic aquí para migrar todos los datos.
                     </p>
                   )}
                   <Button
                     onClick={handleMigrate}
-                    disabled={config?.current_type !== "sqlite" || !testResult?.success || migrateMutation.isPending}
+                    disabled={formData.type === config?.current_type || !testResult?.success || migrateMutation.isPending}
                     variant="outline"
                     className="w-full"
                   >
@@ -679,27 +681,28 @@ export default function ConfigurationPage() {
                         {cutoverMutation.isPending ? (
                           <><RefreshCw className="h-4 w-4 mr-2 animate-spin" />Finalizando...</>
                         ) : (
-                          "Finalizar corte a PostgreSQL"
+                          `Finalizar corte a ${dualWriteStatus.target?.type || "la base secundaria"}`
                         )}
                       </Button>
                     </div>
                   </>
                 ) : (
                   <>
-                    {config?.current_type !== "sqlite" ? (
+                    {formData.type === config?.current_type ? (
                       <p className="text-sm text-muted-foreground">
-                        La escritura dual solo aplica mientras la base principal es SQLite.
+                        Elegí un tipo de base distinto al actual ({config?.current_type}) en la
+                        pestaña &quot;Base de Datos&quot; para habilitar la escritura dual hacia ahí.
                       </p>
                     ) : (
                       <p className="text-sm text-muted-foreground">
-                        Configurá y probá la conexión a PostgreSQL en la pestaña &quot;Base de Datos&quot;,
+                        Configurá y probá la conexión a la base destino en la pestaña &quot;Base de Datos&quot;,
                         luego hacé clic acá para habilitar la escritura dual hacia ese destino.
                       </p>
                     )}
                     <Button
                       variant="outline"
                       onClick={handleEnableDualWrite}
-                      disabled={config?.current_type !== "sqlite" || !testResult?.success || enableDualWriteMutation.isPending}
+                      disabled={formData.type === config?.current_type || !testResult?.success || enableDualWriteMutation.isPending}
                     >
                       {enableDualWriteMutation.isPending ? (
                         <><RefreshCw className="h-4 w-4 mr-2 animate-spin" />Habilitando...</>
