@@ -1,5 +1,5 @@
 import api from "./api";
-import { User, Token, Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, DeviceInterfaceUpdate, CredentialCreate, CredentialUpdate, Credential, AssetType, NetworkLevel, Subnet, SubnetCreate, SubnetUpdate, Location, LocationCreate, LocationUpdate, Sector, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate, DatabaseConfigResponse, DatabaseConfigUpdate, ConnectionTest, ImportPreview, ImportResponse, ExportResponse, AuditLog, SubnetIPInfo, FreeIP, IPValidationResponse, DevicePingResult, NetworkScanResponse, QuickAddDeviceRequest, Permission, Role, RoleCreate, RoleUpdate, UserWithRoles, UserPermissions, MyPermissions, Switch, SwitchCreate, SwitchUpdate, Vlan, VlanCreate, VlanUpdate, SwitchPort, SwitchPortCreate, SwitchPortUpdate, DashboardStats, DevicesByLocation, DevicesByType, SubnetUsage, DeviceStatusSummary, RecentActivity, AlertSummary, AvailabilityHistory, SearchResponse, MonitoringStatusResponse, InterfaceHistoryResponse, MonitoringConfig, MonitoringConfigUpdate, AlertResponse, AlertConfigResponse, AlertConfigCreate, AlertConfigUpdate, BackupListResponse, BackupConfig, BackupConfigUpdate, CreateBackupResponse, IPAMResponse, DeviceNote, DeviceNoteCreate, DeviceHistory, UserWithLocations, WebhookConfig, WebhookConfigCreate, WebhookConfigUpdate, WebhookBulkResult, InstalacionTemplate, InstalacionTemplateCreate, InstalacionTemplateUpdate, ApplyInstalacionTemplateRequest, ApplyInstalacionTemplateResponse, DeviceBulkUpdateRequest, DeviceBulkUpdateResponse, DeviceBulkRenameRequest, DeviceBulkRenameResponse } from "@/types";
+import { User, Token, Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, DeviceInterfaceUpdate, CredentialCreate, CredentialUpdate, Credential, AssetType, NetworkLevel, Subnet, SubnetCreate, SubnetUpdate, Location, LocationCreate, LocationUpdate, Sector, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate, DatabaseConfigResponse, DatabaseConfigUpdate, ConnectionTest, MigrationResult, DualWriteStatus, ImportPreview, ImportResponse, ExportResponse, AuditLog, SubnetIPInfo, FreeIP, IPValidationResponse, DevicePingResult, NetworkScanResponse, QuickAddDeviceRequest, Permission, Role, RoleCreate, RoleUpdate, UserWithRoles, UserPermissions, MyPermissions, Switch, SwitchCreate, SwitchUpdate, Vlan, VlanCreate, VlanUpdate, SwitchPort, SwitchPortCreate, SwitchPortUpdate, DashboardStats, DevicesByLocation, DevicesByType, SubnetUsage, DeviceStatusSummary, RecentActivity, AlertSummary, AvailabilityHistory, SearchResponse, MonitoringStatusResponse, InterfaceHistoryResponse, MonitoringConfig, MonitoringConfigUpdate, AlertResponse, AlertConfigResponse, AlertConfigCreate, AlertConfigUpdate, BackupListResponse, BackupConfig, BackupConfigUpdate, CreateBackupResponse, IPAMResponse, DeviceNote, DeviceNoteCreate, DeviceHistory, UserWithLocations, WebhookConfig, WebhookConfigCreate, WebhookConfigUpdate, WebhookBulkResult, InstalacionTemplate, InstalacionTemplateCreate, InstalacionTemplateUpdate, ApplyInstalacionTemplateRequest, ApplyInstalacionTemplateResponse, DeviceBulkUpdateRequest, DeviceBulkUpdateResponse, DeviceBulkRenameRequest, DeviceBulkRenameResponse } from "@/types";
 
 export const authService = {
   register: async (username: string, email: string, password: string, is_admin: boolean = false) => {
@@ -289,7 +289,32 @@ export const configService = {
   },
 
   migrateDatabase: async (config: DatabaseConfigUpdate) => {
-    const response = await api.post<{success: boolean; message: string; backup?: any}>("/api/config/database/migrate", config);
+    const response = await api.post<MigrationResult>("/api/config/database/migrate", config);
+    return response.data;
+  },
+
+  getDualWriteStatus: async () => {
+    const response = await api.get<DualWriteStatus>("/api/config/database/dual-write/status");
+    return response.data;
+  },
+
+  enableDualWrite: async (config: DatabaseConfigUpdate) => {
+    const response = await api.post<MigrationResult>("/api/config/database/dual-write/enable", config);
+    return response.data;
+  },
+
+  disableDualWrite: async () => {
+    const response = await api.post<{success: boolean; message: string}>("/api/config/database/dual-write/disable");
+    return response.data;
+  },
+
+  resyncDualWrite: async () => {
+    const response = await api.post<MigrationResult>("/api/config/database/dual-write/resync");
+    return response.data;
+  },
+
+  cutoverDatabase: async () => {
+    const response = await api.post<{success: boolean; message: string}>("/api/config/database/cutover");
     return response.data;
   },
 };

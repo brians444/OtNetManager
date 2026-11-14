@@ -363,6 +363,25 @@ export interface ConnectionTest {
   };
 }
 
+export interface MigrationTableResult {
+  name: string;
+  rows: number;
+}
+
+export interface MigrationResult {
+  success: boolean;
+  message: string;
+  tables: MigrationTableResult[];
+  backup_file?: string;
+}
+
+export interface DualWriteStatus {
+  enabled: boolean;
+  target?: DatabaseConfigBase & { enabled?: boolean };
+  last_error?: string;
+  last_error_at?: string;
+}
+
 // Import/Export Types
 export interface ImportPreviewItem {
   row_number: number;

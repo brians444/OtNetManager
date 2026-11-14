@@ -394,6 +394,22 @@ class ConnectionTest(BaseModel):
   message: str
   details: Optional[dict] = None
 
+class MigrationTableResult(BaseModel):
+  name: str
+  rows: int
+
+class MigrationResult(BaseModel):
+  success: bool
+  message: str
+  tables: List[MigrationTableResult] = []
+  backup_file: Optional[str] = None
+
+class DualWriteStatus(BaseModel):
+  enabled: bool
+  target: Optional[DatabaseConfigBase] = None
+  last_error: Optional[str] = None
+  last_error_at: Optional[str] = None
+
 # Import/Export Schemas
 class ImportPreviewItem(BaseModel):
   row_number: int

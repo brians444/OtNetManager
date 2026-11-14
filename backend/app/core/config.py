@@ -1,9 +1,26 @@
 from pydantic_settings import BaseSettings
 import yaml
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
-class DatabaseSettings(BaseSettings):
+def build_database_url(db_type: str, host: str, port: int, user: str, password: str, name: str) -> str:
+  if db_type == "postgresql":
+    # Driver explicito: desde SQLAlchemy 2.1 el dialecto "postgresql://" sin
+    # sufijo intenta usar psycopg (v3) por defecto, que no esta instalado
+    # (el proyecto usa psycopg2-binary). Sin esto, CUALQUIER conexion a
+    # Postgres falla con "No module named 'psycopg'".
+    return f"postgresql+psycopg2://{user}:{password}@{host}:{port}/{name}"
+  elif db_type == "sqlite":
+    # Ruta absoluta relativa al directorio backend/ para evitar
+    # que el .db se cree en el cwd de quien ejecuta uvicorn
+    db_path = Path(__file__).parent.parent.parent / f"{name}.db"
+    return f"sqlite:///{db_path}"
+  raise ValueError(f"Unsupported database type: {db_type}")
+
+class SecondaryDatabaseSettings(BaseSettings):
+  """Base espejo opcional para la escritura dual durante una migracion
+  sqlite->postgres (ver app/core/database.py y app/api/config.py)."""
+  enabled: bool = False
   type: str
   host: str
   port: int
@@ -13,14 +30,20 @@ class DatabaseSettings(BaseSettings):
 
   @property
   def url(self) -> str:
-    if self.type == "postgresql":
-      return f"postgresql://{self.user}:{self.password}@{self.host}:{self.port}/{self.name}"
-    elif self.type == "sqlite":
-      # Ruta absoluta relativa al directorio backend/ para evitar
-      # que el .db se cree en el cwd de quien ejecuta uvicorn
-      db_path = Path(__file__).parent.parent.parent / f"{self.name}.db"
-      return f"sqlite:///{db_path}"
-    raise ValueError(f"Unsupported database type: {self.type}")
+    return build_database_url(self.type, self.host, self.port, self.user, self.password, self.name)
+
+class DatabaseSettings(BaseSettings):
+  type: str
+  host: str
+  port: int
+  user: str
+  password: str
+  name: str
+  secondary: Optional[SecondaryDatabaseSettings] = None
+
+  @property
+  def url(self) -> str:
+    return build_database_url(self.type, self.host, self.port, self.user, self.password, self.name)
 
 class JWTSettings(BaseSettings):
   secret_key: str

@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { configService, backupService } from "@/lib/services";
-import { DatabaseConfigResponse, DatabaseConfigUpdate, ConnectionTest, BackupConfigUpdate } from "@/types";
+import { DatabaseConfigResponse, DatabaseConfigUpdate, ConnectionTest, BackupConfigUpdate, MigrationResult, DualWriteStatus } from "@/types";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,6 +42,11 @@ export default function ConfigurationPage() {
   const { data: backupConfig } = useQuery({
     queryKey: ["backup-config"],
     queryFn: () => backupService.getConfig(),
+  });
+
+  const { data: dualWriteStatus } = useQuery({
+    queryKey: ["dual-write-status"],
+    queryFn: () => configService.getDualWriteStatus(),
   });
 
   const [formData, setFormData] = useState<DatabaseConfigUpdate>({
@@ -97,12 +102,71 @@ export default function ConfigurationPage() {
     },
   });
 
+  const [migrationResult, setMigrationResult] = useState<MigrationResult | null>(null);
+  const [migrationError, setMigrationError] = useState<string | null>(null);
+
   const migrateMutation = useMutation({
     mutationFn: (config: DatabaseConfigUpdate) =>
       configService.migrateDatabase(config),
     onSuccess: (result) => {
+      setMigrationResult(result);
+      setMigrationError(null);
+      setShowRestartWarning(true);
+    },
+    onError: (error: any) => {
+      setMigrationResult(null);
+      setMigrationError(error?.response?.data?.detail || error?.message || "Error desconocido durante la migración.");
+    },
+  });
+
+  const [dualWriteResult, setDualWriteResult] = useState<MigrationResult | null>(null);
+  const [dualWriteError, setDualWriteError] = useState<string | null>(null);
+
+  const enableDualWriteMutation = useMutation({
+    mutationFn: (config: DatabaseConfigUpdate) => configService.enableDualWrite(config),
+    onSuccess: (result) => {
+      setDualWriteResult(result);
+      setDualWriteError(null);
+      setShowRestartWarning(true);
+      queryClient.invalidateQueries({ queryKey: ["dual-write-status"] });
+    },
+    onError: (error: any) => {
+      setDualWriteResult(null);
+      setDualWriteError(error?.response?.data?.detail || error?.message || "No se pudo habilitar la escritura dual.");
+    },
+  });
+
+  const disableDualWriteMutation = useMutation({
+    mutationFn: () => configService.disableDualWrite(),
+    onSuccess: (result) => {
+      alert(result.message);
+      queryClient.invalidateQueries({ queryKey: ["dual-write-status"] });
+    },
+  });
+
+  const resyncDualWriteMutation = useMutation({
+    mutationFn: () => configService.resyncDualWrite(),
+    onSuccess: (result) => {
+      setDualWriteResult(result);
+      setDualWriteError(null);
+      queryClient.invalidateQueries({ queryKey: ["dual-write-status"] });
+    },
+    onError: (error: any) => {
+      setDualWriteResult(null);
+      setDualWriteError(error?.response?.data?.detail || error?.message || "Falló la resincronización.");
+    },
+  });
+
+  const cutoverMutation = useMutation({
+    mutationFn: () => configService.cutoverDatabase(),
+    onSuccess: (result) => {
       alert(result.message);
       setShowRestartWarning(true);
+      queryClient.invalidateQueries({ queryKey: ["dual-write-status"] });
+      queryClient.invalidateQueries({ queryKey: ["database-config"] });
+    },
+    onError: (error: any) => {
+      alert(error?.response?.data?.detail || error?.message || "No se pudo finalizar el corte.");
     },
   });
 
@@ -168,8 +232,40 @@ export default function ConfigurationPage() {
   };
 
   const handleMigrate = () => {
-    if (confirm("Esta acción cambiará la base de datos actual. Se creará un backup automáticamente. ¿Continuar?")) {
+    if (confirm(
+      "Esto va a crear el esquema completo en la base PostgreSQL destino y copiar " +
+      "todos los datos de la base SQLite actual (se crea un backup de la SQLite " +
+      "actual antes de empezar). Si algo falla, no se modifica nada y la app sigue " +
+      "usando la base SQLite original. Si termina bien, vas a tener que reiniciar " +
+      "el backend para que empiece a usar PostgreSQL. ¿Continuar?"
+    )) {
       migrateMutation.mutate(formData);
+    }
+  };
+
+  const handleEnableDualWrite = () => {
+    if (confirm(
+      "Esto va a copiar todos los datos actuales a la base PostgreSQL configurada arriba " +
+      "y, a partir de que reinicies el backend, cada escritura se va a replicar tambien ahi. " +
+      "SQLite sigue siendo la base real durante este periodo -- si la replica a Postgres " +
+      "falla, la app sigue funcionando normal, solo queda logueado el error. ¿Continuar?"
+    )) {
+      enableDualWriteMutation.mutate(formData);
+    }
+  };
+
+  const handleDisableDualWrite = () => {
+    if (confirm("Esto apaga la escritura dual. La base secundaria deja de recibir cambios. ¿Continuar?")) {
+      disableDualWriteMutation.mutate();
+    }
+  };
+
+  const handleCutover = () => {
+    if (confirm(
+      "Esto hace que PostgreSQL pase a ser la base principal. A partir de reiniciar el " +
+      "backend, SQLite deja de recibir escrituras. ¿Continuar?"
+    )) {
+      cutoverMutation.mutate();
     }
   };
 
@@ -448,17 +544,24 @@ export default function ConfigurationPage() {
                     Migración de Datos
                   </CardTitle>
                   <CardDescription>
-                    Migre datos entre diferentes tipos de base de datos (SQLite ↔ PostgreSQL).
+                    Migra todos los datos de la base SQLite actual a una base PostgreSQL
+                    destino (crea el esquema completo y copia cada fila).
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <p className="text-sm text-muted-foreground">
-                    Configure primero la base de datos destino en la pestaña &quot;Base de Datos&quot;,
-                    luego haga clic aquí para iniciar la migración.
-                  </p>
+                  {config?.current_type !== "sqlite" ? (
+                    <p className="text-sm text-muted-foreground">
+                      La migración solo está disponible cuando la base actual es SQLite.
+                    </p>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Configure primero la base PostgreSQL destino en la pestaña &quot;Base de Datos&quot;
+                      y probá la conexión, luego hacé clic aquí para migrar todos los datos.
+                    </p>
+                  )}
                   <Button
                     onClick={handleMigrate}
-                    disabled={!testResult?.success || migrateMutation.isPending}
+                    disabled={config?.current_type !== "sqlite" || !testResult?.success || migrateMutation.isPending}
                     variant="outline"
                     className="w-full"
                   >
@@ -474,9 +577,172 @@ export default function ConfigurationPage() {
                       </>
                     )}
                   </Button>
+
+                  {migrationError && (
+                    <Alert className="border-red-200 bg-red-50">
+                      <AlertTriangle className="h-4 w-4 text-red-600" />
+                      <AlertDescription className="text-red-800">
+                        <strong>La migración falló</strong>
+                        <br />
+                        {migrationError}
+                      </AlertDescription>
+                    </Alert>
+                  )}
+
+                  {migrationResult && (
+                    <Alert className="border-green-200 bg-green-50">
+                      <CheckCircle className="h-4 w-4 text-green-600" />
+                      <AlertDescription className="text-green-800">
+                        <strong>{migrationResult.message}</strong>
+                        <div className="mt-2 max-h-48 overflow-y-auto text-sm">
+                          <table className="w-full">
+                            <tbody>
+                              {migrationResult.tables.map((t) => (
+                                <tr key={t.name}>
+                                  <td className="pr-4">{t.name}</td>
+                                  <td className="text-right">{t.rows} filas</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </AlertDescription>
+                    </Alert>
+                  )}
                 </CardContent>
               </Card>
             </div>
+
+            <Card className="mt-6">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <RefreshCw className="h-5 w-5" />
+                  Modo de transición (escritura dual)
+                </CardTitle>
+                <CardDescription>
+                  Mientras validás PostgreSQL, dejá que la app siga escribiendo en SQLite
+                  (base real) y replique cada cambio también a PostgreSQL. Si la réplica
+                  falla, la app sigue funcionando normal -- no hay garantía de atomicidad
+                  entre las dos bases.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {dualWriteStatus?.enabled ? (
+                  <>
+                    <Alert className="border-blue-200 bg-blue-50">
+                      <CheckCircle className="h-4 w-4 text-blue-600" />
+                      <AlertDescription className="text-blue-800">
+                        <strong>Escritura dual habilitada</strong>
+                        {dualWriteStatus.target && (
+                          <div className="text-sm mt-1">
+                            Destino: {dualWriteStatus.target.host}:{dualWriteStatus.target.port}/{dualWriteStatus.target.name}
+                          </div>
+                        )}
+                      </AlertDescription>
+                    </Alert>
+
+                    {dualWriteStatus.last_error && (
+                      <Alert className="border-orange-200 bg-orange-50">
+                        <AlertTriangle className="h-4 w-4 text-orange-600" />
+                        <AlertDescription className="text-orange-800">
+                          <strong>Hay drift sin resolver</strong>
+                          <div className="text-sm mt-1">
+                            Último error ({dualWriteStatus.last_error_at}): {dualWriteStatus.last_error}
+                          </div>
+                        </AlertDescription>
+                      </Alert>
+                    )}
+
+                    <div className="flex flex-wrap gap-3">
+                      <Button
+                        variant="outline"
+                        onClick={() => resyncDualWriteMutation.mutate()}
+                        disabled={resyncDualWriteMutation.isPending}
+                      >
+                        {resyncDualWriteMutation.isPending ? (
+                          <><RefreshCw className="h-4 w-4 mr-2 animate-spin" />Resincronizando...</>
+                        ) : (
+                          <><RefreshCw className="h-4 w-4 mr-2" />Resincronizar</>
+                        )}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={handleDisableDualWrite}
+                        disabled={disableDualWriteMutation.isPending}
+                      >
+                        Deshabilitar escritura dual
+                      </Button>
+                      <Button
+                        onClick={handleCutover}
+                        disabled={cutoverMutation.isPending}
+                      >
+                        {cutoverMutation.isPending ? (
+                          <><RefreshCw className="h-4 w-4 mr-2 animate-spin" />Finalizando...</>
+                        ) : (
+                          "Finalizar corte a PostgreSQL"
+                        )}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {config?.current_type !== "sqlite" ? (
+                      <p className="text-sm text-muted-foreground">
+                        La escritura dual solo aplica mientras la base principal es SQLite.
+                      </p>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        Configurá y probá la conexión a PostgreSQL en la pestaña &quot;Base de Datos&quot;,
+                        luego hacé clic acá para habilitar la escritura dual hacia ese destino.
+                      </p>
+                    )}
+                    <Button
+                      variant="outline"
+                      onClick={handleEnableDualWrite}
+                      disabled={config?.current_type !== "sqlite" || !testResult?.success || enableDualWriteMutation.isPending}
+                    >
+                      {enableDualWriteMutation.isPending ? (
+                        <><RefreshCw className="h-4 w-4 mr-2 animate-spin" />Habilitando...</>
+                      ) : (
+                        "Habilitar escritura dual"
+                      )}
+                    </Button>
+                  </>
+                )}
+
+                {dualWriteError && (
+                  <Alert className="border-red-200 bg-red-50">
+                    <AlertTriangle className="h-4 w-4 text-red-600" />
+                    <AlertDescription className="text-red-800">
+                      <strong>Error</strong>
+                      <br />
+                      {dualWriteError}
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                {dualWriteResult && (
+                  <Alert className="border-green-200 bg-green-50">
+                    <CheckCircle className="h-4 w-4 text-green-600" />
+                    <AlertDescription className="text-green-800">
+                      <strong>{dualWriteResult.message}</strong>
+                      <div className="mt-2 max-h-48 overflow-y-auto text-sm">
+                        <table className="w-full">
+                          <tbody>
+                            {dualWriteResult.tables.map((t) => (
+                              <tr key={t.name}>
+                                <td className="pr-4">{t.name}</td>
+                                <td className="text-right">{t.rows} filas</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </AlertDescription>
+                  </Alert>
+                )}
+              </CardContent>
+            </Card>
           </TabsContent>
 
           <TabsContent value="auto-backup">
