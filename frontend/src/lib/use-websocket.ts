@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { getApiUrl } from "@/lib/config";
 
 const WS_RECONNECT_DELAY = 5000;
 const WS_KEEPALIVE_INTERVAL = 30000;
@@ -47,8 +48,10 @@ export function useWebSocket(topics: string[]) {
     const token = localStorage.getItem("access_token");
     if (!token) return;
 
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8005";
+    const apiUrl = getApiUrl();
+    // El esquema del WS sigue al del backend, no al de la pagina
+    // (frontend en http y backend en https es la config por defecto).
+    const protocol = apiUrl.startsWith("https://") ? "wss:" : "ws:";
     const wsHost = apiUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
     const topicsParam = topics.join(",");
     const url = `${protocol}//${wsHost}/ws?token=${encodeURIComponent(token)}&topics=${encodeURIComponent(topicsParam)}`;

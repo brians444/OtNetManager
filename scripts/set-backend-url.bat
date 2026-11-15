@@ -25,56 +25,36 @@ if not exist "%INSTALL_DIR%\app\frontend" (
     pause & exit /b 1
 )
 
-echo.
-set "OLD_URL="
-set /p "OLD_URL=URL actual incorrecta (ej: https://192.168.1.10:8006): "
-if "!OLD_URL!"=="" (
-    echo ERROR: Debes ingresar la URL actual.
-    pause & exit /b 1
-)
+set "RUNTIME_CFG=%INSTALL_DIR%\app\frontend\public\runtime-config.js"
 
-set "NEW_URL=http://192.168.1.10:8006"
-set /p "NEW_URL=Nueva URL correcta [%NEW_URL%]: "
+echo.
+set "NEW_URL=https://192.168.1.10:8006"
+set /p "NEW_URL=Nueva URL del backend [%NEW_URL%]: "
 if "!NEW_URL!"=="" (
     echo ERROR: Debes ingresar la nueva URL.
     pause & exit /b 1
 )
 
 echo.
-echo  Reemplazando en archivos JS instalados:
-echo    DE: %OLD_URL%
-echo    A:  %NEW_URL%
+echo  Escribiendo %RUNTIME_CFG%
+echo    apiUrl: %NEW_URL%
 echo.
 
+REM runtime-config.js se sirve sin cache: el cambio aplica al recargar la
+REM pagina, sin reiniciar el frontend ni limpiar la cache del navegador.
 powershell -Command ^
-  "$old='%OLD_URL%'; $new='%NEW_URL%';" ^
-  "$files = Get-ChildItem -Path '%INSTALL_DIR%\app\frontend' -Recurse -Include '*.js' -ErrorAction SilentlyContinue" ^
-  "  | Where-Object { try { [IO.File]::ReadAllText($_.FullName).Contains($old) } catch { $false } };" ^
-  "$files | ForEach-Object { [IO.File]::WriteAllText($_.FullName, [IO.File]::ReadAllText($_.FullName).Replace($old, $new)) };" ^
-  "if ($files.Count -gt 0) {" ^
-  "  Write-Host \"  OK - $($files.Count) archivo(s) actualizados.\"" ^
-  "} else {" ^
-  "  Write-Host '  ADVERTENCIA: No se encontro la URL en ningun archivo JS.';" ^
-  "  Write-Host '  Verifica que la URL actual sea exactamente la que aparece en el login.';" ^
-  "}"
+  "$js = \"window.__RUNTIME_CONFIG__ = {`n  apiUrl: \"\"%NEW_URL%\"\",`n};`n\";" ^
+  "[IO.File]::WriteAllText('%RUNTIME_CFG%', $js)"
 
 if errorlevel 1 (
-    echo ERROR: Fallo al reemplazar la URL.
+    echo ERROR: No se pudo escribir runtime-config.js.
     pause & exit /b 1
 )
 
 echo.
 echo ============================================================
-echo  HECHO - Reinicia el frontend para aplicar los cambios
+echo  HECHO - Recarga la pagina en el navegador (F5)
 echo ============================================================
-echo.
-echo  Si inicia manualmente:
-echo    stop-frontend.bat
-echo    start-frontend.bat
-echo.
-echo  Si usa servicio Windows:
-echo    net stop OtNetworkManagerFrontend
-echo    net start OtNetworkManagerFrontend
 echo.
 pause
 

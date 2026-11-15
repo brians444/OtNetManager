@@ -9,8 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CheckCircle2, XCircle, Loader2, RefreshCw } from "lucide-react";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+import { getApiUrl } from "@/lib/config";
 
 type ConnectionStatus = "checking" | "ok" | "error";
 
@@ -30,7 +29,7 @@ export default function LoginPage() {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     try {
-      const res = await fetch(`${API_URL}/api/health`, {
+      const res = await fetch(`${getApiUrl()}/api/health`, {
         signal: controller.signal,
         cache: "no-store",
       });
@@ -165,7 +164,7 @@ export default function LoginPage() {
                   </Button>
                 </div>
 
-                {API_URL.startsWith("https://") && (
+                {getApiUrl().startsWith("https://") && (
                   <p className="text-xs text-muted-foreground bg-muted px-3 py-2 rounded-md">
                     {t("login.sslHint")}
                   </p>
