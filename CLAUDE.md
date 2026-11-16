@@ -50,10 +50,11 @@ scripts\install.bat
 
 **Full-stack OT/IT network device management system** with:
 - **Backend**: FastAPI + SQLAlchemy + Alembic (Python 3.11+)
-- **Frontend**: Next.js 14 + TypeScript + TanStack Query + shadcn/ui + Tailwind CSS
+- **Frontend**: Next.js 16 (App Router) + React 19 + TypeScript + TanStack Query + shadcn/ui + Tailwind CSS
 - **Database**: SQLite (dev) or PostgreSQL (prod)
 - **Auth**: JWT with access tokens (15 min) and refresh tokens (7 days)
-- **Encryption**: AES-256-GCM for device credentials
+- **Encryption**: Fernet (AES-128-CBC + HMAC-SHA256) for device credentials; key
+  derived with SHA-256 from `security.encryption.key` (see `app/core/security.py`)
 - **Deployment**: Offline Windows bundle with Python embeddable + Node.js portable + NSSM services
 
 ### Key Directories
