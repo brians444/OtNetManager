@@ -115,13 +115,28 @@ import { deviceService } from "@/lib/services";
 ### Frontend API Client
 The API client in `src/lib/api.ts` handles token refresh automatically on 401 responses.
 
+### Backend URL (runtime config)
+Always get the backend URL with `getApiUrl()` from `@/lib/config` — never read
+`process.env.NEXT_PUBLIC_API_URL` directly. `getApiUrl()` prefers
+`window.__RUNTIME_CONFIG__.apiUrl`, defined in `public/runtime-config.js` (loaded
+synchronously in `layout.tsx`, served with `Cache-Control: no-store`), and falls
+back to the build-time env var. Call it at request time, not at module load.
+
+Why: `/_next/static` chunks are cached as `immutable` and their hashed names are
+computed before `install.bat` patches the URL into them, so browsers that visited
+a previous install kept a stale URL ("backend unavailable", works in incognito).
+WebSocket scheme (`ws`/`wss`) follows the backend URL scheme, not the page's.
+
 ### Frontend Build
 `next.config.js` uses `output: 'standalone'` for self-contained production builds (required for offline deployment).
 
 ## Configuration
 
 - Backend: `backend/config.yaml` (database, JWT, CORS, rate limiting)
-- Frontend: `frontend/.env.local` with `NEXT_PUBLIC_API_URL`
+- Frontend (dev): `frontend/.env.local` with `NEXT_PUBLIC_API_URL`
+- Frontend (installed): `app\frontend\public\runtime-config.js` — written by
+  `install.bat`; change it later with `set-backend-url.bat` (applies on F5, no
+  restart needed)
 - API docs: `/api/docs` (Swagger) and `/api/redoc`
 - Offline deployment: see `docs/CONFIGURATION.txt`
 
@@ -133,3 +148,6 @@ The project supports fully offline installation on Windows Server 2016+ / Window
 - `scripts/install.bat` — Installs from ZIP without internet (copies runtime, installs wheels, generates config, runs migrations)
 - `scripts/install-service.bat` — Registers NSSM Windows services with auto-start and log rotation
 - Backend runs on port **8006**, frontend on port **3000**
+- `install.bat` generates a self-signed cert, so the backend runs on **HTTPS**
+  while the frontend stays on HTTP; the cert is regenerated on every fresh install
+- `scripts/set-backend-url.bat` — Rewrites `runtime-config.js` with a new backend URL
