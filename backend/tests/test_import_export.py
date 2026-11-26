@@ -31,7 +31,9 @@ def test_export_devices_report_shape(
   download_response = client.get(f"/api/import-export/download/{filename}", headers=admin_headers)
   assert download_response.status_code == 200
 
-  rows = list(csv.DictReader(io.StringIO(download_response.text)))
+  text = download_response.content.decode("utf-8-sig")
+  assert text.splitlines()[0].startswith("device_name;")
+  rows = list(csv.DictReader(io.StringIO(text), delimiter=";"))
   assert rows[0]["device_name"] == rows[0]["device_name"]  # columna existe
   by_name = {}
   for r in rows:
@@ -215,3 +217,31 @@ def test_export_credentials_csv_readable_and_not_stored_on_disk(
 
   forbidden = client.get("/api/import-export/export/credentials", headers=regular_headers)
   assert forbidden.status_code == 403
+
+
+def test_export_then_reimport_roundtrip_with_semicolon_and_bom(
+  client, admin_headers, db_session, location_factory, device_factory
+):
+  from app.models.user import Device
+
+  loc = location_factory(name="Planta Ñ")
+  device_factory(name="PLC-RT", location_id=loc.id, model="S7-1200", brand="Siemens")
+
+  export_response = client.post(
+    "/api/import-export/export",
+    headers=admin_headers,
+    data={"entity_type": "devices_report", "format": "csv"},
+  )
+  filename = export_response.json()["filename"]
+  raw = client.get(f"/api/import-export/download/{filename}", headers=admin_headers).content
+  assert raw.startswith(b"\xef\xbb\xbf")  # BOM
+
+  # Reimportar el archivo tal cual, cambiando el modelo
+  edited = raw.decode("utf-8-sig").replace("S7-1200", "S7-1500").encode("utf-8-sig")
+  response = _upload_csv(client, admin_headers, "devices_report", edited)
+  assert response.status_code == 200, response.text
+
+  db_session.expire_all()
+  devices = db_session.query(Device).filter(Device.name == "PLC-RT").all()
+  assert len(devices) == 1  # actualizo, no duplico
+  assert devices[0].model == "S7-1500"

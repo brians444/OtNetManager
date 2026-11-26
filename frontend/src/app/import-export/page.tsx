@@ -679,7 +679,8 @@ export default function ImportExportPage() {
                 <div className="bg-muted p-4 rounded-lg">
                   <h4 className="font-medium mb-2">Información de Exportación</h4>
                   <ul className="text-sm text-muted-foreground space-y-1">
-                    <li>• CSV: Formato compatible con Excel y hojas de cálculo</li>
+                    <li>• CSV: separado por punto y coma (;), se abre directo en columnas en Excel en español</li>
+                    <li>• La importación acepta CSV separados por punto y coma o por coma</li>
                     <li>• JSON: Formato estructurado para integración con otros sistemas</li>
                     <li>• Todos los campos serán incluidos en la exportación</li>
                     <li>• Los archivos se descargan automáticamente con timestamp</li>

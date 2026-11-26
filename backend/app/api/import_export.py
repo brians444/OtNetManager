@@ -461,9 +461,23 @@ def apply_devices_report_rows(valid_data: list, db: Session, current_user) -> tu
     db.commit()
     return imported_count, errors
 
+# Separador de todos los CSV que exporta la app. ';' porque Excel con
+# configuracion regional en espanol usa la coma como separador decimal y abre
+# los CSV con ',' en una sola columna.
+CSV_DELIMITER = ";"
+
+def detect_csv_delimiter(file_content: str) -> str:
+    """';' (exports actuales) o ',' (exports anteriores y CSV hechos a mano),
+    segun cual aparezca mas en la fila de encabezados. Los nombres de columna
+    no contienen ninguno de los dos, asi que el conteo es confiable."""
+    header = file_content.split("\n", 1)[0]
+    return ";" if header.count(";") > header.count(",") else ","
+
 def parse_csv_file(file_content: str) -> List[dict]:
     """Parsear archivo CSV a lista de diccionarios"""
-    reader = csv.DictReader(io.StringIO(file_content))
+    reader = csv.DictReader(
+        io.StringIO(file_content), delimiter=detect_csv_delimiter(file_content)
+    )
     return [dict(row) for row in reader]
 
 def parse_json_file(file_content: str) -> List[dict]:
@@ -492,7 +506,7 @@ async def preview_import(
     
     # Leer archivo
     content = await file.read()
-    file_content = content.decode('utf-8')
+    file_content = content.decode('utf-8-sig')  # tolera el BOM de los exports
     
     # Parsear según el tipo de archivo
     if file.filename.endswith('.csv'):
@@ -546,7 +560,7 @@ async def import_data(
     
     # Leer y parsear archivo
     content = await file.read()
-    file_content = content.decode('utf-8')
+    file_content = content.decode('utf-8-sig')  # tolera el BOM de los exports
     
     if file.filename.endswith('.csv'):
         data_rows = parse_csv_file(file_content)
@@ -832,13 +846,18 @@ async def export_data(
 
     if format == "csv":
         # Exportar a CSV
-        with open(filepath, 'w', newline='', encoding='utf-8') as csvfile:
+        # utf-8-sig: BOM para que Excel detecte UTF-8 (acentos, ñ)
+        with open(filepath, 'w', newline='', encoding='utf-8-sig') as csvfile:
             if entity_type == "devices_report":
-                writer = csv.DictWriter(csvfile, fieldnames=DEVICES_REPORT_COLUMNS)
+                writer = csv.DictWriter(
+                    csvfile, fieldnames=DEVICES_REPORT_COLUMNS, delimiter=CSV_DELIMITER
+                )
                 writer.writeheader()
                 writer.writerows(data)
             elif data:
-                writer = csv.DictWriter(csvfile, fieldnames=data[0].keys())
+                writer = csv.DictWriter(
+                    csvfile, fieldnames=data[0].keys(), delimiter=CSV_DELIMITER
+                )
                 writer.writeheader()
                 writer.writerows(data)
     else:
@@ -925,15 +944,13 @@ async def export_credentials(
     data = build_credentials_report(db)
 
     buffer = io.StringIO()
-    # ';' como separador: Excel con configuracion regional en espanol usa la
-    # coma como separador decimal y abre los CSV con ',' en una sola columna
     writer = csv.DictWriter(
-        buffer, fieldnames=CREDENTIALS_EXPORT_COLUMNS, delimiter=";"
+        buffer, fieldnames=CREDENTIALS_EXPORT_COLUMNS, delimiter=CSV_DELIMITER
     )
     writer.writeheader()
     writer.writerows(data)
     # BOM UTF-8 para que Excel muestre bien acentos y caracteres especiales
-    content = "﻿" + buffer.getvalue()
+    content = "\ufeff" + buffer.getvalue()
 
     db.add(AuditLog(
         user_id=current_user.id,
