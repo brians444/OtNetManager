@@ -19,16 +19,19 @@ import { DeviceHistoryTimeline } from "@/components/device-history-timeline";
 import { LocationHierarchyFields } from "@/components/location-hierarchy-fields";
 import { useTranslation } from "@/i18n/i18n-provider";
 
-const DEVICE_COLUMNS: { key: string; label: string }[] = [
+const DEVICE_COLUMNS: { key: string; label: string; defaultHidden?: boolean }[] = [
   { key: "hostname", label: "Hostname" },
   { key: "status", label: "Estado" },
   { key: "asset_type", label: "Tipo" },
+  { key: "brand", label: "Marca", defaultHidden: true },
+  { key: "model", label: "Modelo", defaultHidden: true },
   { key: "subnet", label: "Subred" },
   { key: "location", label: "Ubicación" },
   { key: "sector", label: "Locación" },
   { key: "instalacion", label: "Instalación" },
   { key: "primary_ip", label: "IP Primaria" },
   { key: "mac", label: "MAC" },
+  { key: "detail", label: "Detalle", defaultHidden: true },
 ];
 const DEVICE_COLUMNS_STORAGE_KEY = "devices_visible_columns";
 
@@ -81,7 +84,7 @@ export default function DevicesPage() {
 
   // Columnas visibles (persistido en localStorage)
   const [visibleColumns, setVisibleColumns] = useState<Set<string>>(
-    new Set(DEVICE_COLUMNS.map((c) => c.key))
+    new Set(DEVICE_COLUMNS.filter((c) => !c.defaultHidden).map((c) => c.key))
   );
   const [showColumnsPanel, setShowColumnsPanel] = useState(false);
 
@@ -606,12 +609,15 @@ export default function DevicesPage() {
                 {visibleColumns.has("hostname") && <TableHead className={tableStyles[tableStyle].cellClass}>Hostname</TableHead>}
                 {visibleColumns.has("status") && <TableHead className={tableStyles[tableStyle].cellClass}>Estado</TableHead>}
                 {visibleColumns.has("asset_type") && <TableHead className={tableStyles[tableStyle].cellClass}>Tipo</TableHead>}
+                {visibleColumns.has("brand") && <TableHead className={tableStyles[tableStyle].cellClass}>Marca</TableHead>}
+                {visibleColumns.has("model") && <TableHead className={tableStyles[tableStyle].cellClass}>Modelo</TableHead>}
                 {visibleColumns.has("subnet") && <TableHead className={tableStyles[tableStyle].cellClass}>Subred</TableHead>}
                 {visibleColumns.has("location") && <TableHead className={tableStyles[tableStyle].cellClass}>Ubicación</TableHead>}
                 {visibleColumns.has("sector") && <TableHead className={tableStyles[tableStyle].cellClass}>Locación</TableHead>}
                 {visibleColumns.has("instalacion") && <TableHead className={tableStyles[tableStyle].cellClass}>Instalación</TableHead>}
                 {visibleColumns.has("primary_ip") && <TableHead className={tableStyles[tableStyle].cellClass}>IP Primaria</TableHead>}
                 {visibleColumns.has("mac") && <TableHead className={tableStyles[tableStyle].cellClass}>MAC</TableHead>}
+                {visibleColumns.has("detail") && <TableHead className={tableStyles[tableStyle].cellClass}>Detalle</TableHead>}
                 <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>Acciones</TableHead>
               </TableRow>
             </TableHeader>
@@ -654,6 +660,12 @@ export default function DevicesPage() {
                   {visibleColumns.has("asset_type") && (
                     <TableCell className={tableStyles[tableStyle].cellClass}>{device.asset_type_name || "-"}</TableCell>
                   )}
+                  {visibleColumns.has("brand") && (
+                    <TableCell className={tableStyles[tableStyle].cellClass}>{device.brand || "-"}</TableCell>
+                  )}
+                  {visibleColumns.has("model") && (
+                    <TableCell className={tableStyles[tableStyle].cellClass}>{device.model || "-"}</TableCell>
+                  )}
                   {visibleColumns.has("subnet") && (
                     <TableCell className={tableStyles[tableStyle].cellClass}>{device.primary_subnet_name || "-"}</TableCell>
                   )}
@@ -674,6 +686,13 @@ export default function DevicesPage() {
                   )}
                   {visibleColumns.has("mac") && (
                     <TableCell className={tableStyles[tableStyle].cellClass}>{device.primary_mac || "-"}</TableCell>
+                  )}
+                  {visibleColumns.has("detail") && (
+                    <TableCell className={tableStyles[tableStyle].cellClass}>
+                      <div className="max-w-[240px] truncate" title={device.detail || undefined}>
+                        {device.detail || "-"}
+                      </div>
+                    </TableCell>
                   )}
                   <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                     <div className="flex gap-1 justify-end">
