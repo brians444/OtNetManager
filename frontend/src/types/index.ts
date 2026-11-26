@@ -164,6 +164,10 @@ export interface Subnet {
   netmask: string;
   max_devices: number;
   current_devices: number;
+  /** Hosts asignables (sin red, broadcast ni gateway) */
+  usable_ips: number;
+  used_ips: number;
+  free_ips: number;
   created_at: string;
   location_name: string | null;
   network_level_name: string | null;

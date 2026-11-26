@@ -189,7 +189,13 @@ export default function SubnetsPage() {
                 <TableCell className={tableStyles[tableStyle].cellClass}>{subnet.default_gateway}</TableCell>
                 <TableCell className={tableStyles[tableStyle].cellClass}>{subnet.netmask}</TableCell>
                 <TableCell className={tableStyles[tableStyle].cellClass}>
-                  {subnet.current_devices} / {subnet.max_devices}
+                  <div>{subnet.current_devices} / {subnet.max_devices}</div>
+                  <div
+                    className="text-xs text-muted-foreground"
+                    title="Red, broadcast y gateway reservados"
+                  >
+                    {subnet.free_ips} de {subnet.usable_ips} IPs libres
+                  </div>
                 </TableCell>
                 <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                   <div className="flex gap-2 justify-end">

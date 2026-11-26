@@ -9,6 +9,7 @@ from ..core.database import get_db
 from ..core.deps import get_current_user
 from ..models.user import User, Device, Subnet, Location, DeviceInterface, AssetType
 from ..models.audit_log import AuditLog
+from ..utils.network import get_used_ips_by_subnet
 from ..models.permissions import Role
 from ..models.monitoring import DeviceStatusHistory, Alert, AlertStatus
 from ..schemas.dashboard import (
@@ -122,18 +123,20 @@ def get_subnet_usage(
 ):
   """Get subnet usage statistics"""
   subnets = db.query(Subnet).all()
+  usage = get_used_ips_by_subnet(db)
 
-  return [
-    SubnetUsage(
+  result = []
+  for s in subnets:
+    count = len(usage.get(s.id, {}).get("devices", set()))
+    result.append(SubnetUsage(
       subnet_id=s.id,
       subnet_name=s.name,
       subnet_cidr=s.subnet,
       max_devices=s.max_devices,
-      current_devices=s.current_devices,
-      usage_percentage=round((s.current_devices / s.max_devices) * 100, 1) if s.max_devices > 0 else 0
-    )
-    for s in subnets
-  ]
+      current_devices=count,
+      usage_percentage=round((count / s.max_devices) * 100, 1) if s.max_devices > 0 else 0
+    ))
+  return result
 
 
 @router.get("/device-status", response_model=List[DeviceStatusSummary])

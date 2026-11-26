@@ -1,7 +1,7 @@
 import ipaddress
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Optional
 from ..core.database import get_db
 from ..schemas.schemas import (
   SubnetCreate, SubnetUpdate, SubnetResponse,
@@ -14,12 +14,26 @@ from ..crud.crud import (
 )
 from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access
 from ..models.user import DeviceInterface, Device
-from ..utils.network import get_all_ips_in_subnet, get_used_ips_in_subnet, get_free_ips_in_subnet, is_ip_in_subnet, ping_multiple_hosts
+from ..utils.network import (
+  get_used_ips_in_subnet, get_free_ips_in_subnet, is_ip_in_subnet,
+  ping_multiple_hosts, get_used_ips_by_subnet, compute_subnet_capacity,
+  get_reserved_ips,
+)
 
 router = APIRouter()
 
-def enrich_subnet(subnet, db: Session) -> dict:
-  """Add related names to subnet response"""
+def enrich_subnet(subnet, db: Session, usage: Optional[dict] = None) -> dict:
+  """Add related names and live usage counters to subnet response.
+
+  current_devices se calcula desde las interfaces (la columna homonima nunca
+  se mantuvo y quedaba siempre en 0). `usage` es el resultado de
+  get_used_ips_by_subnet; si no se pasa, se consulta solo esta subred."""
+  if usage is None:
+    usage = get_used_ips_by_subnet(db, [subnet.id])
+  subnet_usage = usage.get(subnet.id, {"ips": set(), "devices": set()})
+  capacity = compute_subnet_capacity(
+    subnet.subnet, subnet.default_gateway, subnet_usage["ips"]
+  )
   subnet_dict = {
     "id": subnet.id,
     "name": subnet.name,
@@ -29,7 +43,10 @@ def enrich_subnet(subnet, db: Session) -> dict:
     "default_gateway": subnet.default_gateway,
     "netmask": subnet.netmask,
     "max_devices": subnet.max_devices,
-    "current_devices": subnet.current_devices,
+    "current_devices": len(subnet_usage["devices"]),
+    "usable_ips": capacity["usable_ips"],
+    "used_ips": capacity["used_ips"],
+    "free_ips": capacity["free_ips"],
     "created_at": subnet.created_at,
     "location_name": None,
     "network_level_name": None,
@@ -55,7 +72,8 @@ def get_subnets_by_location_endpoint(
   if not check_location_access(allowed_ids, location_id):
     raise HTTPException(status_code=403, detail="No access to this location")
   subnets = get_subnets_by_location(db, location_id=location_id)
-  return [enrich_subnet(s, db) for s in subnets]
+  usage = get_used_ips_by_subnet(db, [s.id for s in subnets])
+  return [enrich_subnet(s, db, usage) for s in subnets]
 
 @router.get("", response_model=List[SubnetResponse])
 def get_subnet_list(
@@ -66,7 +84,8 @@ def get_subnet_list(
 ):
   allowed_ids = get_allowed_location_ids(db, current_user)
   subnets = get_subnets(db, skip=skip, limit=limit, allowed_location_ids=allowed_ids)
-  return [enrich_subnet(s, db) for s in subnets]
+  usage = get_used_ips_by_subnet(db, [s.id for s in subnets])
+  return [enrich_subnet(s, db, usage) for s in subnets]
 
 @router.get("/{subnet_id}", response_model=SubnetResponse)
 def read_subnet(
@@ -136,11 +155,13 @@ def get_subnet_ip_info(
   if db_subnet is None:
     raise HTTPException(status_code=404, detail="Subnet not found")
 
-  all_ips = get_all_ips_in_subnet(db_subnet.subnet)
   used_ips = get_used_ips_in_subnet(db, subnet_id)
-  total = len(all_ips)
-  used = len(used_ips)
-  free = total - used
+  capacity = compute_subnet_capacity(
+    db_subnet.subnet, db_subnet.default_gateway, used_ips
+  )
+  total = capacity["usable_ips"]
+  used = capacity["used_ips"]
+  free = capacity["free_ips"]
   usage_pct = round((used / total * 100), 2) if total > 0 else 0
 
   return SubnetIPInfo(
@@ -164,7 +185,10 @@ def get_subnet_free_ips(
   if db_subnet is None:
     raise HTTPException(status_code=404, detail="Subnet not found")
 
-  free_ips = get_free_ips_in_subnet(db, subnet_id, db_subnet.subnet, limit=limit)
+  free_ips = get_free_ips_in_subnet(
+    db, subnet_id, db_subnet.subnet, limit=limit,
+    gateway=db_subnet.default_gateway,
+  )
   return [FreeIPResponse(ip=ip, available=True) for ip in free_ips]
 
 @router.post("/{subnet_id}/validate-ip", response_model=IPValidationResponse)
@@ -186,6 +210,12 @@ def validate_ip_in_subnet(
     return IPValidationResponse(
       ip_address=ip, valid=False, in_subnet=False, available=False,
       message=f"La IP {ip} no pertenece a la subred {db_subnet.subnet}"
+    )
+
+  if ip in get_reserved_ips(db_subnet.subnet, db_subnet.default_gateway):
+    return IPValidationResponse(
+      ip_address=ip, valid=True, in_subnet=True, available=False,
+      message=f"La IP {ip} está reservada (red, broadcast o gateway)"
     )
 
   used_ips = get_used_ips_in_subnet(db, subnet_id)

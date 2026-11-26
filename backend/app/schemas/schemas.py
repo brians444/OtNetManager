@@ -218,6 +218,9 @@ class SubnetUpdate(BaseModel):
 class SubnetResponse(SubnetBase):
   id: int
   current_devices: int
+  usable_ips: int = 0  # hosts menos el gateway (red y broadcast ya excluidos)
+  used_ips: int = 0
+  free_ips: int = 0
   created_at: Optional[datetime] = None
   location_name: Optional[str] = None
   network_level_name: Optional[str] = None

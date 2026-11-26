@@ -153,7 +153,10 @@ def apply_template(
       ip_by_item[item.id] = ip
       name_by_item[item.id] = (override.device_name or "").strip() or default_name(item)
   else:
-    free_ips = get_free_ips_in_subnet(db, subnet.id, subnet.subnet, limit=len(items))
+    free_ips = get_free_ips_in_subnet(
+      db, subnet.id, subnet.subnet, limit=len(items),
+      gateway=subnet.default_gateway,
+    )
     if len(free_ips) < len(items):
       raise HTTPException(
         status_code=400,
