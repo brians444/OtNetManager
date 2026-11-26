@@ -176,3 +176,42 @@ def test_reimporting_unmodified_export_is_idempotent(
   matching = [d for d in all_devices if d["name"] == "Idempotente"]
   assert len(matching) == 1
   assert len(matching[0]["interfaces"]) == 1
+
+
+def test_export_credentials_csv_readable_and_not_stored_on_disk(
+  client, admin_headers, regular_headers, db_session, subnet_factory,
+  device_factory, interface_factory, credential_factory
+):
+  import os
+  from app.models.audit_log import AuditLog
+
+  subnet = subnet_factory(name="SUB-OT", cidr="10.50.0.0/24")
+  device = device_factory(name="PLC-Ñandú")
+  interface_factory(device.id, name="eth0", ip_address="10.50.0.5", subnet_id=subnet.id, is_primary=True)
+  credential_factory(device.id, username="operador", password="Clave;con,coma")
+  device_factory(name="SinCredenciales")
+
+  before = set(os.listdir("exports")) if os.path.isdir("exports") else set()
+  response = client.get("/api/import-export/export/credentials", headers=admin_headers)
+  assert response.status_code == 200
+  assert "attachment" in response.headers["content-disposition"]
+  after = set(os.listdir("exports")) if os.path.isdir("exports") else set()
+  assert after == before  # nada en disco
+
+  text = response.content.decode("utf-8-sig")
+  assert text.splitlines()[0].startswith("Dispositivo;Hostname;")
+  rows = list(csv.DictReader(io.StringIO(text), delimiter=";"))
+  assert len(rows) == 1
+  row = rows[0]
+  assert row["Dispositivo"] == "PLC-Ñandú"
+  assert row["IP"] == "10.50.0.5"
+  assert row["Subred"] == "SUB-OT (10.50.0.0/24)"
+  assert row["Usuario"] == "operador"
+  assert row["Contrasena"] == "Clave;con,coma"
+
+  assert db_session.query(AuditLog).filter(
+    AuditLog.action == "EXPORT", AuditLog.resource_type == "credential"
+  ).count() == 1
+
+  forbidden = client.get("/api/import-export/export/credentials", headers=regular_headers)
+  assert forbidden.status_code == 403

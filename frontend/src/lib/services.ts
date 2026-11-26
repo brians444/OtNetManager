@@ -481,6 +481,14 @@ export const importExportService = {
     });
     return response.data;
   },
+
+  // CSV generado en memoria en el backend (no queda en disco); solo admins
+  exportCredentials: async () => {
+    const response = await api.get<Blob>("/api/import-export/export/credentials", {
+      responseType: 'blob',
+    });
+    return response.data;
+  },
 };
 
 export const auditService = {

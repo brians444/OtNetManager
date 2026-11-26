@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFile, File, Form
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from typing import List, Optional, Dict, Any
@@ -852,6 +852,114 @@ async def export_data(
         download_url=f"/api/import-export/download/{filename}",
         filename=filename,
         record_count=len(data)
+    )
+
+CREDENTIALS_EXPORT_COLUMNS = [
+    "Dispositivo", "Hostname", "Ubicacion", "IP", "Subred", "Interfaz",
+    "Usuario", "Contrasena", "Descripcion", "Creada", "Actualizada",
+]
+
+def build_credentials_report(db: Session) -> list:
+    """Una fila por credencial, con el dispositivo, su IP y subred (la
+    interfaz primaria primero; si hay varias, separadas por ' | ') y la
+    contrasena descifrada."""
+    from sqlalchemy.orm import joinedload
+    from ..models.user import Credential, Device, DeviceInterface
+    from ..core.security import decrypt_sensitive_data
+
+    rows_db = (
+        db.query(Credential, Device)
+        .join(Device, Credential.device_id == Device.id)
+        .options(
+            joinedload(Device.location_rel),
+            joinedload(Device.interfaces).joinedload(DeviceInterface.subnet_rel),
+        )
+        .order_by(Device.name, Credential.username)
+        .all()
+    )
+
+    def fmt_date(value) -> str:
+        return value.strftime("%Y-%m-%d %H:%M") if value else ""
+
+    rows = []
+    for cred, device in rows_db:
+        interfaces = sorted(
+            device.interfaces, key=lambda i: (not i.is_primary, i.name or "")
+        )
+        with_ip = [i for i in interfaces if i.ip_address]
+        try:
+            password = decrypt_sensitive_data(cred.password)
+        except Exception:
+            password = "<no se pudo descifrar>"
+        rows.append({
+            "Dispositivo": device.name,
+            "Hostname": device.hostname or "",
+            "Ubicacion": device.location_rel.name if device.location_rel else "",
+            "IP": " | ".join(i.ip_address for i in with_ip),
+            "Subred": " | ".join(
+                f"{i.subnet_rel.name} ({i.subnet_rel.subnet})" if i.subnet_rel else "-"
+                for i in with_ip
+            ),
+            "Interfaz": " | ".join(i.name for i in with_ip),
+            "Usuario": cred.username,
+            "Contrasena": password,
+            "Descripcion": cred.description or "",
+            "Creada": fmt_date(cred.created_at),
+            "Actualizada": fmt_date(cred.updated_at),
+        })
+    return rows
+
+@router.get("/export/credentials")
+async def export_credentials(
+    request: Request,
+    current_user = Depends(get_current_admin_user),
+    db: Session = Depends(get_db)
+):
+    """Exporta todas las credenciales (con contrasena descifrada) a CSV.
+
+    Se genera en memoria y se envia directo: a diferencia del resto de los
+    exports, no se escribe en exports/ para no dejar contrasenas en claro en
+    disco. Solo admins, y queda registrado en auditoria."""
+    from ..models.audit_log import AuditLog
+
+    data = build_credentials_report(db)
+
+    buffer = io.StringIO()
+    # ';' como separador: Excel con configuracion regional en espanol usa la
+    # coma como separador decimal y abre los CSV con ',' en una sola columna
+    writer = csv.DictWriter(
+        buffer, fieldnames=CREDENTIALS_EXPORT_COLUMNS, delimiter=";"
+    )
+    writer.writeheader()
+    writer.writerows(data)
+    # BOM UTF-8 para que Excel muestre bien acentos y caracteres especiales
+    content = "﻿" + buffer.getvalue()
+
+    db.add(AuditLog(
+        user_id=current_user.id,
+        username=current_user.username,
+        action="EXPORT",
+        resource_type="credential",
+        resource_name="credenciales (CSV)",
+        details={"record_count": len(data)},
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+        http_method="GET",
+        endpoint=str(request.url.path),
+        status_code=200,
+    ))
+    db.commit()
+
+    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    filename = f"credenciales_{timestamp}.csv"
+    return Response(
+        content=content.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+            "X-Record-Count": str(len(data)),
+        },
     )
 
 @router.get("/download/{filename}")

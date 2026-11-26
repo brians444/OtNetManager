@@ -123,6 +123,24 @@ export default function ImportExportPage() {
     },
   });
 
+  const credentialsExportMutation = useMutation({
+    mutationFn: () => importExportService.exportCredentials(),
+    onSuccess: (blob) => {
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `credenciales_${stamp}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    },
+    onError: () => {
+      alert("No se pudieron exportar las credenciales.");
+    },
+  });
+
   // Webhook queries & mutations
   const { data: webhooks = [], isLoading: webhooksLoading } = useQuery({
     queryKey: ["webhooks"],
@@ -215,6 +233,14 @@ export default function ImportExportPage() {
   };
 
   const handleExport = (format: "csv" | "json") => {
+    if (selectedEntityType === "credentials") {
+      const ok = confirm(
+        "El archivo contiene las contraseñas en texto plano. " +
+        "Guárdelo en un lugar seguro y elimínelo cuando ya no lo necesite. ¿Continuar?"
+      );
+      if (ok) credentialsExportMutation.mutate();
+      return;
+    }
     exportMutation.mutate({
       entityType: selectedEntityType,
       format,
@@ -587,6 +613,7 @@ export default function ImportExportPage() {
                         <SelectItem value="vlans">VLANs</SelectItem>
                         <SelectItem value="asset_types">Tipos de Activo</SelectItem>
                         <SelectItem value="network_levels">Niveles de Red</SelectItem>
+                        <SelectItem value="credentials">Credenciales de acceso (dispositivo, IP, subred, usuario y contraseña)</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -610,9 +637,9 @@ export default function ImportExportPage() {
                 <div className="flex gap-3">
                   <Button
                     onClick={() => handleExport("csv")}
-                    disabled={exportMutation.isPending}
+                    disabled={exportMutation.isPending || credentialsExportMutation.isPending}
                   >
-                    {exportMutation.isPending ? (
+                    {exportMutation.isPending || credentialsExportMutation.isPending ? (
                       <>
                         <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
                         Exportando...
@@ -628,7 +655,11 @@ export default function ImportExportPage() {
                   <Button
                     variant="outline"
                     onClick={() => handleExport("json")}
-                    disabled={exportMutation.isPending}
+                    disabled={
+                      exportMutation.isPending ||
+                      credentialsExportMutation.isPending ||
+                      selectedEntityType === "credentials"
+                    }
                   >
                     {exportMutation.isPending ? (
                       <>
@@ -652,6 +683,7 @@ export default function ImportExportPage() {
                     <li>• JSON: Formato estructurado para integración con otros sistemas</li>
                     <li>• Todos los campos serán incluidos en la exportación</li>
                     <li>• Los archivos se descargan automáticamente con timestamp</li>
+                    <li>• Credenciales: solo CSV, con contraseñas descifradas; no se guarda copia en el servidor y queda registrado en auditoría</li>
                   </ul>
                 </div>
               </CardContent>
