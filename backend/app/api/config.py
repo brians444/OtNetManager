@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+DB_TYPE_LABELS = {"sqlite": "SQLite", "postgresql": "PostgreSQL"}
+
 # Ruta al archivo de configuración
 CONFIG_PATH = "config.yaml"
 ALEMBIC_INI_PATH = "alembic.ini"
@@ -167,8 +169,14 @@ def create_database_backup(
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
         
         if db_type == "sqlite":
-            backup_path = f"ipcontroller_backup_{timestamp}.db"
-            shutil.copy2("ipcontroller.db", backup_path)
+            # El archivo real es el que usa la app (build_database_url lo
+            # ubica en backend/<name>.db), no un 'ipcontroller.db' fijo en el
+            # cwd: con otro nombre de base el backup -- y por lo tanto la
+            # migracion, que empieza por el -- fallaba.
+            db_name = config.get('database', {}).get('name', 'ipcontroller')
+            source_path = build_database_url("sqlite", None, None, None, None, db_name).replace("sqlite:///", "", 1)
+            backup_path = f"{db_name}_backup_{timestamp}.db"
+            shutil.copy2(source_path, backup_path)
             return {"success": True, "backup_file": backup_path, "message": "Backup SQLite creado exitosamente"}
         
         elif db_type == "postgresql":
@@ -336,7 +344,7 @@ def migrate_database(
 
     return MigrationResult(
         success=True,
-        message="Migración completa. Reiniciá el backend para que empiece a usar PostgreSQL.",
+        message=f"Migración completa. Reiniciá el backend para que empiece a usar {DB_TYPE_LABELS.get(target_config.type, target_config.type)}.",
         tables=[{"name": t["name"], "rows": t["rows"]} for t in tables],
         backup_file=backup_result.get("backup_file"),
     )
