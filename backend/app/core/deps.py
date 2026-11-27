@@ -3,7 +3,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from ..core.database import get_db
-from ..core.security import decode_token
+from ..core.security import decode_token, ACCESS_TOKEN_TYPE
 from ..crud.crud import get_user
 
 security = HTTPBearer()
@@ -18,7 +18,7 @@ async def get_current_user(
     headers={"WWW-Authenticate": "Bearer"},
   )
   token = credentials.credentials
-  payload = decode_token(token)
+  payload = decode_token(token, expected_type=ACCESS_TOKEN_TYPE)
   if payload is None:
     raise credentials_exception
   user_id: int = payload.get("sub")

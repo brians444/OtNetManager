@@ -11,8 +11,13 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 def get_password_hash(password: str) -> str:
   return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
+# Claim "type": sin el, un refresh token (7 dias) seria aceptado como token
+# de acceso en cualquier endpoint y el vencimiento corto no protegeria nada.
+ACCESS_TOKEN_TYPE = "access"
+REFRESH_TOKEN_TYPE = "refresh"
+
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
-  to_encode = data.copy()
+  to_encode = {**data, "type": ACCESS_TOKEN_TYPE}
   if expires_delta:
     expire = datetime.now(timezone.utc) + expires_delta
   else:
@@ -22,18 +27,22 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
   return encoded_jwt
 
 def create_refresh_token(data: dict) -> str:
-  to_encode = data.copy()
+  to_encode = {**data, "type": REFRESH_TOKEN_TYPE}
   expire = datetime.now(timezone.utc) + timedelta(days=settings.security.jwt.refresh_token_expire_days)
   to_encode.update({"exp": expire})
   encoded_jwt = jwt.encode(to_encode, settings.security.jwt.secret_key, algorithm=settings.security.jwt.algorithm)
   return encoded_jwt
 
-def decode_token(token: str) -> Optional[dict]:
+def decode_token(token: str, expected_type: Optional[str] = None) -> Optional[dict]:
+  """Decodifica y valida el JWT. Con expected_type, ademas exige ese tipo de
+  token (los emitidos antes de existir el claim no lo tienen y se rechazan)."""
   try:
     payload = jwt.decode(token, settings.security.jwt.secret_key, algorithms=[settings.security.jwt.algorithm])
-    return payload
   except JWTError:
     return None
+  if expected_type is not None and payload.get("type") != expected_type:
+    return None
+  return payload
 
 def derive_fernet_key(passphrase: str) -> bytes:
   """Deriva una clave Fernet valida (32 bytes, base64 url-safe) a partir de

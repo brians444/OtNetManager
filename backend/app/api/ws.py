@@ -4,7 +4,7 @@ from typing import Optional
 import logging
 import asyncio
 
-from ..core.security import decode_token
+from ..core.security import decode_token, ACCESS_TOKEN_TYPE
 from ..core.websocket import manager
 
 router = APIRouter()
@@ -26,7 +26,7 @@ async def websocket_endpoint(
     await websocket.close(code=4001, reason="Token required")
     return
 
-  payload = decode_token(token)
+  payload = decode_token(token, expected_type=ACCESS_TOKEN_TYPE)
   if not payload:
     await websocket.close(code=4001, reason="Invalid token")
     return

@@ -36,8 +36,8 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
 
 @router.post("/refresh", response_model=Token)
 def refresh_token(refresh_token: str = Form(...), db: Session = Depends(get_db)):
-  from ..core.security import decode_token
-  payload = decode_token(refresh_token)
+  from ..core.security import decode_token, REFRESH_TOKEN_TYPE
+  payload = decode_token(refresh_token, expected_type=REFRESH_TOKEN_TYPE)
   if payload is None:
     raise HTTPException(
       status_code=status.HTTP_401_UNAUTHORIZED,
@@ -50,7 +50,7 @@ def refresh_token(refresh_token: str = Form(...), db: Session = Depends(get_db))
       detail="Invalid refresh token"
     )
   user = get_user(db, user_id=int(user_id))
-  if user is None:
+  if user is None or not user.is_active:
     raise HTTPException(
       status_code=status.HTTP_401_UNAUTHORIZED,
       detail="Invalid refresh token"
@@ -66,7 +66,7 @@ def refresh_token(refresh_token: str = Form(...), db: Session = Depends(get_db))
     "token_type": "bearer"
   }
 
-@router.get("/me")
+@router.get("/me", response_model=UserResponse)
 def read_users_me(current_user = Depends(get_current_active_user)):
   return current_user
 
