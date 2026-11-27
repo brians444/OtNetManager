@@ -306,3 +306,54 @@ def test_ping_host_offline_and_errors(monkeypatch):
 
   monkeypatch.setattr(scheduler_module.subprocess, "run", timeout)
   assert scheduler_module.ping_host("10.0.0.1") == (False, None)
+
+
+# ========== ELECCION DE CONFIG DE ALERTA ==========
+
+@pytest.mark.parametrize("global_first", [True, False])
+def test_select_alert_config_prefers_interface_specific(
+  db_session, plc, device_factory, interface_factory, global_first
+):
+  other = interface_factory(device_factory(name="PLC-2").id, ip_address="10.0.0.20")
+  global_cfg = AlertConfig(name="Global", interface_id=None)
+  specific = AlertConfig(name="Especifica", interface_id=plc.id)
+  for cfg in ([global_cfg, specific] if global_first else [specific, global_cfg]):
+    db_session.add(cfg)
+    db_session.commit()
+
+  assert scheduler_module.select_alert_config(db_session, plc.id).name == "Especifica"
+  assert scheduler_module.select_alert_config(db_session, other.id).name == "Global"
+
+  specific.enabled = False
+  db_session.commit()
+  assert scheduler_module.select_alert_config(db_session, plc.id).name == "Global"
+
+
+def test_select_alert_config_does_not_depend_on_null_ordering(db_session):
+  """En PostgreSQL 'ORDER BY interface_id DESC' pone los NULL (la global)
+  primero: el orden tiene que ser por 'IS NULL', no por el valor."""
+  from sqlalchemy.dialects import postgresql
+
+  captured = {}
+
+  class Capture:
+    def __init__(self, query):
+      self.query = query
+
+    def filter(self, *a):
+      return Capture(self.query.filter(*a))
+
+    def order_by(self, *a):
+      captured["sql"] = str(self.query.order_by(*a).statement.compile(dialect=postgresql.dialect()))
+      return SimpleNamespace(first=lambda: None)
+
+  original_query = db_session.query
+  db_session.query = lambda *a: Capture(original_query(*a))
+  try:
+    scheduler_module.select_alert_config(db_session, 1)
+  finally:
+    db_session.query = original_query
+
+  order_clause = captured["sql"].split("ORDER BY", 1)[1]
+  assert "IS NULL" in order_clause
+  assert "DESC" not in order_clause

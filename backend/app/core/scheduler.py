@@ -106,10 +106,24 @@ def ping_host(ip_address: str, timeout: int = 5, count: int = 3) -> tuple[bool, 
     return False, None
 
 
+def select_alert_config(db, interface_id: int):
+  """Config de alerta que aplica a una interfaz: la especifica si existe, si
+  no la global (interface_id NULL). Se ordena por "IS NULL" y no por
+  interface_id DESC porque PostgreSQL pone los NULL primero en orden
+  descendente (SQLite los pone ultimos): con DESC, en PostgreSQL ganaba
+  siempre la global."""
+  from ..models.monitoring import AlertConfig
+
+  return db.query(AlertConfig).filter(
+    (AlertConfig.interface_id == interface_id) | (AlertConfig.interface_id.is_(None)),
+    AlertConfig.enabled.is_(True),
+  ).order_by(AlertConfig.interface_id.is_(None), AlertConfig.id).first()
+
+
 def ping_all_devices():
   """Job: Ping all device interfaces with IP addresses"""
   from ..models.user import Device, DeviceInterface
-  from ..models.monitoring import DeviceStatusHistory, MonitoringConfig, Alert, AlertConfig, AlertStatus
+  from ..models.monitoring import DeviceStatusHistory, MonitoringConfig, Alert, AlertStatus
 
   OPEN_ALERT_STATUSES = (AlertStatus.ACTIVE.value, AlertStatus.ACKNOWLEDGED.value)
 
@@ -158,10 +172,7 @@ def ping_all_devices():
         ).count()
 
         # Get alert config (interface-specific or global)
-        alert_config = db.query(AlertConfig).filter(
-          (AlertConfig.interface_id == interface.id) | (AlertConfig.interface_id.is_(None)),
-          AlertConfig.enabled == True
-        ).order_by(AlertConfig.interface_id.desc()).first()  # Prefer specific over global
+        alert_config = select_alert_config(db, interface.id)
 
         if alert_config and recent_offline >= alert_config.offline_threshold:
           # Una alerta reconocida sigue abierta (el equipo sigue caido): no se
