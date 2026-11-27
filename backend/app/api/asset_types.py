@@ -6,7 +6,7 @@ from ..schemas.schemas import AssetTypeCreate, AssetTypeUpdate, AssetTypeRespons
 from ..crud.crud import (
   get_asset_types, get_asset_type, create_asset_type, update_asset_type, delete_asset_type
 )
-from ..core.deps import get_current_active_user
+from ..core.deps import get_current_active_user, get_current_admin_user
 from ..models.user import AssetType
 
 router = APIRouter()
@@ -35,7 +35,7 @@ def read_asset_type(
 def create_new_asset_type(
   asset_type: AssetTypeCreate,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(get_current_admin_user)
 ):
   if db.query(AssetType).filter(AssetType.name == asset_type.name).first():
     raise HTTPException(status_code=400, detail=f"Ya existe un tipo de activo con el nombre '{asset_type.name}'")
@@ -46,7 +46,7 @@ def update_existing_asset_type(
   asset_type_id: int,
   asset_type: AssetTypeUpdate,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(get_current_admin_user)
 ):
   if asset_type.name and db.query(AssetType).filter(AssetType.name == asset_type.name, AssetType.id != asset_type_id).first():
     raise HTTPException(status_code=400, detail=f"Ya existe un tipo de activo con el nombre '{asset_type.name}'")
@@ -59,7 +59,7 @@ def update_existing_asset_type(
 def delete_existing_asset_type(
   asset_type_id: int,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(get_current_admin_user)
 ):
   success = delete_asset_type(db, asset_type_id=asset_type_id)
   if not success:

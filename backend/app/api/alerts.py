@@ -72,6 +72,42 @@ def list_alerts(
   return [enrich_alert(a, db) for a in alerts]
 
 
+# Alert Configurations
+# NOTE: GET /configs debe declararse ANTES que GET /{alert_id}: si no,
+# 'configs' se toma como alert_id y la ruta responde 422.
+@router.get("/configs", response_model=List[AlertConfigResponse])
+def list_alert_configs(
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_user)
+):
+  """List alert configurations"""
+  configs = db.query(AlertConfig).all()
+
+  results = []
+  for c in configs:
+    device_name = None
+    interface_name = None
+    if c.interface_id:
+      iface = db.query(DeviceInterface).filter(DeviceInterface.id == c.interface_id).first()
+      if iface:
+        interface_name = iface.name
+        device_name = iface.device.name if iface.device else None
+
+    results.append(AlertConfigResponse(
+      id=c.id,
+      name=c.name,
+      interface_id=c.interface_id,
+      device_name=device_name,
+      interface_name=interface_name,
+      enabled=c.enabled,
+      offline_threshold=c.offline_threshold,
+      severity=c.severity,
+      created_at=c.created_at
+    ))
+
+  return results
+
+
 @router.get("/{alert_id}", response_model=AlertResponse)
 def get_alert(
   alert_id: int,
@@ -131,40 +167,6 @@ def resolve_alert(
   db.refresh(alert)
 
   return enrich_alert(alert, db)
-
-
-# Alert Configurations
-@router.get("/configs", response_model=List[AlertConfigResponse])
-def list_alert_configs(
-  db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_user)
-):
-  """List alert configurations"""
-  configs = db.query(AlertConfig).all()
-
-  results = []
-  for c in configs:
-    device_name = None
-    interface_name = None
-    if c.interface_id:
-      iface = db.query(DeviceInterface).filter(DeviceInterface.id == c.interface_id).first()
-      if iface:
-        interface_name = iface.name
-        device_name = iface.device.name if iface.device else None
-
-    results.append(AlertConfigResponse(
-      id=c.id,
-      name=c.name,
-      interface_id=c.interface_id,
-      device_name=device_name,
-      interface_name=interface_name,
-      enabled=c.enabled,
-      offline_threshold=c.offline_threshold,
-      severity=c.severity,
-      created_at=c.created_at
-    ))
-
-  return results
 
 
 @router.post("/configs", response_model=AlertConfigResponse)

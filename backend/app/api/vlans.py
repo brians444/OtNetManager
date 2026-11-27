@@ -13,7 +13,8 @@ router = APIRouter()
 def get_all_vlans(
   skip: int = 0,
   limit: int = 100,
-  db: Session = Depends(get_db)
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_active_user)
 ):
   """Get all VLANs"""
   vlans = crud.get_vlans(db, skip=skip, limit=limit)
@@ -23,7 +24,11 @@ def get_all_vlans(
   return result
 
 @router.get("/{vlan_id}", response_model=VlanResponse)
-def get_vlan(vlan_id: int, db: Session = Depends(get_db)):
+def get_vlan(
+  vlan_id: int,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_active_user)
+):
   """Get a specific VLAN by ID"""
   vlan = crud.get_vlan(db, vlan_id=vlan_id)
   if not vlan:

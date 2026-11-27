@@ -10,7 +10,7 @@ from ..schemas.schemas import (
 )
 from ..utils.network import (
   get_all_ips_in_subnet, get_used_ips_in_subnet,
-  ping_multiple_hosts
+  ping_multiple_hosts, is_ip_in_subnet, get_reserved_ips
 )
 from ..models.user import Device, DeviceInterface
 
@@ -94,6 +94,17 @@ def quick_add_device(
   db_subnet = get_subnet(db, subnet_id=body.subnet_id)
   if db_subnet is None:
     raise HTTPException(status_code=404, detail="Subnet not found")
+
+  if not is_ip_in_subnet(body.ip_address, db_subnet.subnet):
+    raise HTTPException(
+      status_code=400,
+      detail=f"La IP {body.ip_address} no es valida o no pertenece a la subred {db_subnet.subnet}"
+    )
+  if body.ip_address in get_reserved_ips(db_subnet.subnet, db_subnet.default_gateway):
+    raise HTTPException(
+      status_code=400,
+      detail=f"La IP {body.ip_address} esta reservada (red, broadcast o gateway)"
+    )
 
   # Check if IP is already assigned to any interface
   existing = (

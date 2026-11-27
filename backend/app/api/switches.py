@@ -133,11 +133,18 @@ def delete_switch(
 # ========== SWITCH PORTS (nested under switch) ==========
 
 @router.get("/{switch_id}/ports", response_model=List[SwitchPortResponse])
-def get_switch_ports(switch_id: int, db: Session = Depends(get_db)):
+def get_switch_ports(
+  switch_id: int,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(get_current_active_user)
+):
   """Get all ports for a switch"""
   sw = crud.get_switch(db, switch_id=switch_id)
   if not sw:
     raise HTTPException(status_code=404, detail="Switch not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, sw.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
 
   ports = crud.get_switch_ports_by_switch(db, switch_id=switch_id)
   result = []

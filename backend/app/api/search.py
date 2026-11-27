@@ -91,7 +91,6 @@ def global_search(
     or_(
       Subnet.name.ilike(search_term),
       Subnet.subnet.ilike(search_term),
-      Subnet.location.ilike(search_term)
     )
   ).limit(limit).all()
 

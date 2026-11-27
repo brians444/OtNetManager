@@ -6,7 +6,7 @@ from ..schemas.schemas import NetworkLevelCreate, NetworkLevelUpdate, NetworkLev
 from ..crud.crud import (
   get_network_levels, get_network_level, create_network_level, update_network_level, delete_network_level
 )
-from ..core.deps import get_current_active_user
+from ..core.deps import get_current_active_user, get_current_admin_user
 from ..models.user import NetworkLevel
 
 router = APIRouter()
@@ -35,7 +35,7 @@ def read_network_level(
 def create_new_network_level(
   network_level: NetworkLevelCreate,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(get_current_admin_user)
 ):
   if db.query(NetworkLevel).filter(NetworkLevel.name == network_level.name).first():
     raise HTTPException(status_code=400, detail=f"Ya existe un nivel de red con el nombre '{network_level.name}'")
@@ -46,7 +46,7 @@ def update_existing_network_level(
   network_level_id: int,
   network_level: NetworkLevelUpdate,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(get_current_admin_user)
 ):
   if network_level.name and db.query(NetworkLevel).filter(NetworkLevel.name == network_level.name, NetworkLevel.id != network_level_id).first():
     raise HTTPException(status_code=400, detail=f"Ya existe un nivel de red con el nombre '{network_level.name}'")
@@ -59,7 +59,7 @@ def update_existing_network_level(
 def delete_existing_network_level(
   network_level_id: int,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(get_current_admin_user)
 ):
   success = delete_network_level(db, network_level_id=network_level_id)
   if not success:
