@@ -55,3 +55,17 @@ class ConnectionManager:
 
 # Global instance
 manager = ConnectionManager()
+
+# Loop de asyncio de uvicorn, registrado en el lifespan. Los jobs del
+# scheduler corren en hilos sin loop propio y lo necesitan para entregar
+# broadcasts a las conexiones, que viven en este loop.
+_main_loop = None
+
+
+def set_main_loop(loop) -> None:
+  global _main_loop
+  _main_loop = loop
+
+
+def get_main_loop():
+  return _main_loop

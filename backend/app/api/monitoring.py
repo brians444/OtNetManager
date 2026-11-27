@@ -7,7 +7,7 @@ from typing import List
 
 from ..core.database import get_db
 from ..core.deps import get_current_user, get_current_admin_user
-from ..core.scheduler import ping_host
+from ..core.scheduler import ping_host, reschedule_ping_job, MIN_PING_INTERVAL_SECONDS
 from ..models.user import User, Device, DeviceInterface
 from ..models.monitoring import DeviceStatusHistory, MonitoringConfig
 from ..schemas.monitoring import (
@@ -186,11 +186,24 @@ def update_monitoring_config(
     raise HTTPException(status_code=404, detail="Monitoring config not found")
 
   update_data = data.model_dump(exclude_unset=True)
+  interval = update_data.get("ping_interval_seconds")
+  if interval is not None and interval < MIN_PING_INTERVAL_SECONDS:
+    raise HTTPException(
+      status_code=400,
+      detail=f"ping_interval_seconds debe ser al menos {MIN_PING_INTERVAL_SECONDS}"
+    )
+  for key in ("ping_timeout_seconds", "ping_count", "history_retention_days"):
+    if key in update_data and update_data[key] is not None and update_data[key] < 1:
+      raise HTTPException(status_code=400, detail=f"{key} debe ser mayor a 0")
+
   for key, value in update_data.items():
     setattr(config, key, value)
 
   db.commit()
   db.refresh(config)
+
+  if interval is not None:
+    reschedule_ping_job(config.ping_interval_seconds)
 
   return MonitoringConfigResponse(
     id=config.id,

@@ -11,6 +11,7 @@ import gzip
 from ..core.database import get_db
 from ..core.deps import get_current_user, get_current_admin_user
 from ..core.config import settings
+from ..core.scheduler import build_backup_trigger, reschedule_backup_job
 from ..models.user import User
 from ..models.monitoring import BackupHistory, BackupConfig
 from ..schemas.backup import (
@@ -230,11 +231,23 @@ def update_backup_config(
     raise HTTPException(status_code=404, detail="Backup config not found")
 
   update_data = data.model_dump(exclude_unset=True)
+  cron_expr = update_data.get("schedule_cron")
+  if cron_expr is not None:
+    try:
+      build_backup_trigger(cron_expr)
+    except ValueError as e:
+      raise HTTPException(status_code=400, detail=f"schedule_cron invalido: {e}")
+  if update_data.get("retention_count") is not None and update_data["retention_count"] < 1:
+    raise HTTPException(status_code=400, detail="retention_count debe ser mayor a 0")
+
   for key, value in update_data.items():
     setattr(config, key, value)
 
   db.commit()
   db.refresh(config)
+
+  if cron_expr is not None:
+    reschedule_backup_job(config.schedule_cron)
 
   return BackupConfigResponse(
     id=config.id,

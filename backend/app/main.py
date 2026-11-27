@@ -14,6 +14,7 @@ from slowapi import _rate_limit_exceeded_handler
 from .core.config import settings
 from .core.database import engine, get_db
 from .core.scheduler import start_scheduler, shutdown_scheduler
+from .core.websocket import set_main_loop
 from .core.rate_limit import limiter
 # Import models first to ensure proper relationship loading
 from . import models  # noqa: F401
@@ -45,6 +46,7 @@ def warn_if_placeholder_secrets() -> None:
 async def lifespan(app: FastAPI):
   # Startup
   warn_if_placeholder_secrets()
+  set_main_loop(asyncio.get_running_loop())
   try:
     logger.info("Starting scheduler...")
     start_scheduler()

@@ -25,6 +25,11 @@ export default function ConfigurationPage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [showRestartWarning, setShowRestartWarning] = useState(false);
+  // Borrador local del cron: se guarda al salir del campo (o Enter), no en
+  // cada tecla. El backend valida la expresion y rechaza los estados
+  // intermedios ("0 2 *"), asi que guardar por tecla impedia escribirla.
+  const [cronDraft, setCronDraft] = useState<string | null>(null);
+  const [cronError, setCronError] = useState<string | null>(null);
   const { layout: navLayout, setLayout: setNavLayout } = useNavLayout();
   const { theme, setTheme } = useTheme();
 
@@ -793,15 +798,38 @@ export default function ConfigurationPage() {
                       <div>
                         <Label>Programación (Cron)</Label>
                         <Input
-                          value={backupConfig.schedule_cron}
-                          onChange={(e) =>
-                            updateBackupConfigMutation.mutate({ schedule_cron: e.target.value })
-                          }
+                          value={cronDraft ?? backupConfig.schedule_cron}
+                          onChange={(e) => {
+                            setCronDraft(e.target.value);
+                            setCronError(null);
+                          }}
+                          onBlur={() => {
+                            if (cronDraft === null || cronDraft === backupConfig.schedule_cron) {
+                              setCronDraft(null);
+                              return;
+                            }
+                            updateBackupConfigMutation.mutate(
+                              { schedule_cron: cronDraft },
+                              {
+                                onSuccess: () => setCronDraft(null),
+                                onError: (error: any) =>
+                                  setCronError(error.response?.data?.detail || "Expresión cron inválida"),
+                              }
+                            );
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") e.currentTarget.blur();
+                          }}
                           placeholder="0 2 * * *"
+                          aria-invalid={cronError ? true : undefined}
                         />
-                        <p className="text-xs text-muted-foreground mt-1">
-                          Default: 0 2 * * * (2:00 AM diario)
-                        </p>
+                        {cronError ? (
+                          <p className="text-xs text-destructive mt-1">{cronError}</p>
+                        ) : (
+                          <p className="text-xs text-muted-foreground mt-1">
+                            Default: 0 2 * * * (2:00 AM diario). Se guarda al salir del campo.
+                          </p>
+                        )}
                       </div>
                       <div>
                         <Label>Retención (cantidad)</Label>

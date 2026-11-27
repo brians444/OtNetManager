@@ -22,17 +22,23 @@ logger = logging.getLogger(__name__)
 
 
 def _broadcast_sync(topic: str, message: dict):
-  """Broadcast a WebSocket message from a synchronous thread context"""
+  """Envia un broadcast de WebSocket desde un hilo del scheduler.
+
+  Las conexiones viven en el loop de uvicorn, no en este hilo (que ni
+  siquiera tiene loop: asyncio.get_event_loop() falla aca). Por eso se
+  agenda la corrutina en el loop principal registrado al arrancar."""
   import asyncio
+  from . import websocket as websocket_module
+  loop = websocket_module.get_main_loop()
+  if loop is None or loop.is_closed() or not loop.is_running():
+    logger.debug("WebSocket broadcast skipped: loop principal no disponible")
+    return
   try:
-    from .websocket import manager
-    loop = asyncio.get_event_loop()
-    if loop.is_running():
-      asyncio.run_coroutine_threadsafe(manager.broadcast(topic, message), loop)
-    else:
-      loop.run_until_complete(manager.broadcast(topic, message))
+    asyncio.run_coroutine_threadsafe(
+      websocket_module.manager.broadcast(topic, message), loop
+    )
   except Exception as e:
-    logger.debug(f"WebSocket broadcast skipped: {e}")
+    logger.warning(f"WebSocket broadcast failed: {e}")
 
 # Global scheduler instance
 scheduler: BackgroundScheduler = None
@@ -105,6 +111,8 @@ def ping_all_devices():
   from ..models.user import Device, DeviceInterface
   from ..models.monitoring import DeviceStatusHistory, MonitoringConfig, Alert, AlertConfig, AlertStatus
 
+  OPEN_ALERT_STATUSES = (AlertStatus.ACTIVE.value, AlertStatus.ACKNOWLEDGED.value)
+
   db = SessionLocal()
   try:
     # Get monitoring config
@@ -156,10 +164,11 @@ def ping_all_devices():
         ).order_by(AlertConfig.interface_id.desc()).first()  # Prefer specific over global
 
         if alert_config and recent_offline >= alert_config.offline_threshold:
-          # Check if there's already an active alert for this interface
+          # Una alerta reconocida sigue abierta (el equipo sigue caido): no se
+          # crea otra hasta que se resuelva.
           existing_alert = db.query(Alert).filter(
             Alert.interface_id == interface.id,
-            Alert.status == AlertStatus.ACTIVE.value
+            Alert.status.in_(OPEN_ALERT_STATUSES)
           ).first()
 
           if not existing_alert:
@@ -177,10 +186,10 @@ def ping_all_devices():
             _broadcast_sync("alerts", {"type": "alert_created"})
 
       else:
-        # Device came back online - resolve any active alerts
+        # Device came back online - resolve any open alerts (active or acknowledged)
         active_alerts = db.query(Alert).filter(
           Alert.interface_id == interface.id,
-          Alert.status == AlertStatus.ACTIVE.value
+          Alert.status.in_(OPEN_ALERT_STATUSES)
         ).all()
 
         for alert in active_alerts:
@@ -330,9 +339,68 @@ def cleanup_old_status_history():
     db.close()
 
 
+DEFAULT_PING_INTERVAL_SECONDS = 300
+MIN_PING_INTERVAL_SECONDS = 30
+DEFAULT_BACKUP_CRON = "0 2 * * *"
+
+
+def build_ping_trigger(interval_seconds) -> IntervalTrigger:
+  """Trigger del ping. Valores vacios o menores al minimo usan el default."""
+  seconds = interval_seconds or DEFAULT_PING_INTERVAL_SECONDS
+  if seconds < MIN_PING_INTERVAL_SECONDS:
+    seconds = DEFAULT_PING_INTERVAL_SECONDS
+  return IntervalTrigger(seconds=seconds)
+
+
+def build_backup_trigger(cron_expr) -> CronTrigger:
+  """Trigger del backup desde una expresion cron de 5 campos. Lanza
+  ValueError si es invalida (la API la valida antes de guardarla)."""
+  return CronTrigger.from_crontab((cron_expr or DEFAULT_BACKUP_CRON).strip())
+
+
+def _load_job_settings() -> tuple:
+  """(ping_interval_seconds, backup_cron) guardados en la base; defaults si
+  la base no responde o todavia no tiene configuracion."""
+  from ..models.monitoring import MonitoringConfig, BackupConfig
+  db = SessionLocal()
+  try:
+    monitoring = db.query(MonitoringConfig).first()
+    backup = db.query(BackupConfig).first()
+    return (
+      monitoring.ping_interval_seconds if monitoring else None,
+      backup.schedule_cron if backup else None,
+    )
+  except Exception as e:
+    logger.warning(f"No se pudo leer la configuracion de jobs, uso defaults: {e}")
+    return None, None
+  finally:
+    db.close()
+
+
+def _safe_backup_trigger(cron_expr) -> CronTrigger:
+  try:
+    return build_backup_trigger(cron_expr)
+  except ValueError:
+    logger.error(f"schedule_cron invalido '{cron_expr}', uso {DEFAULT_BACKUP_CRON}")
+    return build_backup_trigger(DEFAULT_BACKUP_CRON)
+
+
+def reschedule_ping_job(interval_seconds) -> None:
+  """Aplica en caliente un nuevo intervalo de ping (si el scheduler corre)."""
+  if scheduler is not None and scheduler.get_job('ping_devices'):
+    scheduler.reschedule_job('ping_devices', trigger=build_ping_trigger(interval_seconds))
+
+
+def reschedule_backup_job(cron_expr) -> None:
+  """Aplica en caliente un nuevo horario de backup (si el scheduler corre)."""
+  if scheduler is not None and scheduler.get_job('scheduled_backup'):
+    scheduler.reschedule_job('scheduled_backup', trigger=build_backup_trigger(cron_expr))
+
+
 def init_scheduler():
   """Initialize the scheduler with default jobs"""
   global scheduler
+  ping_interval, backup_cron = _load_job_settings()
 
   executors = {
     'default': ThreadPoolExecutor(5)
@@ -349,10 +417,10 @@ def init_scheduler():
   )
 
   # Add default jobs
-  # Ping devices every 5 minutes (configurable via MonitoringConfig)
+  # Ping: intervalo de MonitoringConfig.ping_interval_seconds (default 5 min)
   scheduler.add_job(
     ping_all_devices,
-    trigger=IntervalTrigger(minutes=5),
+    trigger=build_ping_trigger(ping_interval),
     id='ping_devices',
     name='Ping all device interfaces',
     replace_existing=True
@@ -367,10 +435,11 @@ def init_scheduler():
     replace_existing=True
   )
 
-  # Scheduled backup at 2 AM (will check if enabled)
+  # Backup: horario de BackupConfig.schedule_cron (default 2:00; el job
+  # chequea si esta habilitado)
   scheduler.add_job(
     create_scheduled_backup,
-    trigger=CronTrigger(hour=2, minute=0),
+    trigger=_safe_backup_trigger(backup_cron),
     id='scheduled_backup',
     name='Create scheduled backup',
     replace_existing=True
