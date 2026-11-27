@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List
 
 from ..core.database import get_db
-from ..core.deps import get_current_active_user
+from ..core.deps import get_current_active_user, ensure_location_access
 from ..models.audit_log import AuditLog
 from ..models.user import Device
 from ..schemas.device_history import DeviceHistoryResponse, FieldChange
@@ -23,6 +23,7 @@ def get_device_history(
   device = db.query(Device).filter(Device.id == device_id).first()
   if not device:
     raise HTTPException(status_code=404, detail="Device not found")
+  ensure_location_access(db, current_user, device.location_id)
 
   logs = db.query(AuditLog).filter(
     AuditLog.resource_type == "device",

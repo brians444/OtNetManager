@@ -6,7 +6,10 @@ from datetime import datetime
 from typing import List, Optional
 
 from ..core.database import get_db
-from ..core.deps import get_current_user, get_current_admin_user
+from ..core.deps import (
+  get_current_user, get_current_admin_user, get_allowed_location_ids,
+  check_location_access, scope_interfaces_query, ensure_location_access
+)
 from ..models.user import User, DeviceInterface
 from ..models.monitoring import Alert, AlertConfig, AlertStatus
 from ..schemas.monitoring import (
@@ -14,6 +17,28 @@ from ..schemas.monitoring import (
 )
 
 router = APIRouter()
+
+
+def scope_alerts_query(query, allowed_ids):
+  """Limita un query de Alert a las ubicaciones permitidas (None = todas)."""
+  if allowed_ids is None:
+    return query
+  return scope_interfaces_query(
+    query.join(DeviceInterface, Alert.interface_id == DeviceInterface.id), allowed_ids
+  )
+
+
+def _alert_location_id(alert: Alert):
+  iface = alert.interface
+  return iface.device.location_id if iface and iface.device else None
+
+
+def _get_accessible_alert(db: Session, alert_id: int, current_user) -> Alert:
+  alert = db.query(Alert).filter(Alert.id == alert_id).first()
+  if not alert:
+    raise HTTPException(status_code=404, detail="Alert not found")
+  ensure_location_access(db, current_user, _alert_location_id(alert))
+  return alert
 
 
 def enrich_alert(alert: Alert, db: Session) -> AlertResponse:
@@ -61,7 +86,7 @@ def list_alerts(
   current_user: User = Depends(get_current_user)
 ):
   """List alerts with optional filters"""
-  query = db.query(Alert)
+  query = scope_alerts_query(db.query(Alert), get_allowed_location_ids(db, current_user))
 
   if status:
     query = query.filter(Alert.status == status)
@@ -82,6 +107,7 @@ def list_alert_configs(
 ):
   """List alert configurations"""
   configs = db.query(AlertConfig).all()
+  allowed_ids = get_allowed_location_ids(db, current_user)
 
   results = []
   for c in configs:
@@ -89,6 +115,10 @@ def list_alert_configs(
     interface_name = None
     if c.interface_id:
       iface = db.query(DeviceInterface).filter(DeviceInterface.id == c.interface_id).first()
+      if iface and iface.device and not check_location_access(
+        allowed_ids, iface.device.location_id
+      ):
+        continue  # config de un equipo de otra ubicacion
       if iface:
         interface_name = iface.name
         device_name = iface.device.name if iface.device else None
@@ -115,9 +145,7 @@ def get_alert(
   current_user: User = Depends(get_current_user)
 ):
   """Get a specific alert"""
-  alert = db.query(Alert).filter(Alert.id == alert_id).first()
-  if not alert:
-    raise HTTPException(status_code=404, detail="Alert not found")
+  alert = _get_accessible_alert(db, alert_id, current_user)
   return enrich_alert(alert, db)
 
 
@@ -128,9 +156,7 @@ def acknowledge_alert(
   current_user: User = Depends(get_current_user)
 ):
   """Acknowledge an active alert"""
-  alert = db.query(Alert).filter(Alert.id == alert_id).first()
-  if not alert:
-    raise HTTPException(status_code=404, detail="Alert not found")
+  alert = _get_accessible_alert(db, alert_id, current_user)
 
   if alert.status != AlertStatus.ACTIVE.value:
     raise HTTPException(status_code=400, detail="Alert is not active")
@@ -152,9 +178,7 @@ def resolve_alert(
   current_user: User = Depends(get_current_user)
 ):
   """Resolve an alert"""
-  alert = db.query(Alert).filter(Alert.id == alert_id).first()
-  if not alert:
-    raise HTTPException(status_code=404, detail="Alert not found")
+  alert = _get_accessible_alert(db, alert_id, current_user)
 
   if alert.status == AlertStatus.RESOLVED.value:
     raise HTTPException(status_code=400, detail="Alert is already resolved")

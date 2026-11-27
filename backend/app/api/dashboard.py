@@ -1,12 +1,15 @@
 """Dashboard API endpoints"""
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from sqlalchemy import func, desc
+from sqlalchemy import func, desc, or_, and_
 from datetime import datetime, timedelta
 from typing import List
 
 from ..core.database import get_db
-from ..core.deps import get_current_user
+from ..core.deps import (
+  get_current_user, get_allowed_location_ids, location_scope, scope_interfaces_query
+)
+from .alerts import scope_alerts_query
 from ..models.user import User, Device, Subnet, Location, DeviceInterface, AssetType
 from ..models.audit_log import AuditLog
 from ..utils.network import get_used_ips_by_subnet
@@ -20,6 +23,23 @@ from ..schemas.dashboard import (
 router = APIRouter()
 
 
+def _scoped(query, column, allowed_ids):
+  """Filtra por ubicacion solo si el usuario esta restringido."""
+  if allowed_ids is None:
+    return query
+  return query.filter(location_scope(column, allowed_ids))
+
+
+def _scope_status_history(query, allowed_ids):
+  """Limita un query sobre DeviceStatusHistory a interfaces visibles."""
+  if allowed_ids is None:
+    return query
+  return scope_interfaces_query(
+    query.join(DeviceInterface, DeviceStatusHistory.interface_id == DeviceInterface.id),
+    allowed_ids,
+  )
+
+
 @router.get("/stats", response_model=DashboardStats)
 def get_dashboard_stats(
   db: Session = Depends(get_db),
@@ -28,11 +48,21 @@ def get_dashboard_stats(
   """Get general dashboard statistics"""
   from ..models.user import Switch, Vlan
 
-  total_devices = db.query(func.count(Device.id)).scalar() or 0
-  total_subnets = db.query(func.count(Subnet.id)).scalar() or 0
-  total_locations = db.query(func.count(Location.id)).scalar() or 0
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  total_devices = _scoped(
+    db.query(func.count(Device.id)), Device.location_id, allowed_ids
+  ).scalar() or 0
+  total_subnets = _scoped(
+    db.query(func.count(Subnet.id)), Subnet.location_id, allowed_ids
+  ).scalar() or 0
+  locations_query = db.query(func.count(Location.id))
+  if allowed_ids is not None:
+    locations_query = locations_query.filter(Location.id.in_(allowed_ids))
+  total_locations = locations_query.scalar() or 0
   total_users = db.query(func.count(User.id)).scalar() or 0
-  total_switches = db.query(func.count(Switch.id)).scalar() or 0
+  total_switches = _scoped(
+    db.query(func.count(Switch.id)), Switch.location_id, allowed_ids
+  ).scalar() or 0
   total_vlans = db.query(func.count(Vlan.id)).scalar() or 0
 
   # Get device status from latest status history
@@ -42,23 +72,25 @@ def get_dashboard_stats(
     func.max(DeviceStatusHistory.checked_at).label('max_checked')
   ).group_by(DeviceStatusHistory.interface_id).subquery()
 
-  latest_statuses = db.query(DeviceStatusHistory).join(
+  latest_statuses = _scope_status_history(db.query(DeviceStatusHistory).join(
     latest_status_subq,
     (DeviceStatusHistory.interface_id == latest_status_subq.c.interface_id) &
     (DeviceStatusHistory.checked_at == latest_status_subq.c.max_checked)
-  ).all()
+  ), allowed_ids).all()
 
   devices_online = sum(1 for s in latest_statuses if s.status == "online")
   devices_offline = sum(1 for s in latest_statuses if s.status == "offline")
 
   # Interfaces without status history are "unknown"
-  interfaces_with_ip = db.query(func.count(DeviceInterface.id)).filter(
+  interfaces_with_ip = scope_interfaces_query(
+    db.query(func.count(DeviceInterface.id)), allowed_ids
+  ).filter(
     DeviceInterface.ip_address.isnot(None),
     DeviceInterface.ip_address != ""
   ).scalar() or 0
   devices_unknown = interfaces_with_ip - len(latest_statuses)
 
-  active_alerts = db.query(func.count(Alert.id)).filter(
+  active_alerts = scope_alerts_query(db.query(func.count(Alert.id)), allowed_ids).filter(
     Alert.status == AlertStatus.ACTIVE.value
   ).scalar() or 0
 
@@ -82,13 +114,15 @@ def get_devices_by_location(
   current_user: User = Depends(get_current_user)
 ):
   """Get device count by location"""
-  results = db.query(
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  query = db.query(
     Location.id,
     Location.name,
     func.count(Device.id).label('count')
-  ).outerjoin(Device, Device.location_id == Location.id).group_by(
-    Location.id, Location.name
-  ).all()
+  ).outerjoin(Device, Device.location_id == Location.id)
+  if allowed_ids is not None:
+    query = query.filter(Location.id.in_(allowed_ids))
+  results = query.group_by(Location.id, Location.name).all()
 
   return [
     DevicesByLocation(location_id=r[0], location_name=r[1], count=r[2])
@@ -102,11 +136,16 @@ def get_devices_by_type(
   current_user: User = Depends(get_current_user)
 ):
   """Get device count by asset type"""
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  join_on = Device.asset_type == AssetType.id
+  if allowed_ids is not None:
+    # En el ON (no en el WHERE) para que los tipos sin equipos sigan con 0
+    join_on = and_(join_on, location_scope(Device.location_id, allowed_ids))
   results = db.query(
     AssetType.id,
     AssetType.name,
     func.count(Device.id).label('count')
-  ).outerjoin(Device, Device.asset_type == AssetType.id).group_by(
+  ).outerjoin(Device, join_on).group_by(
     AssetType.id, AssetType.name
   ).all()
 
@@ -122,8 +161,9 @@ def get_subnet_usage(
   current_user: User = Depends(get_current_user)
 ):
   """Get subnet usage statistics"""
-  subnets = db.query(Subnet).all()
-  usage = get_used_ips_by_subnet(db)
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  subnets = _scoped(db.query(Subnet), Subnet.location_id, allowed_ids).all()
+  usage = get_used_ips_by_subnet(db, [s.id for s in subnets])
 
   result = []
   for s in subnets:
@@ -147,7 +187,9 @@ def get_device_status_summary(
 ):
   """Get current status of devices (latest ping results)"""
   # Get interfaces with IP addresses
-  interfaces = db.query(DeviceInterface).filter(
+  interfaces = scope_interfaces_query(
+    db.query(DeviceInterface), get_allowed_location_ids(db, current_user)
+  ).filter(
     DeviceInterface.ip_address.isnot(None),
     DeviceInterface.ip_address != ""
   ).limit(limit).all()
@@ -180,7 +222,16 @@ def get_recent_activity(
   current_user: User = Depends(get_current_user)
 ):
   """Get recent audit log activity"""
-  logs = db.query(AuditLog).order_by(desc(AuditLog.created_at)).limit(limit).all()
+  query = db.query(AuditLog)
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if allowed_ids is not None:
+    # Restringido: sus propias acciones y los cambios de equipos que puede ver
+    visible_devices = db.query(Device.id).filter(location_scope(Device.location_id, allowed_ids))
+    query = query.filter(or_(
+      AuditLog.user_id == current_user.id,
+      and_(AuditLog.resource_type == "device", AuditLog.resource_id.in_(visible_devices)),
+    ))
+  logs = query.order_by(desc(AuditLog.created_at)).limit(limit).all()
 
   return [
     RecentActivity(
@@ -202,7 +253,9 @@ def get_alerts_summary(
   current_user: User = Depends(get_current_user)
 ):
   """Get recent alerts summary"""
-  alerts = db.query(Alert).order_by(desc(Alert.created_at)).limit(limit).all()
+  alerts = scope_alerts_query(
+    db.query(Alert), get_allowed_location_ids(db, current_user)
+  ).order_by(desc(Alert.created_at)).limit(limit).all()
 
   results = []
   for alert in alerts:
@@ -231,18 +284,23 @@ def get_availability_history(
   """Get availability history for the last N days"""
   results = []
   today = datetime.utcnow().date()
+  allowed_ids = get_allowed_location_ids(db, current_user)
 
   for i in range(days):
     date = today - timedelta(days=i)
     start = datetime.combine(date, datetime.min.time())
     end = datetime.combine(date, datetime.max.time())
 
-    total_checks = db.query(func.count(DeviceStatusHistory.id)).filter(
+    total_checks = _scope_status_history(
+      db.query(func.count(DeviceStatusHistory.id)), allowed_ids
+    ).filter(
       DeviceStatusHistory.checked_at >= start,
       DeviceStatusHistory.checked_at <= end
     ).scalar() or 0
 
-    online_checks = db.query(func.count(DeviceStatusHistory.id)).filter(
+    online_checks = _scope_status_history(
+      db.query(func.count(DeviceStatusHistory.id)), allowed_ids
+    ).filter(
       DeviceStatusHistory.checked_at >= start,
       DeviceStatusHistory.checked_at <= end,
       DeviceStatusHistory.status == "online"

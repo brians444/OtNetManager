@@ -3,12 +3,31 @@ from sqlalchemy.orm import Session
 from typing import List
 
 from ..core.database import get_db
-from ..core.deps import get_current_active_user
+from ..core.deps import get_current_active_user, ensure_location_access
 from ..models.device_note import DeviceNote
 from ..models.user import Device
 from ..schemas.device_note import DeviceNoteCreate, DeviceNoteUpdate, DeviceNoteResponse
 
 router = APIRouter()
+
+
+def _get_accessible_device(db: Session, device_id: int, current_user) -> Device:
+  """Dispositivo existente y dentro de las ubicaciones del usuario (404/403)."""
+  device = db.query(Device).filter(Device.id == device_id).first()
+  if not device:
+    raise HTTPException(status_code=404, detail="Device not found")
+  ensure_location_access(db, current_user, device.location_id)
+  return device
+
+
+def _get_accessible_note(db: Session, note_id: int, current_user) -> DeviceNote:
+  """Nota existente cuyo dispositivo esta en las ubicaciones del usuario."""
+  db_note = db.query(DeviceNote).filter(DeviceNote.id == note_id).first()
+  if not db_note:
+    raise HTTPException(status_code=404, detail="Note not found")
+  device = db.query(Device).filter(Device.id == db_note.device_id).first()
+  ensure_location_access(db, current_user, device.location_id if device else None)
+  return db_note
 
 
 @router.get("/devices/{device_id}/notes", response_model=List[DeviceNoteResponse])
@@ -18,9 +37,7 @@ def get_device_notes(
   current_user=Depends(get_current_active_user)
 ):
   """Get all notes for a device"""
-  device = db.query(Device).filter(Device.id == device_id).first()
-  if not device:
-    raise HTTPException(status_code=404, detail="Device not found")
+  _get_accessible_device(db, device_id, current_user)
 
   notes = db.query(DeviceNote).filter(
     DeviceNote.device_id == device_id
@@ -36,9 +53,7 @@ def create_device_note(
   current_user=Depends(get_current_active_user)
 ):
   """Add a note to a device"""
-  device = db.query(Device).filter(Device.id == device_id).first()
-  if not device:
-    raise HTTPException(status_code=404, detail="Device not found")
+  _get_accessible_device(db, device_id, current_user)
 
   db_note = DeviceNote(
     device_id=device_id,
@@ -60,9 +75,7 @@ def update_device_note(
   current_user=Depends(get_current_active_user)
 ):
   """Update a note (owner or admin only)"""
-  db_note = db.query(DeviceNote).filter(DeviceNote.id == note_id).first()
-  if not db_note:
-    raise HTTPException(status_code=404, detail="Note not found")
+  db_note = _get_accessible_note(db, note_id, current_user)
 
   if db_note.user_id != current_user.id and not current_user.is_admin:
     raise HTTPException(status_code=403, detail="Not authorized to edit this note")
@@ -80,9 +93,7 @@ def delete_device_note(
   current_user=Depends(get_current_active_user)
 ):
   """Delete a note (owner or admin only)"""
-  db_note = db.query(DeviceNote).filter(DeviceNote.id == note_id).first()
-  if not db_note:
-    raise HTTPException(status_code=404, detail="Note not found")
+  db_note = _get_accessible_note(db, note_id, current_user)
 
   if db_note.user_id != current_user.id and not current_user.is_admin:
     raise HTTPException(status_code=403, detail="Not authorized to delete this note")

@@ -5,7 +5,9 @@ from sqlalchemy import or_
 from typing import List
 
 from ..core.database import get_db
-from ..core.deps import get_current_user
+from ..core.deps import (
+  get_current_user, get_allowed_location_ids, location_scope, scope_interfaces_query
+)
 from ..models.user import (
   User, Device, DeviceInterface, Subnet, Location, Sector, Instalacion, Switch, Vlan
 )
@@ -27,9 +29,15 @@ def global_search(
   """
   search_term = f"%{q.lower()}%"
   results: List[SearchResult] = []
+  # Mismo alcance que los listados de cada modulo. Las VLANs son un catalogo
+  # global (su API no filtra por ubicacion), asi que no se restringen.
+  allowed_ids = get_allowed_location_ids(db, current_user)
+
+  def scoped(query, column):
+    return query if allowed_ids is None else query.filter(location_scope(column, allowed_ids))
 
   # Search Devices
-  devices = db.query(Device).filter(
+  devices = scoped(db.query(Device), Device.location_id).filter(
     or_(
       Device.name.ilike(search_term),
       Device.hostname.ilike(search_term),
@@ -60,7 +68,7 @@ def global_search(
     ))
 
   # Search Device Interfaces (by IP or MAC)
-  interfaces = db.query(DeviceInterface).filter(
+  interfaces = scope_interfaces_query(db.query(DeviceInterface), allowed_ids).filter(
     or_(
       DeviceInterface.ip_address.ilike(search_term),
       DeviceInterface.mac_address.ilike(search_term),
@@ -87,7 +95,7 @@ def global_search(
     ))
 
   # Search Subnets
-  subnets = db.query(Subnet).filter(
+  subnets = scoped(db.query(Subnet), Subnet.location_id).filter(
     or_(
       Subnet.name.ilike(search_term),
       Subnet.subnet.ilike(search_term),
@@ -106,7 +114,10 @@ def global_search(
     ))
 
   # Search Locations
-  locations = db.query(Location).filter(
+  loc_query = db.query(Location)
+  if allowed_ids is not None:
+    loc_query = loc_query.filter(Location.id.in_(allowed_ids))
+  locations = loc_query.filter(
     or_(
       Location.name.ilike(search_term),
       Location.description.ilike(search_term)
@@ -125,7 +136,7 @@ def global_search(
     ))
 
   # Search Sectors (Locaciones)
-  sectors = db.query(Sector).filter(
+  sectors = scoped(db.query(Sector), Sector.location_id).filter(
     or_(
       Sector.name.ilike(search_term),
       Sector.description.ilike(search_term)
@@ -145,7 +156,12 @@ def global_search(
     ))
 
   # Search Instalaciones
-  instalaciones = db.query(Instalacion).filter(
+  inst_query = db.query(Instalacion)
+  if allowed_ids is not None:
+    inst_query = scoped(
+      inst_query.join(Sector, Instalacion.locacion_id == Sector.id), Sector.location_id
+    )
+  instalaciones = inst_query.filter(
     or_(
       Instalacion.name.ilike(search_term),
       Instalacion.description.ilike(search_term)
@@ -165,7 +181,7 @@ def global_search(
     ))
 
   # Search Switches
-  switches = db.query(Switch).filter(
+  switches = scoped(db.query(Switch), Switch.location_id).filter(
     or_(
       Switch.name.ilike(search_term),
       Switch.ip_address.ilike(search_term),

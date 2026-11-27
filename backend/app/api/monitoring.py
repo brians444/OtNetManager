@@ -6,7 +6,10 @@ from datetime import datetime, timedelta
 from typing import List
 
 from ..core.database import get_db
-from ..core.deps import get_current_user, get_current_admin_user
+from ..core.deps import (
+  get_current_user, get_current_admin_user, get_allowed_location_ids,
+  scope_interfaces_query, ensure_location_access
+)
 from ..core.scheduler import ping_host, reschedule_ping_job, MIN_PING_INTERVAL_SECONDS
 from ..models.user import User, Device, DeviceInterface
 from ..models.monitoring import DeviceStatusHistory, MonitoringConfig
@@ -19,6 +22,14 @@ from ..schemas.monitoring import (
 router = APIRouter()
 
 
+def _get_accessible_interface(db: Session, interface_id: int, current_user) -> DeviceInterface:
+  iface = db.query(DeviceInterface).filter(DeviceInterface.id == interface_id).first()
+  if not iface:
+    raise HTTPException(status_code=404, detail="Interface not found")
+  ensure_location_access(db, current_user, iface.device.location_id if iface.device else None)
+  return iface
+
+
 @router.get("/status", response_model=MonitoringStatusResponse)
 def get_monitoring_status(
   db: Session = Depends(get_db),
@@ -26,7 +37,8 @@ def get_monitoring_status(
 ):
   """Get current status of all monitored interfaces"""
   # Get all interfaces with IP addresses
-  interfaces = db.query(DeviceInterface).filter(
+  query = scope_interfaces_query(db.query(DeviceInterface), get_allowed_location_ids(db, current_user))
+  interfaces = query.filter(
     DeviceInterface.ip_address.isnot(None),
     DeviceInterface.ip_address != ""
   ).all()
@@ -79,9 +91,7 @@ def get_interface_history(
   current_user: User = Depends(get_current_user)
 ):
   """Get status history for a specific interface"""
-  iface = db.query(DeviceInterface).filter(DeviceInterface.id == interface_id).first()
-  if not iface:
-    raise HTTPException(status_code=404, detail="Interface not found")
+  iface = _get_accessible_interface(db, interface_id, current_user)
 
   cutoff = datetime.utcnow() - timedelta(hours=hours)
 
@@ -121,9 +131,7 @@ def ping_interface(
   current_user: User = Depends(get_current_user)
 ):
   """Manually ping a specific interface"""
-  iface = db.query(DeviceInterface).filter(DeviceInterface.id == interface_id).first()
-  if not iface:
-    raise HTTPException(status_code=404, detail="Interface not found")
+  iface = _get_accessible_interface(db, interface_id, current_user)
 
   if not iface.ip_address:
     raise HTTPException(status_code=400, detail="Interface has no IP address")

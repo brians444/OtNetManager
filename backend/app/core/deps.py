@@ -1,6 +1,7 @@
 from typing import List, Optional
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from ..core.database import get_db
 from ..core.security import decode_token, ACCESS_TOKEN_TYPE
@@ -90,6 +91,29 @@ def check_location_access(allowed_ids: Optional[List[int]], resource_location_id
   if resource_location_id is None:
     return True
   return resource_location_id in allowed_ids
+
+def location_scope(column, allowed_ids: List[int]):
+  """Filtro SQL equivalente a check_location_access, para listados:
+  recursos de las ubicaciones permitidas o sin ubicacion."""
+  return or_(column.in_(allowed_ids), column.is_(None))
+
+def scope_interfaces_query(query, allowed_ids: Optional[List[int]]):
+  """Limita un query sobre DeviceInterface a equipos de las ubicaciones
+  permitidas (None = sin restriccion)."""
+  if allowed_ids is None:
+    return query
+  from ..models.user import Device, DeviceInterface
+  return query.join(Device, DeviceInterface.device_id == Device.id).filter(
+    location_scope(Device.location_id, allowed_ids)
+  )
+
+def ensure_location_access(db: Session, user, resource_location_id: Optional[int]) -> None:
+  """403 si el usuario no puede ver un recurso de esa ubicacion."""
+  allowed_ids = get_allowed_location_ids(db, user)
+  if not check_location_access(allowed_ids, resource_location_id):
+    raise HTTPException(
+      status_code=status.HTTP_403_FORBIDDEN, detail="No access to this location"
+    )
 
 def require_permission(permission_name: str):
   """Dependency factory that checks if user has a specific permission.
