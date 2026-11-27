@@ -18,7 +18,7 @@ from ..core.deps import get_current_active_user, get_allowed_location_ids, check
 from ..core.security import encrypt_sensitive_data, decrypt_sensitive_data
 from ..models.user import Credential, DeviceInterface
 from ..models.audit_log import AuditLog
-from ..utils.network import ping_host, ping_multiple_hosts
+from ..utils.network import ping_host, ping_multiple_hosts, is_ip_in_subnet
 from ..utils.webhooks import fire_event, device_to_payload
 
 router = APIRouter()
@@ -277,6 +277,29 @@ def delete_existing_device(
 
 # ========== INTERFACES ==========
 
+def _get_accessible_device(db: Session, device_id: int, current_user):
+  """Dispositivo existente y dentro de las ubicaciones del usuario (404/403)."""
+  db_device = get_device(db, device_id=device_id)
+  if db_device is None:
+    raise HTTPException(status_code=404, detail="Device not found")
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if not check_location_access(allowed_ids, db_device.location_id):
+    raise HTTPException(status_code=403, detail="No access to this location")
+  return db_device
+
+def _check_ip_in_subnet(db: Session, ip_address, subnet_id) -> None:
+  """Si la interfaz queda con IP y subred, la IP tiene que pertenecer a ella."""
+  if not ip_address or not subnet_id:
+    return
+  subnet = crud.get_subnet(db, subnet_id)
+  if subnet is None:
+    raise HTTPException(status_code=404, detail="Subnet not found")
+  if not is_ip_in_subnet(ip_address, subnet.subnet):
+    raise HTTPException(
+      status_code=400,
+      detail=f"La IP {ip_address} no pertenece a la subred {subnet.name} ({subnet.subnet})"
+    )
+
 @router.get("/{device_id}/interfaces", response_model=List[DeviceInterfaceResponse])
 def get_device_interfaces(
   device_id: int,
@@ -284,9 +307,7 @@ def get_device_interfaces(
   current_user = Depends(get_current_active_user)
 ):
   """Get all interfaces for a device"""
-  db_device = get_device(db, device_id=device_id)
-  if db_device is None:
-    raise HTTPException(status_code=404, detail="Device not found")
+  _get_accessible_device(db, device_id, current_user)
 
   interfaces = crud.get_device_interfaces(db, device_id)
   return [enrich_interface(iface, db) for iface in interfaces]
@@ -299,9 +320,8 @@ def create_device_interface(
   current_user = Depends(get_current_active_user)
 ):
   """Add an interface to a device"""
-  db_device = get_device(db, device_id=device_id)
-  if db_device is None:
-    raise HTTPException(status_code=404, detail="Device not found")
+  _get_accessible_device(db, device_id, current_user)
+  _check_ip_in_subnet(db, interface.ip_address, interface.subnet_id)
 
   # Check if IP is already in use
   if interface.ip_address:
@@ -337,6 +357,7 @@ def get_interface(
   current_user = Depends(get_current_active_user)
 ):
   """Get a specific interface"""
+  _get_accessible_device(db, device_id, current_user)
   db_interface = crud.get_device_interface(db, interface_id)
   if db_interface is None or db_interface.device_id != device_id:
     raise HTTPException(status_code=404, detail="Interface not found")
@@ -351,9 +372,20 @@ def update_interface(
   current_user = Depends(get_current_active_user)
 ):
   """Update an interface"""
+  _get_accessible_device(db, device_id, current_user)
   db_interface = crud.get_device_interface(db, interface_id)
   if db_interface is None or db_interface.device_id != device_id:
     raise HTTPException(status_code=404, detail="Interface not found")
+
+  # Solo si cambia la IP o la subred: editar otro campo de una interfaz con
+  # datos viejos inconsistentes (p.ej. importados) no debe quedar bloqueado.
+  provided = interface.model_dump(exclude_unset=True)
+  if "ip_address" in provided or "subnet_id" in provided:
+    _check_ip_in_subnet(
+      db,
+      provided.get("ip_address", db_interface.ip_address),
+      provided.get("subnet_id", db_interface.subnet_id),
+    )
 
   # Check if new IP is already in use by another interface
   if interface.ip_address and interface.ip_address != db_interface.ip_address:
@@ -376,6 +408,7 @@ def delete_interface(
   current_user = Depends(get_current_active_user)
 ):
   """Delete an interface"""
+  _get_accessible_device(db, device_id, current_user)
   db_interface = crud.get_device_interface(db, interface_id)
   if db_interface is None or db_interface.device_id != device_id:
     raise HTTPException(status_code=404, detail="Interface not found")
@@ -393,6 +426,7 @@ def set_interface_as_primary(
   current_user = Depends(get_current_active_user)
 ):
   """Set an interface as the primary interface for the device"""
+  _get_accessible_device(db, device_id, current_user)
   db_interface = crud.get_device_interface(db, interface_id)
   if db_interface is None or db_interface.device_id != device_id:
     raise HTTPException(status_code=404, detail="Interface not found")

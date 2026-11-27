@@ -289,6 +289,16 @@ class DeviceBulkRenameResponse(BaseModel):
 
 
 # Device Interface Schemas
+def _normalize_ip(v: Optional[str]) -> Optional[str]:
+  """'' -> None; cualquier otro valor tiene que ser una IP valida."""
+  if v is None or not v.strip():
+    return None
+  import ipaddress
+  try:
+    return str(ipaddress.ip_address(v.strip()))
+  except ValueError:
+    raise ValueError(f"Direccion IP invalida: {v}")
+
 class DeviceInterfaceBase(BaseModel):
   name: str = Field(..., min_length=1, max_length=100)
   ip_address: Optional[str] = Field(None, max_length=45)
@@ -296,6 +306,11 @@ class DeviceInterfaceBase(BaseModel):
   subnet_id: Optional[int] = None
   is_primary: bool = False
   description: Optional[str] = None
+
+  @field_validator('ip_address')
+  @classmethod
+  def validate_ip_address(cls, v: Optional[str]) -> Optional[str]:
+    return _normalize_ip(v)
 
   @field_validator('mac_address')
   @classmethod
@@ -317,6 +332,11 @@ class DeviceInterfaceUpdate(BaseModel):
   subnet_id: Optional[int] = None
   is_primary: Optional[bool] = None
   description: Optional[str] = None
+
+  @field_validator('ip_address')
+  @classmethod
+  def validate_ip_address(cls, v: Optional[str]) -> Optional[str]:
+    return _normalize_ip(v)
 
   @field_validator('mac_address')
   @classmethod

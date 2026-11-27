@@ -27,6 +27,9 @@ def get_all_instalaciones(
   """Get all instalaciones, optionally filtered by locacion"""
   allowed_ids = get_allowed_location_ids(db, current_user)
   if locacion_id:
+    sector = crud.get_sector(db, sector_id=locacion_id)
+    if sector and not check_location_access(allowed_ids, sector.location_id):
+      raise HTTPException(status_code=403, detail="No access to this location")
     instalaciones = crud.get_instalaciones_by_locacion(db, locacion_id=locacion_id)
   else:
     instalaciones = crud.get_instalaciones(db, skip=skip, limit=limit, allowed_location_ids=allowed_ids)
@@ -359,13 +362,18 @@ def create_location(
   if db.query(Location).filter(Location.name == location.name).first():
     raise HTTPException(status_code=400, detail=f"Ya existe una ubicación con el nombre '{location.name}'")
 
+  # Se mira ANTES de crear: si el usuario ya esta restringido a ciertas
+  # ubicaciones, se le suma la nueva para que pueda verla. A un usuario sin
+  # restricciones (ve todo) no se le asigna nada: asignarle una sola lo
+  # dejaria restringido a esa ubicacion y perderia de vista el resto.
+  allowed_ids = get_allowed_location_ids(db, current_user)
   db_location = crud.create_location(db, location=location)
-  # Auto-assign the created location to the creator
-  from ..models.permissions import user_locations
-  db.execute(user_locations.insert().values(
-    user_id=current_user.id, location_id=db_location.id
-  ))
-  db.commit()
+  if allowed_ids is not None:
+    from ..models.permissions import user_locations
+    db.execute(user_locations.insert().values(
+      user_id=current_user.id, location_id=db_location.id
+    ))
+    db.commit()
   return db_location
 
 @router.put("/{location_id}", response_model=LocationResponse)
