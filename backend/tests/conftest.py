@@ -276,3 +276,70 @@ def credential_factory(db_session):
     db_session.refresh(cred)
     return cred
   return _make
+
+
+def restrict_to_locations(db_session, user: User, location_ids) -> None:
+  """Asigna ubicaciones a un usuario no admin: a partir de ahi solo ve esas
+  (get_allowed_location_ids deja de devolver None)."""
+  from app.models.permissions import user_locations
+  for loc_id in location_ids:
+    db_session.execute(user_locations.insert().values(user_id=user.id, location_id=loc_id))
+  db_session.commit()
+
+
+NO_AUTH_STATUSES = (401, 403)  # HTTPBearer sin header: 403 o 401 segun version
+
+
+@pytest.fixture()
+def switch_factory(db_session):
+  from app.models.user import Switch
+
+  def _make(name, ip_address=None, location_id=None, model=None):
+    sw = Switch(name=name, ip_address=ip_address, location_id=location_id, model=model)
+    db_session.add(sw)
+    db_session.commit()
+    db_session.refresh(sw)
+    return sw
+  return _make
+
+
+@pytest.fixture()
+def vlan_factory(db_session):
+  from app.models.user import Vlan
+
+  def _make(vlan_number, name, subnet_id=None, description=None):
+    vlan = Vlan(vlan_number=vlan_number, name=name, subnet_id=subnet_id, description=description)
+    db_session.add(vlan)
+    db_session.commit()
+    db_session.refresh(vlan)
+    return vlan
+  return _make
+
+
+@pytest.fixture()
+def alert_factory(db_session):
+  from app.models.monitoring import Alert
+
+  def _make(interface_id, title="Equipo offline", severity="warning", status="active"):
+    alert = Alert(interface_id=interface_id, title=title, severity=severity, status=status)
+    db_session.add(alert)
+    db_session.commit()
+    db_session.refresh(alert)
+    return alert
+  return _make
+
+
+@pytest.fixture()
+def status_factory(db_session):
+  from app.models.monitoring import DeviceStatusHistory
+
+  def _make(interface_id, status="online", latency_ms=1.0, checked_at=None):
+    kwargs = {"checked_at": checked_at} if checked_at else {}
+    entry = DeviceStatusHistory(
+      interface_id=interface_id, status=status, latency_ms=latency_ms, **kwargs
+    )
+    db_session.add(entry)
+    db_session.commit()
+    db_session.refresh(entry)
+    return entry
+  return _make
