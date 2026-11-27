@@ -473,6 +473,29 @@ def detect_csv_delimiter(file_content: str) -> str:
     header = file_content.split("\n", 1)[0]
     return ";" if header.count(";") > header.count(",") else ","
 
+TRUE_VALUES = {"true", "1", "yes", "si", "sí", "t", "y"}
+FALSE_VALUES = {"false", "0", "no", "f", "n"}
+
+def coerce_boolean_columns(model_class, data: dict) -> dict:
+    """Convierte a bool los valores de texto de columnas Boolean del modelo.
+    Un CSV trae 'True', '1', 'Si', etc. y SQLAlchemy rechaza strings en
+    columnas Boolean ("Not a boolean value"), por lo que reimportar un
+    export fallaba en todas las filas."""
+    from sqlalchemy import Boolean
+    result = dict(data)
+    for column in model_class.__table__.columns:
+        value = result.get(column.key)
+        if not isinstance(column.type, Boolean) or not isinstance(value, str):
+            continue
+        normalized = value.strip().lower()
+        if normalized in TRUE_VALUES:
+            result[column.key] = True
+        elif normalized in FALSE_VALUES:
+            result[column.key] = False
+        else:
+            raise ValueError(f"Valor booleano invalido en '{column.key}': {value}")
+    return result
+
 def parse_csv_file(file_content: str) -> List[dict]:
     """Parsear archivo CSV a lista de diccionarios"""
     reader = csv.DictReader(
@@ -585,6 +608,9 @@ async def import_data(
         if item.status in ["valid", "warning"]:
             # Limpiar datos para inserción
             clean_data = {k: v for k, v in row.items() if not k.startswith("_")}
+            # Se conserva solo para los mensajes de error ("Error fila N");
+            # el filtrado por columnas del modelo lo descarta antes de insertar.
+            clean_data["_row_number"] = row["_row_number"]
             valid_data.append(clean_data)
     
     # Si es dry run, solo devolver preview
@@ -655,6 +681,7 @@ async def import_data(
                     valid_columns = {c.key for c in User.__table__.columns}
                     clean = {k: v for k, v in clean.items() if k in valid_columns}
                     clean = {k: (None if v == "" else v) for k, v in clean.items()}
+                    clean = coerce_boolean_columns(User, clean)
 
                     raw_password = row_data.get("password") or None
                     existing_hash = clean.pop("hashed_password", None)
@@ -726,18 +753,12 @@ async def import_data(
                             clean[field] = int(clean[field])
                         elif field in clean and clean[field] == "":
                             clean[field] = None
-                    # Handle boolean fields
-                    if entity_type == "interfaces" and "is_primary" in clean:
-                        clean["is_primary"] = str(clean["is_primary"]).lower() in ("true", "1", "yes")
-                    if entity_type == "devices" and "is_public" in clean:
-                        clean["is_public"] = str(clean["is_public"]).lower() in ("true", "1", "yes")
-                    if entity_type == "devices" and "monitoring_enabled" in clean:
-                        clean["monitoring_enabled"] = str(clean["monitoring_enabled"]).lower() in ("true", "1", "yes")
                     # Filter out unknown columns for compatibility with old CSVs
                     valid_columns = {c.key for c in model_class.__table__.columns}
                     clean = {k: v for k, v in clean.items() if k in valid_columns}
                     # Convert empty strings to None (handles DateTime and optional FK columns)
                     clean = {k: (None if v == "" else v) for k, v in clean.items()}
+                    clean = coerce_boolean_columns(model_class, clean)
 
                     if merge_mode:
                         existing = None
@@ -985,9 +1006,21 @@ async def download_file(
     current_user = Depends(get_current_admin_user)
 ):
     """Descargar archivo exportado"""
-    filepath = f"exports/{filename}"
-    
-    if not os.path.exists(filepath):
+    # Solo un nombre de archivo simple: sin esto, en Windows '..\config.yaml'
+    # (el path param acepta '\') leia archivos fuera de exports/.
+    exports_dir = os.path.realpath("exports")
+    filepath = os.path.realpath(os.path.join(exports_dir, filename))
+    if (
+        os.path.basename(filename) != filename
+        or "\\" in filename
+        or os.path.dirname(filepath) != exports_dir
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Nombre de archivo invalido"
+        )
+
+    if not os.path.isfile(filepath):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Archivo no encontrado"
