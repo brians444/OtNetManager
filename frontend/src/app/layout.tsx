@@ -9,8 +9,8 @@ import { I18nProvider } from "@/i18n/i18n-provider";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "IP Controller",
-  description: "Network device management system",
+  title: "OT Network Manager",
+  description: "OT/IT network device management",
 };
 
 export default function RootLayout({

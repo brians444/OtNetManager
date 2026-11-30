@@ -50,9 +50,9 @@ export function Navbar() {
       <div className="container mx-auto px-4">
         <div className="flex h-16 items-center justify-between">
           <div className="flex items-center gap-6">
-            <Link href="/" className="flex items-center gap-2 font-bold text-lg">
-              <Home className="h-5 w-5" />
-              IP Controller
+            <Link href="/" className="flex items-center gap-2 font-bold text-lg whitespace-nowrap">
+              <Home className="h-5 w-5 shrink-0" />
+              {t("nav.appName")}
             </Link>
             {isAuthenticated && (
               <div className="flex items-center gap-1">

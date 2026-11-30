@@ -20,7 +20,8 @@
     "logout": "Cerrar sesión",
     "expand": "Expandir",
     "collapse": "Colapsar",
-    "appName": "IP Controller"
+    "appName": "OT Network Manager",
+    "appShortName": "OT NetMan"
   },
   "common": {
     "save": "Guardar",
@@ -72,7 +73,7 @@
     "system": "Sistema"
   },
   "login": {
-    "title": "IP Controller",
+    "title": "OT Network Manager",
     "subtitle": "Inicie sesión para gestionar sus dispositivos de red",
     "username": "Usuario",
     "password": "Contraseña",

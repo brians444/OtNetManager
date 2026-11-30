@@ -49,6 +49,11 @@ def main() -> None:
   parser.add_argument("--theme", choices=("light", "dark"), default="light")
   parser.add_argument("--user", default="admin")
   parser.add_argument("--password", default="Demo1234!")
+  parser.add_argument(
+    "--api", default=None,
+    help="URL de un backend demo distinto del que usa el frontend (p. ej. "
+         "http://127.0.0.1:8016), para no cambiar el backend real que esta corriendo",
+  )
   args = parser.parse_args()
   OUT_DIR.mkdir(exist_ok=True)
 
@@ -56,6 +61,12 @@ def main() -> None:
     browser = p.chromium.launch(channel="msedge")
     page = browser.new_page(viewport=VIEWPORT, device_scale_factor=1)
     page.add_init_script(f"try{{localStorage.setItem('theme','{args.theme}')}}catch(e){{}}")
+    if args.api:
+      # runtime-config.js no puede pisar este valor (no es writable)
+      page.add_init_script(
+        "Object.defineProperty(window, '__RUNTIME_CONFIG__', "
+        f"{{ value: {{ apiUrl: '{args.api}' }}, writable: false }});"
+      )
 
     page.goto(f"{FRONT}/login")
     page.wait_for_load_state("networkidle")

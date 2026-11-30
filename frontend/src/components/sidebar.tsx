@@ -99,9 +99,9 @@ export function Sidebar() {
     )}>
       {/* Logo */}
       <div className="flex items-center h-16 px-3 border-b shrink-0">
-        <Link href="/" className="flex items-center gap-2 font-bold text-lg overflow-hidden">
+        <Link href="/" title={t("nav.appName")} className="flex items-center gap-2 font-bold text-lg overflow-hidden">
           <Home className="h-5 w-5 shrink-0" />
-          {!collapsed && <span className="truncate">{t("nav.appName")}</span>}
+          {!collapsed && <span className="truncate">{t("nav.appShortName")}</span>}
         </Link>
       </div>
 

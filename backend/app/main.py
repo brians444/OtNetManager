@@ -63,7 +63,7 @@ async def lifespan(app: FastAPI):
     logger.error(f"Error shutting down scheduler: {e}")
 
 app = FastAPI(
-    title="IP Controller API",
+    title="OT Network Manager API",
     description="API for managing network devices and configurations",
     version="1.7.1",
     openapi_url="/api/openapi.json",
@@ -122,7 +122,7 @@ app.include_router(instalacion_templates.router, prefix="/api/instalacion-templa
 
 @app.get("/")
 def root():
-    return {"message": "IP Controller API"}
+    return {"message": "OT Network Manager API"}
 
 @app.get("/health")
 def health_check():
