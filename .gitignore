@@ -74,6 +74,7 @@ nul
 # Config with secrets (config.yaml.example queda como plantilla trackeada)
 backend/config.yaml
 backend/config.yaml.local
+backend/config.demo.yaml
 
 # SSL certificates (generated locally, contain private keys)
 backend/ssl/
