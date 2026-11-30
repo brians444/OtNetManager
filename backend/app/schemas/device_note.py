@@ -1,6 +1,6 @@
 from pydantic import BaseModel
 from typing import Optional
-from datetime import datetime
+from .types import UTCDatetime
 
 
 class DeviceNoteCreate(BaseModel):
@@ -17,8 +17,8 @@ class DeviceNoteResponse(BaseModel):
   user_id: Optional[int] = None
   username: Optional[str] = None
   content: str
-  created_at: datetime
-  updated_at: Optional[datetime] = None
+  created_at: UTCDatetime
+  updated_at: Optional[UTCDatetime] = None
 
   class Config:
     from_attributes = True

@@ -1,7 +1,7 @@
 """Dashboard schemas"""
 from pydantic import BaseModel
 from typing import Optional
-from datetime import datetime
+from .types import UTCDatetime
 
 
 class DashboardStats(BaseModel):
@@ -45,7 +45,7 @@ class DeviceStatusSummary(BaseModel):
   interface_name: str
   ip_address: str
   status: str
-  last_check: Optional[datetime] = None
+  last_check: Optional[UTCDatetime] = None
   latency_ms: Optional[float] = None
 
 
@@ -55,7 +55,7 @@ class RecentActivity(BaseModel):
   resource_type: str
   resource_name: Optional[str] = None
   username: Optional[str] = None
-  created_at: datetime
+  created_at: UTCDatetime
 
 
 class AlertSummary(BaseModel):
@@ -66,7 +66,7 @@ class AlertSummary(BaseModel):
   device_name: str
   interface_name: str
   ip_address: str
-  created_at: datetime
+  created_at: UTCDatetime
 
 
 class AvailabilityHistory(BaseModel):

@@ -1,6 +1,6 @@
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 from typing import Optional, List, TYPE_CHECKING
-from datetime import datetime
+from .types import UTCDatetime
 
 if TYPE_CHECKING:
     from typing import ForwardRef
@@ -28,7 +28,7 @@ class UserResponse(UserBase):
   id: int
   is_active: bool
   is_admin: bool
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
 
   class Config:
     from_attributes = True
@@ -55,7 +55,7 @@ class AssetTypeUpdate(BaseModel):
 
 class AssetTypeResponse(AssetTypeBase):
   id: int
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
 
   class Config:
     from_attributes = True
@@ -73,7 +73,7 @@ class NetworkLevelUpdate(BaseModel):
 
 class NetworkLevelResponse(NetworkLevelBase):
   id: int
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
 
   class Config:
     from_attributes = True
@@ -91,7 +91,7 @@ class LocationUpdate(BaseModel):
 
 class LocationResponse(LocationBase):
   id: int
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
 
   class Config:
     from_attributes = True
@@ -111,7 +111,7 @@ class SectorUpdate(BaseModel):
 
 class SectorResponse(SectorBase):
   id: int
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
   location_name: Optional[str] = None
 
   class Config:
@@ -132,7 +132,7 @@ class InstalacionUpdate(BaseModel):
 
 class InstalacionResponse(InstalacionBase):
   id: int
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
   locacion_name: Optional[str] = None
 
   class Config:
@@ -169,7 +169,7 @@ class InstalacionTemplateResponse(BaseModel):
   id: int
   name: str
   description: Optional[str] = None
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
   items: List[InstalacionTemplateItemResponse] = Field(default_factory=list)
 
   class Config:
@@ -221,7 +221,7 @@ class SubnetResponse(SubnetBase):
   usable_ips: int = 0  # hosts menos el gateway (red y broadcast ya excluidos)
   used_ips: int = 0
   free_ips: int = 0
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
   location_name: Optional[str] = None
   network_level_name: Optional[str] = None
 
@@ -351,7 +351,7 @@ class DeviceInterfaceUpdate(BaseModel):
 class DeviceInterfaceResponse(DeviceInterfaceBase):
   id: int
   device_id: int
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
   subnet_name: Optional[str] = None
   subnet_netmask: Optional[str] = None
   subnet_gateway: Optional[str] = None
@@ -376,7 +376,7 @@ class CredentialUpdate(BaseModel):
 class CredentialResponse(CredentialBase):
   id: int
   device_id: int
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
 
   class Config:
     from_attributes = True
@@ -386,7 +386,7 @@ class CredentialSafeResponse(BaseModel):
   device_id: int
   username: str
   description: Optional[str] = None
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
 
   class Config:
     from_attributes = True
@@ -475,7 +475,7 @@ class ExportResponse(BaseModel):
 class DeviceResponse(DeviceBase):
   id: int
   created_by: Optional[int] = None
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
   location_id: Optional[int] = None
   sector_id: Optional[int] = None
   instalacion_id: Optional[int] = None
@@ -525,7 +525,7 @@ class RoleResponse(BaseModel):
   description: Optional[str] = None
   is_system: int = 0
   permissions: List[PermissionResponse] = []
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
 
   class Config:
     from_attributes = True
@@ -539,7 +539,7 @@ class UserWithRolesResponse(BaseModel):
   email: str
   is_active: bool
   is_admin: bool
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
   roles: List[RoleResponse] = []
 
   class Config:
@@ -579,7 +579,7 @@ class AuditLogResponse(BaseModel):
   http_method: Optional[str] = None
   endpoint: Optional[str] = None
   status_code: Optional[int] = None
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
 
   class Config:
     from_attributes = True
@@ -589,8 +589,8 @@ class AuditLogFilter(BaseModel):
   username: Optional[str] = None
   action: Optional[str] = None
   resource_type: Optional[str] = None
-  date_from: Optional[datetime] = None
-  date_to: Optional[datetime] = None
+  date_from: Optional[UTCDatetime] = None
+  date_to: Optional[UTCDatetime] = None
 
 # Subnet IP Info Schemas
 class SubnetIPInfo(BaseModel):
@@ -701,7 +701,7 @@ class SwitchUpdate(BaseModel):
 
 class SwitchResponse(SwitchBase):
   id: int
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
   location_name: Optional[str] = None
   ports_count: int = 0
 
@@ -726,7 +726,7 @@ class VlanUpdate(BaseModel):
 
 class VlanResponse(VlanBase):
   id: int
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
   subnet_name: Optional[str] = None
 
   class Config:
@@ -759,7 +759,7 @@ class SwitchPortResponse(BaseModel):
   vlan_id: Optional[int] = None
   interface_id: Optional[int] = None
   description: Optional[str] = None
-  created_at: Optional[datetime] = None
+  created_at: Optional[UTCDatetime] = None
   switch_name: Optional[str] = None
   vlan_name: Optional[str] = None
   interface_name: Optional[str] = None
@@ -813,8 +813,8 @@ class WebhookConfigResponse(BaseModel):
   events: List[str]
   enabled: bool
   secret: Optional[str] = None
-  created_at: Optional[datetime] = None
-  updated_at: datetime
+  created_at: Optional[UTCDatetime] = None
+  updated_at: UTCDatetime
 
   class Config:
     from_attributes = True

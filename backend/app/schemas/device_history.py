@@ -1,6 +1,6 @@
 from pydantic import BaseModel
 from typing import Optional, Any, List
-from datetime import datetime
+from .types import UTCDatetime
 
 
 class FieldChange(BaseModel):
@@ -15,4 +15,4 @@ class DeviceHistoryResponse(BaseModel):
   action: str
   changes: List[FieldChange] = []
   details: Optional[dict] = None
-  created_at: datetime
+  created_at: UTCDatetime

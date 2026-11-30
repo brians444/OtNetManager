@@ -1,7 +1,7 @@
 """Monitoring and alerts schemas"""
 from pydantic import BaseModel
 from typing import Optional, List
-from datetime import datetime
+from .types import UTCDatetime
 
 
 # Device Status
@@ -12,7 +12,7 @@ class InterfaceStatus(BaseModel):
   interface_name: str
   ip_address: str
   status: str  # online, offline, unknown
-  last_check: Optional[datetime] = None
+  last_check: Optional[UTCDatetime] = None
   latency_ms: Optional[float] = None
 
 
@@ -28,7 +28,7 @@ class StatusHistoryEntry(BaseModel):
   id: int
   status: str
   latency_ms: Optional[float] = None
-  checked_at: datetime
+  checked_at: UTCDatetime
 
 
 class InterfaceHistoryResponse(BaseModel):
@@ -80,11 +80,11 @@ class AlertResponse(BaseModel):
   status: str
   acknowledged_by: Optional[int] = None
   acknowledged_by_name: Optional[str] = None
-  acknowledged_at: Optional[datetime] = None
+  acknowledged_at: Optional[UTCDatetime] = None
   resolved_by: Optional[int] = None
   resolved_by_name: Optional[str] = None
-  resolved_at: Optional[datetime] = None
-  created_at: datetime
+  resolved_at: Optional[UTCDatetime] = None
+  created_at: UTCDatetime
 
 
 class AlertConfigResponse(BaseModel):
@@ -96,7 +96,7 @@ class AlertConfigResponse(BaseModel):
   enabled: bool
   offline_threshold: int
   severity: str
-  created_at: datetime
+  created_at: UTCDatetime
 
 
 class AlertConfigCreate(BaseModel):

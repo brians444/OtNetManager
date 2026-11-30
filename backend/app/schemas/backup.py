@@ -1,7 +1,7 @@
 """Backup schemas"""
 from pydantic import BaseModel
 from typing import Optional, List
-from datetime import datetime
+from .types import UTCDatetime
 
 
 class BackupResponse(BaseModel):
@@ -14,7 +14,7 @@ class BackupResponse(BaseModel):
   error_message: Optional[str] = None
   created_by: Optional[int] = None
   created_by_name: Optional[str] = None
-  created_at: datetime
+  created_at: UTCDatetime
 
 
 class BackupListResponse(BaseModel):
