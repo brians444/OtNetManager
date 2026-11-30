@@ -1,4 +1,5 @@
 from pydantic_settings import BaseSettings
+import os
 import yaml
 from pathlib import Path
 from typing import List, Optional
@@ -74,8 +75,20 @@ class Settings(BaseSettings):
   server: ServerSettings
   rate_limit: RateLimitSettings
 
+CONFIG_ENV_VAR = "IPCONTROL_CONFIG"
+
+def get_config_path() -> Path:
+  """config.yaml de backend/, salvo que IPCONTROL_CONFIG apunte a otro (p. ej.
+  config.demo.yaml de seed_demo.py). Una ruta relativa se toma desde backend/."""
+  backend_dir = Path(__file__).parent.parent.parent
+  override = os.environ.get(CONFIG_ENV_VAR)
+  if not override:
+    return backend_dir / "config.yaml"
+  path = Path(override)
+  return path if path.is_absolute() else backend_dir / path
+
 def load_config() -> Settings:
-  config_path = Path(__file__).parent.parent.parent / "config.yaml"
+  config_path = get_config_path()
   with open(config_path) as f:
     config_data = yaml.safe_load(f)
   return Settings(**config_data)

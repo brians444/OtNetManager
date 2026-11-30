@@ -13,7 +13,7 @@ import logging
 from datetime import datetime
 from ..core.database import get_db, Base, get_dual_write_error_state, clear_dual_write_error_state
 from ..core.deps import get_current_admin_user
-from ..core.config import build_database_url
+from ..core.config import build_database_url, get_config_path
 from ..schemas.schemas import (
     DatabaseConfigUpdate, DatabaseConfigResponse, ConnectionTest,
     MigrationResult, DualWriteStatus,
@@ -27,7 +27,7 @@ router = APIRouter()
 DB_TYPE_LABELS = {"sqlite": "SQLite", "postgresql": "PostgreSQL"}
 
 # Ruta al archivo de configuración
-CONFIG_PATH = "config.yaml"
+CONFIG_PATH = str(get_config_path())  # respeta IPCONTROL_CONFIG
 ALEMBIC_INI_PATH = "alembic.ini"
 
 def load_config():
