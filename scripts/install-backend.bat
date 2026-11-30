@@ -64,8 +64,20 @@ REM  4. Generar config.yaml con secretos aleatorios
 REM ============================================================
 echo [4/5] Generando configuracion...
 
+set "CONFIG_FILE=%INSTALL_DIR%\app\backend\config.yaml"
+REM En una actualizacion se conserva: trae la clave con la que estan cifradas
+REM las credenciales de los equipos. Generar una nueva las haria ilegibles.
+if exist "%CONFIG_FILE%" (
+    echo    config.yaml existente conservado ^(secretos y clave de cifrado^).
+    goto :config_done
+)
+
 for /f "delims=" %%i in ('powershell -Command "[guid]::NewGuid().ToString(\"N\")+[guid]::NewGuid().ToString(\"N\")"') do set "JWT_SECRET=%%i"
-for /f "delims=" %%i in ('powershell -Command "$b=[byte[]]::new(32);[Security.Cryptography.RandomNumberGenerator]::Fill($b);[Convert]::ToBase64String($b)"') do set "ENCRYPTION_KEY=%%i"
+REM RandomNumberGenerator::Create().GetBytes funciona en Windows PowerShell 5.1
+REM (::Fill no existe ahi y dejaba una clave fija de 32 bytes en cero).
+for /f "delims=" %%i in ('powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $b=[byte[]]::new(32); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)"') do set "ENCRYPTION_KEY=%%i"
+if not defined ENCRYPTION_KEY (echo ERROR: Could not generate the encryption key. & pause & exit /b 1)
+if "%ENCRYPTION_KEY%"=="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" (echo ERROR: Generated encryption key is not random. & pause & exit /b 1)
 
 for /f "tokens=2 delims=:" %%a in ('ipconfig ^| findstr /c:"IPv4"') do (
     set "SERVER_IP=%%a"
@@ -78,7 +90,6 @@ REM Pedir la URL del frontend para CORS
 set "FRONTEND_URL=http://%DETECTED_IP%:3000"
 set /p "FRONTEND_URL=URL del servidor frontend para CORS [%FRONTEND_URL%]: "
 
-set "CONFIG_FILE=%INSTALL_DIR%\app\backend\config.yaml"
 (
 echo database:
 echo   type: sqlite
@@ -109,6 +120,8 @@ echo.
 echo rate_limit:
 echo   requests_per_minute: 100
 ) > "%CONFIG_FILE%"
+
+:config_done
 
 echo    IP detectada: %DETECTED_IP%
 echo    CORS origin:  %FRONTEND_URL%

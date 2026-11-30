@@ -78,10 +78,6 @@ REM  4. Generate config.yaml with random secrets
 REM ============================================================
 echo [4/8] Generating configuration...
 
-REM Generate random keys using PowerShell
-for /f "delims=" %%i in ('powershell -Command "[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')"') do set "JWT_SECRET=%%i"
-for /f "delims=" %%i in ('powershell -Command "$b=[byte[]]::new(32);[Security.Cryptography.RandomNumberGenerator]::Fill($b);[Convert]::ToBase64String($b)"') do set "ENCRYPTION_KEY=%%i"
-
 REM Detect server IP
 for /f "tokens=2 delims=:" %%a in ('ipconfig ^| findstr /c:"IPv4"') do (
     set "SERVER_IP=%%a"
@@ -92,6 +88,22 @@ for /f "tokens=2 delims=:" %%a in ('ipconfig ^| findstr /c:"IPv4"') do (
 if not defined DETECTED_IP set "DETECTED_IP=127.0.0.1"
 
 set "CONFIG_FILE=%INSTALL_DIR%\app\backend\config.yaml"
+
+REM En una actualizacion se conserva el config.yaml existente: trae la clave
+REM con la que estan cifradas las credenciales de los equipos. Generar una
+REM nueva las dejaria imposibles de descifrar.
+if exist "%CONFIG_FILE%" (
+    echo    Existing config.yaml kept ^(secrets and encryption key preserved^).
+    goto :config_done
+)
+
+REM Generate random keys using PowerShell
+for /f "delims=" %%i in ('powershell -Command "[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')"') do set "JWT_SECRET=%%i"
+REM RandomNumberGenerator::Create().GetBytes funciona en Windows PowerShell 5.1
+REM (::Fill no existe ahi y dejaba una clave fija de 32 bytes en cero).
+for /f "delims=" %%i in ('powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $b=[byte[]]::new(32); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)"') do set "ENCRYPTION_KEY=%%i"
+if not defined ENCRYPTION_KEY (echo ERROR: Could not generate the encryption key. & pause & exit /b 1)
+if "%ENCRYPTION_KEY%"=="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" (echo ERROR: Generated encryption key is not random. & pause & exit /b 1)
 
 (
 echo database:
@@ -125,6 +137,7 @@ echo rate_limit:
 echo   requests_per_minute: 100
 ) > "%CONFIG_FILE%"
 
+:config_done
 echo    Server IP detected: %DETECTED_IP%
 
 REM ============================================================
@@ -132,9 +145,28 @@ REM  5. Run database migrations
 REM ============================================================
 echo [5/8] Running database migrations...
 cd /d "%INSTALL_DIR%\app\backend"
+
+REM Copia de la base antes de migrar (solo si ya habia una: actualizacion)
+if exist "*.db" (
+    for /f "delims=" %%t in ('powershell -Command "Get-Date -Format yyyyMMdd_HHmmss"') do set "STAMP=%%t"
+    if not exist "backups" mkdir "backups"
+    for %%d in (*.db) do copy /y "%%d" "backups\%%~nd_pre-update_!STAMP!.db" >nul
+    echo    Database backed up to app\backend\backups\ before migrating.
+)
+
 "%PYTHON%" -m alembic upgrade head
 if errorlevel 1 (
     echo ERROR: Database migration failed.
+    pause
+    exit /b 1
+)
+
+REM Instalaciones previas pueden tener la clave fija de PowerShell 5.1: se
+REM rota y se re-cifran las credenciales (no hace nada si la clave es buena).
+"%PYTHON%" rotate_encryption_key.py --if-weak
+if errorlevel 1 (
+    echo ERROR: Could not rotate the encryption key. Nothing was changed.
+    echo    Check docs\TROUBLESHOOTING.txt before starting the application.
     pause
     exit /b 1
 )
@@ -145,13 +177,25 @@ REM ============================================================
 echo [6/8] Generating self-signed SSL certificate...
 set "BACKEND_DIR=%INSTALL_DIR%\app\backend"
 set "SCHEME=http"
+REM Fuera del bloque de abajo: dentro, %SSL_KEY% se expandiria antes de
+REM asignarse y el config quedaba con ssl_keyfile: "\=\"
+set "SSL_KEY=%BACKEND_DIR%\ssl\server.key"
+set "SSL_CERT=%BACKEND_DIR%\ssl\server.crt"
+
+REM Si ya hay certificado se reutiliza: uno nuevo obliga a volver a aceptarlo
+REM en cada navegador, y mientras tanto el frontend no llega al backend. Para
+REM regenerarlo (p. ej. cambio de IP), borrar app\backend\ssl\ y reinstalar.
+if exist "%SSL_CERT%" if exist "%SSL_KEY%" (
+    set "SCHEME=https"
+    echo    Existing SSL certificate kept. Backend will start with HTTPS.
+    goto :ssl_done
+)
+
 "%PYTHON%" "%BACKEND_DIR%\generate_cert.py"
 if errorlevel 1 (
     echo WARNING: SSL certificate generation failed. HTTPS will not be available.
 ) else (
     REM Patch config.yaml with absolute SSL paths
-    set "SSL_KEY=%BACKEND_DIR%\ssl\server.key"
-    set "SSL_CERT=%BACKEND_DIR%\ssl\server.crt"
     powershell -Command ^
       "$f='%CONFIG_FILE%'; $c=Get-Content $f -Raw; " ^
       "$c=$c -replace 'ssl_keyfile: \"\"','ssl_keyfile: \"%SSL_KEY:\=\\%\"'; " ^
@@ -166,6 +210,7 @@ if errorlevel 1 (
     set "SCHEME=https"
     echo    SSL certificate ready. Backend will start with HTTPS.
 )
+:ssl_done
 
 REM ============================================================
 REM  7. Configure backend URL in the frontend build

@@ -67,6 +67,21 @@ def derive_fernet_key_legacy(passphrase: str) -> bytes:
   key_bytes = key.encode()[:32].ljust(32, b'\0')
   return base64.urlsafe_b64encode(key_bytes)
 
+# Claves de cifrado que no protegen nada: placeholders de fabrica y la que
+# generaba install.bat en Windows PowerShell 5.1 (RandomNumberGenerator::Fill
+# no existe ahi: el comando seguia y codificaba 32 bytes en cero, la misma
+# clave en todas las instalaciones).
+ZERO_BYTES_KEY = "A" * 43 + "="
+WEAK_ENCRYPTION_KEYS = frozenset({
+  "",
+  ZERO_BYTES_KEY,
+  "your-encryption-key-32-bytes-long",
+  "CHANGE-ME-generate-a-random-encryption-passphrase",
+})
+
+def is_weak_encryption_key(passphrase: str) -> bool:
+  return passphrase.strip() in WEAK_ENCRYPTION_KEYS
+
 def get_encryption_key() -> bytes:
   return derive_fernet_key(settings.security.encryption.key)
 

@@ -36,6 +36,15 @@ if errorlevel 1 (
     exit /b 1
 )
 
+REM Rota la clave de cifrado si es la fija que generaban los instaladores
+REM viejos en PowerShell 5.1 (no hace nada si la clave es buena)
+"%PYTHON%" rotate_encryption_key.py --if-weak
+if errorlevel 1 (
+    echo ERROR: No se pudo rotar la clave de cifrado. No se cambio nada.
+    pause
+    exit /b 1
+)
+
 echo.
 echo ============================================================
 echo  MIGRACIONES APLICADAS CORRECTAMENTE

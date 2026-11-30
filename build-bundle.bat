@@ -157,6 +157,7 @@ copy "%ROOT%backend\alembic.ini" "%BUNDLE_DIR%\app\backend\alembic.ini" >nul
 copy "%ROOT%backend\requirements.txt" "%BUNDLE_DIR%\app\backend\requirements.txt" >nul
 copy "%ROOT%backend\create_admin.py" "%BUNDLE_DIR%\app\backend\create_admin.py" >nul
 copy "%ROOT%backend\generate_cert.py" "%BUNDLE_DIR%\app\backend\generate_cert.py" >nul
+copy "%ROOT%backend\rotate_encryption_key.py" "%BUNDLE_DIR%\app\backend\rotate_encryption_key.py" >nul
 
 REM ============================================================
 REM  Copy scripts and docs

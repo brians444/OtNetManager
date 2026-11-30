@@ -1,0 +1,4 @@
+# Los scripts de Windows necesitan CRLF: con LF, cmd puede fallar en etiquetas
+# de goto y bloques entre parentesis.
+*.bat text eol=crlf
+*.cmd text eol=crlf

@@ -16,6 +16,7 @@ from .core.database import engine, get_db
 from .core.scheduler import start_scheduler, shutdown_scheduler
 from .core.websocket import set_main_loop
 from .core.rate_limit import limiter
+from .core.security import is_weak_encryption_key
 # Import models first to ensure proper relationship loading
 from . import models  # noqa: F401
 from .api import auth, devices, asset_types, network_levels, subnets, config, import_export, locations, audit, network_scan, roles, switches, vlans, dashboard, search, monitoring, alerts, backups, device_notes, device_history, ws, webhooks, instalacion_templates
@@ -25,7 +26,6 @@ logger = logging.getLogger(__name__)
 
 PLACEHOLDER_SECRETS = {
   "jwt.secret_key": "your-secret-key-change-this-in-production",
-  "encryption.key": "your-encryption-key-32-bytes-long",
 }
 
 def warn_if_placeholder_secrets() -> None:
@@ -36,10 +36,11 @@ def warn_if_placeholder_secrets() -> None:
       "!!! SEGURIDAD: security.jwt.secret_key en config.yaml sigue siendo el "
       "valor placeholder de fabrica. Generar uno nuevo antes de produccion."
     )
-  if settings.security.encryption.key == PLACEHOLDER_SECRETS["encryption.key"]:
+  if is_weak_encryption_key(settings.security.encryption.key):
     logger.warning(
-      "!!! SEGURIDAD: security.encryption.key en config.yaml sigue siendo el "
-      "valor placeholder de fabrica. Generar uno nuevo antes de produccion."
+      "!!! SEGURIDAD: security.encryption.key en config.yaml es un valor "
+      "conocido (placeholder o la clave fija que generaba install.bat). "
+      "Rotarla con: python rotate_encryption_key.py"
     )
 
 @asynccontextmanager
