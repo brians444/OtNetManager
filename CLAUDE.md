@@ -139,7 +139,7 @@ WebSocket scheme (`ws`/`wss`) follows the backend URL scheme, not the page's.
   `install.bat`; change it later with `set-backend-url.bat` (applies on F5, no
   restart needed)
 - API docs: `/api/docs` (Swagger) and `/api/redoc`
-- Offline deployment: see `docs/CONFIGURATION.txt`
+- Offline deployment: see `docs/CONFIGURATION.md`
 
 ## Offline Deployment
 

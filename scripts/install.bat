@@ -166,7 +166,7 @@ REM rota y se re-cifran las credenciales (no hace nada si la clave es buena).
 "%PYTHON%" rotate_encryption_key.py --if-weak
 if errorlevel 1 (
     echo ERROR: Could not rotate the encryption key. Nothing was changed.
-    echo    Check docs\TROUBLESHOOTING.txt before starting the application.
+    echo    Check docs\TROUBLESHOOTING.md before starting the application.
     pause
     exit /b 1
 )
@@ -272,7 +272,7 @@ echo.
 echo  Si despues cambias de servidor/IP, usa set-backend-url.bat
 echo  para apuntar el frontend al backend correcto sin reinstalar.
 echo.
-echo  See docs\INSTALLATION_GUIDE.txt for more information.
+echo  See docs\INSTALLATION_GUIDE.md for more information.
 echo ============================================================
 echo.
 pause

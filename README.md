@@ -2,12 +2,26 @@
 
 A comprehensive web-based platform for managing OT/IT network infrastructure: devices, subnets, IP addresses, monitoring, and more. Includes offline deployment support for air-gapped Windows environments.
 
+![Dashboard](.screenshots/dashboard.png)
+
+| Devices | IPAM |
+|---|---|
+| ![Devices](.screenshots/devices.png) | ![IPAM](.screenshots/ipam.png) |
+| **Subnets** | **Monitoring** |
+| ![Subnets](.screenshots/subnets.png) | ![Monitoring](.screenshots/monitoring.png) |
+| **Alerts** | **Switches & VLANs** |
+| ![Alerts](.screenshots/alerts.png) | ![Switches and VLANs](.screenshots/switches-vlans.png) |
+| **Login** | **Locations** |
+| ![Login](.screenshots/login.png) | ![Locations](.screenshots/locations.png) |
+
+<sub>Screenshots taken with the fictitious demo data from `backend/seed_demo.py` (see [Demo data](#demo-data)).</sub>
+
 ## Features
 
 ### Device Management
 - Full CRUD for network devices with detailed attributes (name, brand, model, serial, detail)
 - Multiple network interfaces per device with IP, MAC, subnet, netmask, gateway
-- Credential management per device (AES-256-GCM encrypted)
+- Credential management per device (encrypted at rest with Fernet)
 - Device notes with owner/admin permissions
 - Device change history timeline with field-level diffs from audit logs
 
@@ -128,6 +142,25 @@ npm run dev
 
 Open http://localhost:3000 in your browser.
 
+#### Demo data
+
+`backend/seed_demo.py` creates a separate SQLite database with fictitious data
+(3 sites, 44 devices, subnets, VLANs, switches, a week of ping history, alerts
+and notes). It never touches `config.yaml` or the real database:
+
+```bash
+cd backend
+python seed_demo.py              # add --reset to regenerate it
+# Run the backend against it (PowerShell: $env:IPCONTROL_CONFIG="config.demo.yaml")
+IPCONTROL_CONFIG=config.demo.yaml uvicorn app.main:app --port 8006
+```
+
+Users: `admin`, `operador` and `lectura`, all with password `Demo1234!`.
+
+To regenerate the README screenshots, start the frontend too (`npm run dev`)
+and run `python tools/screenshots.py` with the backend venv, after
+`pip install playwright`. It uses the installed Microsoft Edge.
+
 ### Offline Installation (Windows)
 
 For deploying on Windows servers without internet access (air-gapped/OT networks):
@@ -162,12 +195,22 @@ For deploying on Windows servers without internet access (air-gapped/OT networks
    C:\OtNetworkManager\install-service.bat        REM Or install as Windows services
    ```
 
-See `docs\INSTALLATION_GUIDE.txt` for detailed instructions, firewall configuration, and troubleshooting.
+6. **Accept the HTTPS certificate**: the API uses a self-signed certificate. Open
+   `https://<server-ip>:8006/api/health` once in each browser and accept it
+   (the login page has an *Abrir API* button for this).
+
+To update, run the new bundle's `install.bat` over the existing installation:
+the database (backed up first), `config.yaml` and the certificate are kept.
+
+See [`docs/INSTALLATION_GUIDE.md`](docs/INSTALLATION_GUIDE.md) for detailed instructions and firewall configuration,
+[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) for every setting, and
+[`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) for common problems.
 
 ## Configuration
 
 - **Backend**: `backend/config.yaml` (database, JWT, CORS, rate limiting, backup settings)
-- **Frontend**: `frontend/.env.local` with `NEXT_PUBLIC_API_URL`
+- **Frontend**: `frontend/.env.local` with `NEXT_PUBLIC_API_URL` in development; installed copies read `public/runtime-config.js` (change it with `set-backend-url.bat`)
+- **Alternative config file**: set `IPCONTROL_CONFIG` to load another YAML (relative paths are resolved from `backend/`)
 - **API Docs**: `/api/docs` (Swagger) and `/api/redoc`
 
 ## Project Structure
@@ -225,16 +268,16 @@ OtNetworkManager/
 │   ├── uninstall-service.bat    # Remove Windows services
 │   └── create-admin.bat         # Create admin user
 ├── docs/                  # Offline deployment documentation
-│   ├── INSTALLATION_GUIDE.txt
-│   ├── TROUBLESHOOTING.txt
-│   └── CONFIGURATION.txt
+│   ├── INSTALLATION_GUIDE.md
+│   ├── TROUBLESHOOTING.md
+│   └── CONFIGURATION.md
 └── build-bundle.bat       # Bundle builder (run on dev machine with internet)
 ```
 
 ## Security
 
 - JWT access tokens expire after 15 minutes with automatic refresh
-- Device credentials encrypted with AES-256-GCM
+- Device credentials encrypted with Fernet (AES-128-CBC + HMAC-SHA256); key rotation with `backend/rotate_encryption_key.py`
 - Role-based access control with configurable permissions
 - Audit trail for all data modifications
 - Rate limiting: 100 requests per minute

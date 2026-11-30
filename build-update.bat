@@ -75,9 +75,9 @@ copy "%ROOT%scripts\migrate-db.bat" "%BUNDLE_DIR%\scripts\migrate-db.bat" >nul
 copy "%ROOT%scripts\set-backend-url.bat" "%BUNDLE_DIR%\scripts\set-backend-url.bat" >nul
 
 REM Docs
-copy "%ROOT%docs\INSTALLATION_GUIDE.txt" "%BUNDLE_DIR%\docs\INSTALLATION_GUIDE.txt" >nul 2>&1
-copy "%ROOT%docs\TROUBLESHOOTING.txt" "%BUNDLE_DIR%\docs\TROUBLESHOOTING.txt" >nul 2>&1
-copy "%ROOT%docs\CONFIGURATION.txt" "%BUNDLE_DIR%\docs\CONFIGURATION.txt" >nul 2>&1
+copy "%ROOT%docs\INSTALLATION_GUIDE.md" "%BUNDLE_DIR%\docs\INSTALLATION_GUIDE.md" >nul 2>&1
+copy "%ROOT%docs\TROUBLESHOOTING.md" "%BUNDLE_DIR%\docs\TROUBLESHOOTING.md" >nul 2>&1
+copy "%ROOT%docs\CONFIGURATION.md" "%BUNDLE_DIR%\docs\CONFIGURATION.md" >nul 2>&1
 
 echo    Archivos actualizados.
 

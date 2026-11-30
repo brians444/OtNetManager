@@ -105,7 +105,7 @@ copy "%ROOT%scripts\start-frontend.bat"           "%BUNDLE_DIR%\scripts\start-fr
 copy "%ROOT%scripts\stop-frontend.bat"            "%BUNDLE_DIR%\scripts\stop-frontend.bat"            >nul
 copy "%ROOT%scripts\install-service-frontend.bat" "%BUNDLE_DIR%\scripts\install-service-frontend.bat" >nul
 
-copy "%ROOT%docs\INSTALLATION_GUIDE.txt" "%BUNDLE_DIR%\docs\INSTALLATION_GUIDE.txt" >nul 2>&1
+copy "%ROOT%docs\INSTALLATION_GUIDE.md" "%BUNDLE_DIR%\docs\INSTALLATION_GUIDE.md" >nul 2>&1
 
 REM --- Nota para el instalador ---
 echo URL configurada en install-frontend.bat (no requiere recompilacion)> "%BUNDLE_DIR%\BUILD_INFO.txt"

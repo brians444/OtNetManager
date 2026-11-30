@@ -114,8 +114,8 @@ copy "%ROOT%scripts\create-admin.bat"            "%BUNDLE_DIR%\scripts\create-ad
 copy "%ROOT%scripts\init-db.bat"                 "%BUNDLE_DIR%\scripts\init-db.bat"                 >nul
 copy "%ROOT%scripts\migrate-db.bat"              "%BUNDLE_DIR%\scripts\migrate-db.bat"              >nul
 
-copy "%ROOT%docs\INSTALLATION_GUIDE.txt" "%BUNDLE_DIR%\docs\INSTALLATION_GUIDE.txt" >nul 2>&1
-copy "%ROOT%docs\CONFIGURATION.txt"      "%BUNDLE_DIR%\docs\CONFIGURATION.txt"      >nul 2>&1
+copy "%ROOT%docs\INSTALLATION_GUIDE.md" "%BUNDLE_DIR%\docs\INSTALLATION_GUIDE.md" >nul 2>&1
+copy "%ROOT%docs\CONFIGURATION.md"      "%BUNDLE_DIR%\docs\CONFIGURATION.md"      >nul 2>&1
 
 REM ============================================================
 REM  ZIP
