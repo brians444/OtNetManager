@@ -36,13 +36,22 @@ env/
 .env.local
 .env.*.local
 
-# Exports con datos reales de inventario (planillas/CSV sensibles)
-/exports/
+# Exports y backups con datos reales de inventario (CSV y bases sensibles)
+exports/
+backups/
+*.db.gz
+backend/config_backup_*.yaml
 
-# Next.js
+# Next.js / TypeScript
 .next/
 node_modules/
 out/
+*.tsbuildinfo
+
+# Tests
+.pytest_cache/
+.coverage
+htmlcov/
 
 # Logs
 *.log
