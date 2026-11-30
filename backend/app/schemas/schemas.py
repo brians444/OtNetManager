@@ -1,13 +1,34 @@
-from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
-from typing import Optional, List, TYPE_CHECKING
+from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
+from typing import Annotated, Optional, List, TYPE_CHECKING
 from .types import UTCDatetime
+import re
 
 if TYPE_CHECKING:
     from typing import ForwardRef
 
+_EMAIL_RE = re.compile(
+  r"^[^@\s]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+  r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+)
+
+
+def _validate_email(value: str) -> str:
+  """Sintaxis de email sin exigir dominio publico. EmailStr rechaza dominios
+  reservados como .local o localhost, habituales en redes industriales (p. ej.
+  operador@planta.local)."""
+  value = value.strip()
+  if len(value) > 100 or not _EMAIL_RE.match(value):
+    raise ValueError("value is not a valid email address")
+  local, domain = value.rsplit("@", 1)
+  return f"{local}@{domain.lower()}"
+
+
+InternalEmail = Annotated[str, AfterValidator(_validate_email)]
+
+
 class UserBase(BaseModel):
   username: str = Field(..., min_length=3, max_length=50)
-  email: EmailStr
+  email: InternalEmail
 
 class UserCreate(UserBase):
   password: str = Field(..., min_length=8)
@@ -15,7 +36,7 @@ class UserCreate(UserBase):
 
 class UserUpdate(BaseModel):
   username: Optional[str] = Field(None, min_length=3, max_length=50)
-  email: Optional[EmailStr] = None
+  email: Optional[InternalEmail] = None
   password: Optional[str] = Field(None, min_length=8)
   is_active: Optional[bool] = None
   is_admin: Optional[bool] = None
@@ -24,7 +45,12 @@ class UserLogin(BaseModel):
   username: str
   password: str
 
-class UserResponse(UserBase):
+class UserResponse(BaseModel):
+  # Sin validar el email al responder: un usuario guardado con un email que
+  # hoy no pasaria la validacion (p. ej. creado con create_admin.py) no puede
+  # dejar /me en 500, porque el frontend bloquea la app si /me falla.
+  username: str
+  email: str
   id: int
   is_active: bool
   is_admin: bool

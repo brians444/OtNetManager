@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CheckCircle2, XCircle, Loader2, RefreshCw } from "lucide-react";
+import { CheckCircle2, XCircle, Loader2, RefreshCw, ExternalLink } from "lucide-react";
 import { getApiUrl } from "@/lib/config";
 
 type ConnectionStatus = "checking" | "ok" | "error";
@@ -149,6 +149,7 @@ export default function LoginPage() {
                   <XCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
                   <div className="min-w-0">
                     <span className="text-destructive">{t("login.backendUnreachable")}</span>
+                    <p className="text-xs text-muted-foreground font-mono break-all">{getApiUrl()}</p>
                   </div>
                 </div>
 
@@ -157,10 +158,17 @@ export default function LoginPage() {
                     variant="outline"
                     size="sm"
                     onClick={checkConnection}
-                    className="w-full gap-1.5"
+                    className="flex-1 gap-1.5"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                     {t("login.retryConnection")}
+                  </Button>
+                  {/* Abre el backend en otra pestana: ahi se acepta el certificado autofirmado */}
+                  <Button variant="outline" size="sm" asChild className="flex-1 gap-1.5">
+                    <a href={`${getApiUrl()}/api/health`} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      {t("login.openApiDocs")}
+                    </a>
                   </Button>
                 </div>
 

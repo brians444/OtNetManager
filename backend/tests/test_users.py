@@ -156,3 +156,25 @@ def test_legacy_token_without_type_is_rejected(client, regular_user):
     settings.security.jwt.secret_key, algorithm=settings.security.jwt.algorithm,
   )
   assert client.get("/api/devices", headers={"Authorization": f"Bearer {legacy}"}).status_code == 401
+
+
+def test_internal_domain_emails_are_accepted(client, admin_headers):
+  """Dominios internos (.local, localhost) son habituales en redes OT."""
+  created = client.post(
+    "/api/auth/register", headers=admin_headers,
+    json={**NEW_USER, "email": "Operador@Planta.LOCAL"},
+  )
+  assert created.status_code == 201
+  assert created.json()["email"] == "Operador@planta.local"
+  assert _login(client, NEW_USER["username"], NEW_USER["password"]).status_code == 200
+
+
+def test_me_does_not_fail_on_legacy_stored_email(client, db_session, regular_user, regular_headers):
+  """Un email guardado por fuera de la API (create_admin.py) no puede dejar /me
+  en 500: el frontend no deja entrar a la app si /me falla."""
+  regular_user.email = "admin@demo.local"
+  db_session.commit()
+  response = client.get("/api/auth/me", headers=regular_headers)
+  assert response.status_code == 200
+  assert response.json()["email"] == "admin@demo.local"
+  assert client.get("/api/auth/users", headers=regular_headers).status_code in (200, 403)
