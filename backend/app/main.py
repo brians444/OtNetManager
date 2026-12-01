@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import text
@@ -114,6 +115,16 @@ async def add_process_time_header(request: Request, call_next):
     process_time = time.time() - start_time
     response.headers["X-Process-Time"] = str(process_time)
     return response
+
+# Detras de un proxy inverso (nginx) el backend ve la IP del proxy. Con
+# server.trusted_proxies, se toma la IP real de X-Forwarded-For solo si la
+# conexion viene de uno de esos proxies. Se agrega al final para que sea el
+# middleware mas externo: auditoria y limite de intentos ya ven la IP real.
+def add_proxy_headers(target: FastAPI, trusted_proxies: list[str]) -> None:
+    if trusted_proxies:
+        target.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies)
+
+add_proxy_headers(app, settings.server.trusted_proxies)
 
 # Include routers
 app.include_router(auth.router, prefix="/api/auth", tags=["authentication"])

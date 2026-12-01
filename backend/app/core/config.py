@@ -65,6 +65,9 @@ class ServerSettings(BaseSettings):
   ssl_keyfile: str = ""
   ssl_certfile: str = ""
   cors_origins: List[str]
+  # IPs de proxies inversos (ej. nginx) cuyas cabeceras X-Forwarded-For se
+  # aceptan para conocer la IP real del cliente. Vacio: no se confia en ninguno.
+  trusted_proxies: List[str] = []
 
 class RateLimitSettings(BaseSettings):
   requests_per_minute: int
