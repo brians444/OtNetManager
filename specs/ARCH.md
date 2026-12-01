@@ -110,7 +110,7 @@ backend/
   alembic/ + alembic.ini # Migraciones (env.py lee la URL de config.yaml)
   tests/                 # pytest, SQLite en memoria
   config.yaml(.example)  # Configuración única del backend
-  create_admin.py, seed_roles.py, generate_cert.py, migrate_*.py
+  create_admin.py, reset_2fa.py, generate_cert.py, rotate_encryption_key.py
 frontend/
   src/app/<ruta>/page.tsx  # Una página por sección (App Router, todas client)
   src/components/          # Shell, guards, providers, componentes de dominio
@@ -190,7 +190,7 @@ antes de registrar routers.
     (`None` = sin restricción; recursos sin ubicación son visibles para todos).
 - Roles/permisos por defecto en `models/permissions.py`
   (`DEFAULT_PERMISSIONS`, `DEFAULT_ROLES`: super_admin, admin, operator, viewer);
-  se siembran con `seed_roles.py`. Primer admin con `create_admin.py`.
+  `create_admin.py` las siembra y crea el primer admin.
 - Passwords con `bcrypt` directo (`hashpw`/`checkpw`).
 
 ### 4.5 Seguridad de datos
@@ -424,7 +424,7 @@ Swagger en `/api/docs`, ReDoc en `/api/redoc`, OpenAPI en `/api/openapi.json`.
    `main.py` con prefijo `/api/<recurso>`.
 4. Agregar `/api/health`, CORS, handler global con CORS, `AuditMiddleware`,
    `lifespan` con scheduler si hay jobs, WebSocket con topics si hay tiempo real.
-5. Scripts `create_admin.py` y `seed_roles.py`; tests con el `conftest.py` de §4.12.
+5. Script `create_admin.py` (siembra roles y crea el admin); tests con el `conftest.py` de §4.12.
 6. **Frontend**: `create-next-app` (TS, Tailwind, App Router, `src/`), `shadcn`
    init y los componentes de la lista en `style.md`; `next.config.js` con
    `output: 'standalone'` y el header no-store de `runtime-config.js`.

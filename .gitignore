@@ -78,3 +78,8 @@ backend/config.demo.yaml
 
 # SSL certificates (generated locally, contain private keys)
 backend/ssl/
+
+# Locales: no se versionan
+cmd.exe.lnk
+frontend/next-env.d.ts
+.claude/settings.local.json
