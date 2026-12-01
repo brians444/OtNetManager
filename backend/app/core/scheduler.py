@@ -14,6 +14,8 @@ from datetime import datetime, timedelta
 import logging
 import platform
 import subprocess
+import threading
+import time
 
 from .database import SessionLocal, engine
 from .config import settings
@@ -43,6 +45,41 @@ def _broadcast_sync(topic: str, message: dict):
 # Global scheduler instance
 scheduler: BackgroundScheduler = None
 
+# Se activa al apagar el backend. Los hilos del executor no son daemon: sin
+# esto, Python espera a que termine la ronda de ping en curso antes de salir
+# (con equipos caidos, cada uno tarda timeout x count segundos).
+_stop_event = threading.Event()
+
+
+class PingInterrupted(Exception):
+  """El backend se esta apagando: el ping se corto y no tiene resultado."""
+
+
+def _run_ping_command(cmd: list, timeout: float) -> tuple:
+  """Corre el ping y devuelve (returncode, stdout). Lo mata si se apaga el
+  backend (PingInterrupted) o si pasa el timeout (TimeoutExpired)."""
+  kwargs = {}
+  if platform.system().lower() == "windows":
+    kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+  proc = subprocess.Popen(
+    cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, **kwargs
+  )
+  deadline = time.monotonic() + timeout
+  try:
+    while True:
+      try:
+        stdout, _ = proc.communicate(timeout=0.25)
+        return proc.returncode, stdout or ""
+      except subprocess.TimeoutExpired:
+        if _stop_event.is_set():
+          raise PingInterrupted()
+        if time.monotonic() >= deadline:
+          raise
+  finally:
+    if proc.poll() is None:
+      proc.kill()
+      proc.communicate()
+
 
 def get_scheduler() -> BackgroundScheduler:
   """Get the global scheduler instance"""
@@ -62,16 +99,10 @@ def ping_host(ip_address: str, timeout: int = 5, count: int = 3) -> tuple[bool, 
     else:
       cmd = ["ping", "-c", str(count), "-W", str(timeout), ip_address]
 
-    result = subprocess.run(
-      cmd,
-      capture_output=True,
-      text=True,
-      timeout=timeout * count + 5
-    )
+    returncode, output = _run_ping_command(cmd, timeout * count + 5)
 
-    if result.returncode == 0:
+    if returncode == 0:
       # Parse latency from output
-      output = result.stdout
       if platform.system().lower() == "windows":
         # Windows: "Average = 5ms"
         for line in output.split('\n'):
@@ -101,6 +132,8 @@ def ping_host(ip_address: str, timeout: int = 5, count: int = 3) -> tuple[bool, 
       return False, None
   except subprocess.TimeoutExpired:
     return False, None
+  except PingInterrupted:
+    raise
   except Exception as e:
     logger.error(f"Error pinging {ip_address}: {e}")
     return False, None
@@ -146,11 +179,16 @@ def ping_all_devices():
     logger.info(f"Pinging {len(interfaces)} interfaces...")
 
     for interface in interfaces:
-      is_online, latency = ping_host(
-        interface.ip_address,
-        timeout=config.ping_timeout_seconds,
-        count=config.ping_count
-      )
+      if _stop_event.is_set():
+        break
+      try:
+        is_online, latency = ping_host(
+          interface.ip_address,
+          timeout=config.ping_timeout_seconds,
+          count=config.ping_count
+        )
+      except PingInterrupted:
+        break  # sin resultado: no se registra como offline
 
       status = "online" if is_online else "offline"
 
@@ -208,7 +246,11 @@ def ping_all_devices():
           alert.resolved_at = datetime.utcnow()
           logger.info(f"Auto-resolved alert for interface {interface.id}")
 
+    # Si se interrumpio, se guarda lo ya medido (cada interfaz es independiente)
     db.commit()
+    if _stop_event.is_set():
+      logger.info("Ping job interrumpido por el apagado del backend")
+      return
     logger.info("Ping job completed")
 
     # Broadcast via WebSocket
@@ -466,6 +508,7 @@ def start_scheduler():
     scheduler = init_scheduler()
 
   if not scheduler.running:
+    _stop_event.clear()
     scheduler.start()
     logger.info("Scheduler started")
 
@@ -473,6 +516,7 @@ def start_scheduler():
 def shutdown_scheduler():
   """Shutdown the scheduler"""
   global scheduler
+  _stop_event.set()
   if scheduler and scheduler.running:
     scheduler.shutdown(wait=False)
     logger.info("Scheduler shutdown")

@@ -288,24 +288,71 @@ def test_acknowledged_alert_resolves_when_back_online(
 ])
 def test_ping_host_parses_latency(monkeypatch, system, stdout, expected):
   monkeypatch.setattr(scheduler_module.platform, "system", lambda: system)
-  monkeypatch.setattr(
-    scheduler_module.subprocess, "run",
-    lambda *a, **k: SimpleNamespace(returncode=0, stdout=stdout),
-  )
+  monkeypatch.setattr(scheduler_module, "_run_ping_command", lambda *a, **k: (0, stdout))
   assert scheduler_module.ping_host("10.0.0.1") == (True, expected)
 
 
 def test_ping_host_offline_and_errors(monkeypatch):
-  monkeypatch.setattr(
-    scheduler_module.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=1, stdout="")
-  )
+  monkeypatch.setattr(scheduler_module, "_run_ping_command", lambda *a, **k: (1, ""))
   assert scheduler_module.ping_host("10.0.0.1") == (False, None)
 
   def timeout(*a, **k):
     raise scheduler_module.subprocess.TimeoutExpired(cmd="ping", timeout=1)
 
-  monkeypatch.setattr(scheduler_module.subprocess, "run", timeout)
+  monkeypatch.setattr(scheduler_module, "_run_ping_command", timeout)
   assert scheduler_module.ping_host("10.0.0.1") == (False, None)
+
+
+# ========== APAGADO ==========
+
+@pytest.fixture()
+def stop_event():
+  scheduler_module._stop_event.clear()
+  yield scheduler_module._stop_event
+  scheduler_module._stop_event.clear()
+
+
+def _slow_command():
+  """Un proceso que tarda mucho, como un ping a un equipo caido."""
+  import sys
+  return [sys.executable, "-c", "import time; time.sleep(30)"]
+
+
+def test_ping_command_is_killed_on_shutdown(stop_event):
+  import threading
+  import time
+
+  threading.Timer(0.3, stop_event.set).start()
+  started = time.monotonic()
+  with pytest.raises(scheduler_module.PingInterrupted):
+    scheduler_module._run_ping_command(_slow_command(), timeout=60)
+  assert time.monotonic() - started < 5
+
+
+def test_ping_command_timeout_kills_process(stop_event):
+  with pytest.raises(scheduler_module.subprocess.TimeoutExpired):
+    scheduler_module._run_ping_command(_slow_command(), timeout=0.5)
+
+
+def test_ping_job_stops_without_marking_offline(
+  db_session, job_env, monitoring_on, device_factory, interface_factory, monkeypatch, stop_event
+):
+  first = interface_factory(device_factory(name="PLC-A").id, ip_address="10.0.0.1")
+  interface_factory(device_factory(name="PLC-B").id, ip_address="10.0.0.2")
+  calls = []
+
+  def _ping(ip, timeout=5, count=3):
+    calls.append(ip)
+    if len(calls) == 1:
+      return True, 1.0
+    stop_event.set()  # Ctrl+C mientras se pinguea el segundo equipo
+    raise scheduler_module.PingInterrupted()
+
+  monkeypatch.setattr(scheduler_module, "ping_host", _ping)
+  _run_ping(db_session)
+
+  rows = db_session.query(DeviceStatusHistory).all()
+  assert [(r.interface_id, r.status) for r in rows] == [(first.id, "online")]
 
 
 # ========== ELECCION DE CONFIG DE ALERTA ==========
