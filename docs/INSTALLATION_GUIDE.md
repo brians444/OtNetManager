@@ -49,11 +49,29 @@ C:\OtNetworkManager\create-admin.bat
 Enter a username, an email and a password of at least 8 characters. Internal
 domains such as `operator@plant.local` are accepted.
 
-### Two-factor authentication (optional)
+### Roles and permissions
+
+Administrators can do everything. Any other user needs a role, assigned under
+*Roles y Permisos* → *Asignar Roles*:
+
+| Role | Can |
+|---|---|
+| `viewer` | Read only. |
+| `operator` | Create and edit devices, manage locations, sectors and installations, acknowledge alerts, ping. Cannot delete devices or change subnets. |
+| `admin` | Everything on devices and subnets, credentials, import/export, scans. |
+
+**A non-admin user without a role can only read.** The roles can be edited, and
+new ones created, from the same page.
+
+### Two-factor authentication
 
 Each user can enable it under **Seguridad** (user menu) by scanning a QR code
 with Google Authenticator, Microsoft Authenticator or a similar app. It works
 without internet; the server clock must be correct (±30 seconds).
+
+To make it **mandatory**, edit a role and tick *Exigir doble factor*. A user
+with that role who has not set it up yet can only open *Seguridad* until they
+do, and cannot disable it afterwards.
 
 Losing the phone never makes the data inaccessible: two-factor only protects
 the sign-in. To get back in:
@@ -131,6 +149,11 @@ What the update does with your data:
 
 > If the key rotation fails, the installer stops before starting anything and
 > nothing is changed. See *TROUBLESHOOTING.md*.
+
+> **Updating an installation from before December 2026:** permissions are now enforced.
+> Non-admin users **without a role become read only**. Before or right after
+> the update, assign them a role (usually `operator`) under *Roles y Permisos*
+> → *Asignar Roles*. Users that already had a role keep it.
 
 ## Changing the server IP
 

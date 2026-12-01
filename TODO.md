@@ -3,15 +3,6 @@
 Pendientes verificados contra el código el 2026-12-01. Lo ya resuelto se quitó
 de esta lista (queda en el historial de git).
 
-## Bugs
-
-- [ ] **Los diálogos de creación rápida disparan el formulario del
-  dispositivo.** `frontend/src/components/location-hierarchy-fields.tsx`: los
-  `<form onSubmit>` de Ubicación/Locación/Instalación no hacen
-  `e.stopPropagation()`. React propaga el submit por el árbol de componentes
-  (también a través del portal del diálogo), así que se envía además un
-  `POST /api/devices` incompleto (422 inofensivo, ensucia red y consola).
-
 ## Funcionalidad incompleta
 
 - [ ] **"Enviar todos a Zabbix" no es una integración con Zabbix.**
@@ -25,27 +16,30 @@ de esta lista (queda en el historial de git).
 - [ ] **Filtros de exportación sin implementar.**
   `backend/app/api/import_export.py`: `# Aquí iría la lógica de filtros` y
   `pass`; la exportación ignora los filtros elegidos.
-- [ ] **Credenciales sin importación.** Se exportan como reporte
-  (`/export/credentials`) pero no figuran en `SUPPORTED_ENTITIES`.
 
 ## Seguridad
 
 - [ ] **Revocación de refresh tokens.** No hay lista negra ni rotación con
   invalidación: un refresh token robado sirve 7 días. Necesita una columna
   (ej. `User.token_version`) y su migración.
-- [ ] **Permisos granulares en el resto de la API.** `require_permission()`
-  solo protege las credenciales (`backend/app/api/devices.py`); lo demás usa
-  admin / no admin. Decidir si alcanza.
-- [ ] **Doble factor obligatorio por rol.** Hoy es opcional por usuario.
 - [ ] **Token del WebSocket en la URL** (`frontend/src/lib/use-websocket.ts`):
   puede quedar en logs de proxies. Riesgo aceptado mientras se sirva por WSS.
+  El WebSocket tampoco aplica el doble factor obligatorio: solo avisa que algo
+  cambió, sin datos.
+- [ ] **Permisos en páginas solo para admins.** Tipos de activo, niveles,
+  switches/VLANs, configuración, usuarios y roles siguen siendo admin / no
+  admin (no usan los permisos por rol). Alcanza mientras esas tareas sean de
+  administradores.
 
 ## Mantenimiento
 
-- [ ] **Dependencias:** `zod` tiene un aviso de seguridad que requiere subir
-  de versión mayor; el resto de `npm audit` es tooling de ESLint.
-- [ ] **Downgrade de migraciones** no se prueba (solo el de `2_4_0`, a mano).
-  Riesgo bajo: el flujo normal nunca hace downgrade.
+- [ ] **`npm audit`**: quedan 7 avisos en herramientas de build y lint
+  (`cross-spawn`, `brace-expansion`, `minimatch`, `picomatch`, `browserslist`,
+  `postcss-selector-parser`, `source-map-js`); no llegan al código que sirve
+  la app. `npm audit fix` (sin `--force`) los resuelve, pero no se aplicó:
+  hay que probar el build y vigilar el error de npm con `edgesOut`.
+- [ ] **Downgrade de migraciones** solo se prueba para `2_4_0` (a mano) y
+  `2_6_0` (test). Riesgo bajo: el flujo normal nunca hace downgrade.
 - [ ] **`react-hooks/set-state-in-effect` desactivada** en
   `frontend/eslint.config.mjs`. La alternativa es reescribir con
   `useSyncExternalStore` los 8 lugares que leen `localStorage` al montar.

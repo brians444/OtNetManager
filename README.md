@@ -70,6 +70,8 @@ A comprehensive web-based platform for managing OT/IT network infrastructure: de
 ### Import/Export
 - CSV import/export for devices with interface data
 - Bulk operations support
+- Device credentials: export to CSV and import the same file back (passwords
+  stored encrypted, never shown in the preview)
 
 ### Network Scan
 - Scan subnets to discover active hosts
@@ -77,10 +79,12 @@ A comprehensive web-based platform for managing OT/IT network infrastructure: de
 
 ### Security & Auth
 - JWT authentication (access tokens 15 min, refresh tokens 7 days)
-- Optional two-factor authentication per user (TOTP: Google/Microsoft
-  Authenticator, works offline), with recovery by another admin or from the
-  server (`reset-2fa.bat`)
-- Role-based access control with granular permissions
+- Two-factor authentication (TOTP: Google/Microsoft Authenticator, works
+  offline), optional per user or required per role, with recovery by another
+  admin or from the server (`reset-2fa.bat`)
+- Role-based permissions enforced by the API: viewer (read only), operator
+  (create and edit devices, locations, alerts) and admin. Non-admin users
+  without a role can only read
 - User management with admin/operator roles
 - Rate limiting (100 req/min)
 - CORS configured for frontend origin
@@ -338,10 +342,11 @@ OtNetworkManager/
 ## Security
 
 - JWT access tokens expire after 15 minutes with automatic refresh
-- Optional TOTP two-factor authentication; the secret is stored encrypted and
-  each code is accepted only once
+- TOTP two-factor authentication, optional or required per role; the secret is
+  stored encrypted and each code is accepted only once
 - Device credentials encrypted with Fernet (AES-128-CBC + HMAC-SHA256); key rotation with `backend/rotate_encryption_key.py`
-- Role-based access control with configurable permissions
+- Role-based permissions checked on every write in the API (the interface also
+  hides the actions a user cannot perform)
 - Audit trail for all data modifications
 - Rate limiting: 100 requests per minute
 - CORS restricted to configured origins
