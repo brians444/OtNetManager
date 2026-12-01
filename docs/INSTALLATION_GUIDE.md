@@ -218,7 +218,7 @@ nobody else can fake their address. `config.yaml` is kept on updates.
 
 1. Open `https://<proxy-host>/runtime-config.js`. It must show
    `apiUrl: "https://<proxy-host>"`.
-2. Open `https://<proxy-host>`. The login page shows the version (`v2.0.0`)
+2. Open `https://<proxy-host>`. The login page shows the version (for example `v2.0.1`)
    when it reaches the backend.
 3. Sign in and open *Auditoría*. The login entry must show the user's IP, not
    the proxy's.
