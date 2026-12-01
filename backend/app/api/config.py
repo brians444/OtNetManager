@@ -500,6 +500,10 @@ def resync_dual_write(
     )
 
     try:
+        # Primero el esquema: si la secundaria quedo en una revision vieja
+        # (ej. se actualizo la app), la copia y el espejo fallarian por
+        # columnas faltantes.
+        _run_alembic_upgrade(target_url)
         tables = _copy_all_data(source_url, target_url)
     except Exception as e:
         raise HTTPException(

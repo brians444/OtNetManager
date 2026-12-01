@@ -76,6 +76,46 @@ def test_alembic_chain_matches_models(tmp_path, monkeypatch):
   assert created == set(Base.metadata.tables)
 
 
+def _alembic_upgrade_with(monkeypatch, primary, secondary_url):
+  """Corre `alembic upgrade head` como install.bat, con config.yaml simulado:
+  base primaria y, opcionalmente, una secundaria de escritura dual."""
+  from types import SimpleNamespace
+
+  from alembic import command
+  from alembic.config import Config
+
+  from app.core.config import settings
+
+  secondary = SimpleNamespace(enabled=True, url=secondary_url) if secondary_url else None
+  monkeypatch.setattr(settings, "database", SimpleNamespace(url=_sqlite_url(primary), secondary=secondary))
+  monkeypatch.delenv("ALEMBIC_OVERRIDE_DATABASE_URL", raising=False)
+  monkeypatch.chdir(BACKEND_DIR)
+  command.upgrade(Config("alembic.ini"), "head")
+
+
+def _revision(path):
+  with create_engine(_sqlite_url(path)).connect() as conn:
+    return conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+
+
+def test_alembic_upgrade_also_migrates_dual_write_secondary(tmp_path, monkeypatch):
+  """Si la secundaria queda en una revision vieja, cada escritura a una
+  columna nueva falla en el espejo (ej. users.totp_last_step)."""
+  primary, secondary = tmp_path / "primaria.db", tmp_path / "secundaria.db"
+  _alembic_upgrade_with(monkeypatch, primary, _sqlite_url(secondary))
+
+  assert _revision(secondary) == _revision(primary)
+  columns = {c["name"] for c in inspect(create_engine(_sqlite_url(secondary))).get_columns("users")}
+  assert {"totp_secret", "totp_enabled", "totp_last_step"} <= columns
+
+
+def test_alembic_upgrade_survives_unreachable_secondary(tmp_path, monkeypatch):
+  primary = tmp_path / "primaria.db"
+  unreachable = _sqlite_url(tmp_path / "no-existe" / "secundaria.db")
+  _alembic_upgrade_with(monkeypatch, primary, unreachable)
+  assert _revision(primary) is not None
+
+
 # ========== MIGRACION ==========
 
 def test_migrate_to_same_type_rejected(client, admin_headers, isolated_config):
@@ -160,7 +200,9 @@ def test_dual_write_full_cycle(client, admin_headers, isolated_config, fake_migr
 
   resync = client.post("/api/config/database/dual-write/resync", headers=admin_headers)
   assert resync.status_code == 200
-  assert fake_migration[-1][0] == "copy"
+  # resync actualiza primero el esquema de la secundaria y despues copia
+  assert [c[0] for c in fake_migration[-2:]] == ["alembic", "copy"]
+  assert fake_migration[-2][1] == fake_migration[-1][2]
 
   cutover = client.post("/api/config/database/cutover", headers=admin_headers)
   assert cutover.status_code == 200
