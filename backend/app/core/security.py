@@ -15,6 +15,9 @@ def get_password_hash(password: str) -> str:
 # de acceso en cualquier endpoint y el vencimiento corto no protegeria nada.
 ACCESS_TOKEN_TYPE = "access"
 REFRESH_TOKEN_TYPE = "refresh"
+# Paso intermedio del login con doble factor: solo sirve para /login/2fa
+TWO_FACTOR_TOKEN_TYPE = "2fa"
+TWO_FACTOR_TOKEN_MINUTES = 5
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
   to_encode = {**data, "type": ACCESS_TOKEN_TYPE}
@@ -32,6 +35,11 @@ def create_refresh_token(data: dict) -> str:
   to_encode.update({"exp": expire})
   encoded_jwt = jwt.encode(to_encode, settings.security.jwt.secret_key, algorithm=settings.security.jwt.algorithm)
   return encoded_jwt
+
+def create_two_factor_token(user_id: int) -> str:
+  expire = datetime.now(timezone.utc) + timedelta(minutes=TWO_FACTOR_TOKEN_MINUTES)
+  to_encode = {"sub": str(user_id), "type": TWO_FACTOR_TOKEN_TYPE, "exp": expire}
+  return jwt.encode(to_encode, settings.security.jwt.secret_key, algorithm=settings.security.jwt.algorithm)
 
 def decode_token(token: str, expected_type: Optional[str] = None) -> Optional[dict]:
   """Decodifica y valida el JWT. Con expected_type, ademas exige ese tipo de

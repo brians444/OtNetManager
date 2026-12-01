@@ -49,6 +49,28 @@ C:\OtNetworkManager\create-admin.bat
 Enter a username, an email and a password of at least 8 characters. Internal
 domains such as `operator@plant.local` are accepted.
 
+### Two-factor authentication (optional)
+
+Each user can enable it under **Seguridad** (user menu) by scanning a QR code
+with Google Authenticator, Microsoft Authenticator or a similar app. It works
+without internet; the server clock must be correct (±30 seconds).
+
+Losing the phone never makes the data inaccessible: two-factor only protects
+the sign-in. To get back in:
+
+1. **Another administrator** removes it from *Usuarios* (shield button on the
+   user's row).
+2. **From the server**, when no other administrator is available:
+
+   ```bat
+   C:\OtNetworkManager\reset-2fa.bat <username>
+   ```
+
+3. `create-admin.bat` still creates a new administrator from the server.
+
+Keep at least two administrators: the *Usuarios* page warns when there is only
+one.
+
 ## 3. Start the application
 
 | Method | Command | When to use it |

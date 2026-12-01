@@ -1,5 +1,6 @@
 """Rotacion de security.encryption.key: vuelve a cifrar las credenciales de
-los equipos con una clave nueva y la guarda en config.yaml.
+los equipos y los secretos de doble factor con una clave nueva y la guarda en
+config.yaml.
 
 La usa backend/rotate_encryption_key.py (a mano o desde install.bat al
 actualizar una instalacion con clave debil)."""
@@ -14,7 +15,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy.orm import Session
 
 from app.core.security import derive_fernet_key
-from app.models.user import Credential
+from app.models.user import Credential, User
 
 # Linea "key: ..." dentro del bloque "encryption:" de config.yaml
 _KEY_LINE = re.compile(r'(?m)^(\s*encryption:\s*\n\s+key:\s*)(["\']?)(.*?)\2\s*$')
@@ -38,9 +39,9 @@ def _replace_key(config_text: str, new_key: str) -> str:
 def rotate_encryption_key(
   db: Session, config_path: Path, new_key: Optional[str] = None
 ) -> int:
-  """Re-cifra todas las credenciales y escribe la clave nueva. Todo o nada:
-  si alguna credencial no se puede descifrar con la clave actual, no cambia
-  nada. Devuelve cuantas credenciales se re-cifraron."""
+  """Re-cifra todas las credenciales y los secretos TOTP y escribe la clave
+  nueva. Todo o nada: si algun dato no se puede descifrar con la clave actual,
+  no cambia nada. Devuelve cuantas credenciales se re-cifraron."""
   config_text = config_path.read_text(encoding="utf-8")
   old_key = read_encryption_key(config_text)
   new_key = new_key or secrets.token_urlsafe(32)
@@ -56,11 +57,32 @@ def rotate_encryption_key(
       failed.append(cred.id)
       continue
     cred.password = new_cipher.encrypt(plaintext).decode()
-  if failed:
+
+  failed_users = []
+  for user in db.query(User).filter(User.totp_secret.isnot(None)).all():
+    try:
+      plaintext = old_cipher.decrypt(user.totp_secret.encode())
+    except InvalidToken:
+      if user.totp_enabled:
+        failed_users.append(user.username)
+      else:
+        user.totp_secret = None  # alta a medias que ya no sirve: se descarta
+      continue
+    user.totp_secret = new_cipher.encrypt(plaintext).decode()
+
+  if failed or failed_users:
     db.rollback()
+    problems = []
+    if failed:
+      problems.append(f"{len(failed)} credencial(es) (ids {failed[:10]})")
+    if failed_users:
+      problems.append(
+        f"el doble factor de {', '.join(failed_users[:10])} "
+        "(se puede quitar con reset-2fa.bat)"
+      )
     raise KeyRotationError(
-      f"{len(failed)} credencial(es) no se pudieron descifrar con la clave actual "
-      f"(ids {failed[:10]}): no se cambio nada"
+      f"No se pudo descifrar con la clave actual: {'; '.join(problems)}. "
+      "No se cambio nada"
     )
 
   # config primero (con copia): si el commit falla, se restaura la copia

@@ -131,7 +131,7 @@ REM  5. Copiar scripts de control
 REM ============================================================
 echo [5/5] Instalando scripts...
 if not exist "%INSTALL_DIR%\logs" mkdir "%INSTALL_DIR%\logs"
-for %%f in (start-backend.bat stop-backend.bat install-service-backend.bat create-admin.bat init-db.bat migrate-db.bat) do (
+for %%f in (start-backend.bat stop-backend.bat install-service-backend.bat create-admin.bat reset-2fa.bat init-db.bat migrate-db.bat) do (
     copy "%BUNDLE_DIR%\scripts\%%f" "%INSTALL_DIR%\%%f" >nul
 )
 if exist "%BUNDLE_DIR%\docs" (

@@ -5,24 +5,27 @@ from datetime import timedelta
 from typing import List
 from ..core.database import get_db
 from ..crud.crud import get_user_by_username, get_user, get_user_by_email, create_user, get_users, delete_user
-from ..schemas.schemas import Token, UserCreate, UserUpdate, UserResponse
-from ..core.security import create_access_token, create_refresh_token, verify_password, get_password_hash
+from ..schemas.schemas import (
+  Token, UserCreate, UserUpdate, UserResponse, LoginResponse, TwoFactorLogin,
+  TwoFactorCode, TwoFactorSetup,
+)
+from ..core.security import (
+  create_access_token, create_refresh_token, verify_password, get_password_hash,
+  create_two_factor_token, decode_token, TWO_FACTOR_TOKEN_TYPE,
+)
 from ..core.config import settings
 from ..core.deps import get_current_active_user, get_current_admin_user
 from ..core.rate_limit import limiter
+from ..core import totp, two_factor
+from ..core.two_factor import TwoFactorUnavailable
 
 router = APIRouter()
 
-@router.post("/login", response_model=Token)
-@limiter.limit("10/minute")
-def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
-  user = get_user_by_username(db, username=form_data.username)
-  if not user or not verify_password(form_data.password, user.hashed_password):
-    raise HTTPException(
-      status_code=status.HTTP_401_UNAUTHORIZED,
-      detail="Incorrect username or password",
-      headers={"WWW-Authenticate": "Bearer"},
-    )
+# El frontend reconoce este detalle para explicar como recuperar el acceso
+TWO_FACTOR_UNAVAILABLE = "two_factor_unavailable"
+
+
+def _session_tokens(user) -> dict:
   access_token_expires = timedelta(minutes=settings.security.jwt.access_token_expire_minutes)
   access_token = create_access_token(
     data={"sub": str(user.id)}, expires_delta=access_token_expires
@@ -33,6 +36,138 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
     "refresh_token": refresh_token,
     "token_type": "bearer"
   }
+
+
+def _check_code_or_raise(user, code: str) -> bool:
+  try:
+    return two_factor.check_code(user, code)
+  except TwoFactorUnavailable:
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TWO_FACTOR_UNAVAILABLE)
+
+
+@router.post("/login", response_model=LoginResponse)
+@limiter.limit("10/minute")
+def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+  user = get_user_by_username(db, username=form_data.username)
+  if not user or not verify_password(form_data.password, user.hashed_password):
+    raise HTTPException(
+      status_code=status.HTTP_401_UNAUTHORIZED,
+      detail="Incorrect username or password",
+      headers={"WWW-Authenticate": "Bearer"},
+    )
+  if user.totp_enabled:
+    # La contrasena es correcta, pero la sesion se entrega recien con el codigo
+    return {
+      "two_factor_required": True,
+      "two_factor_token": create_two_factor_token(user.id),
+    }
+  return _session_tokens(user)
+
+
+@router.post("/login/2fa", response_model=Token)
+@limiter.limit("10/minute")
+def login_two_factor(request: Request, body: TwoFactorLogin, db: Session = Depends(get_db)):
+  invalid = HTTPException(
+    status_code=status.HTTP_401_UNAUTHORIZED,
+    detail="Invalid two-factor code",
+    headers={"WWW-Authenticate": "Bearer"},
+  )
+  payload = decode_token(body.two_factor_token, expected_type=TWO_FACTOR_TOKEN_TYPE)
+  if payload is None or payload.get("sub") is None:
+    raise invalid
+  user = get_user(db, user_id=int(payload["sub"]))
+  if user is None or not user.is_active or not user.totp_enabled:
+    raise invalid
+  if not _check_code_or_raise(user, body.code):
+    raise invalid
+  db.commit()  # guarda el paso usado: el mismo codigo no sirve dos veces
+  return _session_tokens(user)
+
+
+# ========== DOBLE FACTOR (propio) ==========
+
+@router.post("/2fa/setup", response_model=TwoFactorSetup)
+def setup_two_factor(
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_active_user),
+):
+  """Genera el secreto para escanear. No activa nada hasta /2fa/enable."""
+  if current_user.totp_enabled:
+    raise HTTPException(status_code=400, detail="El doble factor ya está activo")
+  secret = two_factor.start_setup(current_user)
+  db.commit()
+  return TwoFactorSetup(
+    secret=secret, otpauth_uri=totp.provisioning_uri(secret, current_user.username)
+  )
+
+
+@router.post("/2fa/enable", response_model=UserResponse)
+def enable_two_factor(
+  request: Request,
+  body: TwoFactorCode,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_active_user),
+):
+  """Confirma el alta con un codigo de la app: asi se sabe que el telefono
+  quedo bien configurado antes de exigirlo en el login."""
+  if current_user.totp_enabled:
+    raise HTTPException(status_code=400, detail="El doble factor ya está activo")
+  if not current_user.totp_secret:
+    raise HTTPException(status_code=400, detail="Primero generá el código QR")
+  if not _check_code_or_raise(current_user, body.code):
+    raise HTTPException(status_code=400, detail="Código incorrecto")
+  current_user.totp_enabled = True
+  two_factor.audit(db, "2FA_ENABLE", current_user, current_user, request)
+  db.commit()
+  db.refresh(current_user)
+  return current_user
+
+
+@router.post("/2fa/disable", response_model=UserResponse)
+def disable_two_factor(
+  request: Request,
+  body: TwoFactorCode,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_active_user),
+):
+  """Desactiva el propio doble factor; pide un codigo vigente para que una
+  sesion abierta y descuidada no alcance para quitarlo."""
+  if not current_user.totp_enabled:
+    raise HTTPException(status_code=400, detail="El doble factor no está activo")
+  if not _check_code_or_raise(current_user, body.code):
+    raise HTTPException(status_code=400, detail="Código incorrecto")
+  two_factor.disable(current_user)
+  two_factor.audit(db, "2FA_DISABLE", current_user, current_user, request)
+  db.commit()
+  db.refresh(current_user)
+  return current_user
+
+
+@router.post("/2fa/reset/{user_id}", response_model=UserResponse)
+def reset_two_factor(
+  user_id: int,
+  request: Request,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_admin_user),
+):
+  """Recuperacion: un administrador quita el doble factor de otro usuario
+  (p. ej. perdio el telefono). El usuario entra con su contrasena y puede
+  volver a activarlo."""
+  if user_id == current_user.id:
+    raise HTTPException(
+      status_code=400,
+      detail="Para tu propio usuario usá Desactivar, con un código de la app",
+    )
+  db_user = get_user(db, user_id=user_id)
+  if db_user is None:
+    raise HTTPException(status_code=404, detail="User not found")
+  had_two_factor = db_user.totp_enabled
+  two_factor.disable(db_user)
+  if had_two_factor:
+    two_factor.audit(db, "2FA_RESET", db_user, current_user, request)
+  db.commit()
+  db.refresh(db_user)
+  return db_user
 
 @router.post("/refresh", response_model=Token)
 def refresh_token(refresh_token: str = Form(...), db: Session = Depends(get_db)):

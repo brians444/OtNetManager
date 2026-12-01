@@ -11,6 +11,12 @@ class User(Base):
   hashed_password = Column(String(255), nullable=False)
   is_active = Column(Boolean, default=True)
   is_admin = Column(Boolean, default=False)
+  # Doble factor (TOTP). El secreto se guarda cifrado con la clave Fernet de
+  # config.yaml; existe sin totp_enabled mientras el usuario lo esta activando.
+  totp_secret = Column(Text, nullable=True)
+  totp_enabled = Column(Boolean, nullable=False, default=False, server_default="0")
+  # Ultimo paso de 30 s usado: impide reutilizar un codigo ya aceptado
+  totp_last_step = Column(Integer, nullable=True)
   created_at = Column(DateTime, server_default=func.now())
   updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 

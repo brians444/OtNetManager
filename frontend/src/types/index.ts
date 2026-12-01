@@ -4,6 +4,7 @@ export interface User {
   email: string;
   is_active: boolean;
   is_admin: boolean;
+  totp_enabled: boolean;
   created_at: string;
 }
 
@@ -11,6 +12,16 @@ export interface Token {
   access_token: string;
   refresh_token: string;
   token_type: string;
+}
+
+// /login: con doble factor activo no trae la sesion, sino el paso intermedio
+export type LoginResponse =
+  | (Token & { two_factor_required: false })
+  | { two_factor_required: true; two_factor_token: string };
+
+export interface TwoFactorSetup {
+  secret: string;
+  otpauth_uri: string;
 }
 
 export interface Credential {

@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CheckCircle2, XCircle, Loader2, RefreshCw, ExternalLink } from "lucide-react";
+import { CheckCircle2, XCircle, Loader2, RefreshCw, ExternalLink, ShieldCheck } from "lucide-react";
 import { getApiUrl } from "@/lib/config";
+import { Token } from "@/types";
 
 type ConnectionStatus = "checking" | "ok" | "error";
 
@@ -21,6 +22,9 @@ export default function LoginPage() {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("checking");
   const [backendVersion, setBackendVersion] = useState<string>("");
   const [dbStatus, setDbStatus] = useState<string>("");
+  // Paso 2 del login cuando el usuario tiene doble factor
+  const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null);
+  const [code, setCode] = useState("");
 
   const checkConnection = useCallback(async () => {
     setConnectionStatus("checking");
@@ -52,12 +56,21 @@ export default function LoginPage() {
     checkConnection();
   }, [checkConnection]);
 
+  const startSession = (data: Token) => {
+    localStorage.setItem("access_token", data.access_token);
+    localStorage.setItem("refresh_token", data.refresh_token);
+    window.location.href = "/devices";
+  };
+
   const loginMutation = useMutation({
     mutationFn: () => authService.login(username, password),
     onSuccess: (data) => {
-      localStorage.setItem("access_token", data.access_token);
-      localStorage.setItem("refresh_token", data.refresh_token);
-      window.location.href = "/devices";
+      if (data.two_factor_required) {
+        setTwoFactorToken(data.two_factor_token);
+        setCode("");
+        return;
+      }
+      startSession(data);
     },
     onError: (err: any) => {
       if (!err.response) {
@@ -72,10 +85,41 @@ export default function LoginPage() {
     },
   });
 
+  const twoFactorMutation = useMutation({
+    mutationFn: () => authService.loginTwoFactor(twoFactorToken ?? "", code.replace(/\s/g, "")),
+    onSuccess: startSession,
+    onError: (err: any) => {
+      setCode("");
+      if (!err.response) {
+        setConnectionStatus("error");
+        setError(t("login.networkError"));
+      } else if (err.response.data?.detail === "two_factor_unavailable") {
+        setError(t("login.twoFactorUnavailable"));
+      } else if (err.response.status === 401 || err.response.status === 422) {
+        setError(t("login.invalidCode"));
+      } else {
+        setError(t("login.serverError").replace("{status}", String(err.response.status)));
+      }
+    },
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     loginMutation.mutate();
+  };
+
+  const handleTwoFactorSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    twoFactorMutation.mutate();
+  };
+
+  const backToPassword = () => {
+    setTwoFactorToken(null);
+    setCode("");
+    setPassword("");
+    setError("");
   };
 
   return (
@@ -86,6 +130,47 @@ export default function LoginPage() {
           <CardDescription>{t("login.subtitle")}</CardDescription>
         </CardHeader>
         <CardContent>
+          {twoFactorToken ? (
+          <form onSubmit={handleTwoFactorSubmit} className="space-y-4">
+            <div className="flex items-start gap-2">
+              <ShieldCheck className="h-5 w-5 text-primary flex-shrink-0 mt-0.5" />
+              <div>
+                <p className="font-medium">{t("login.twoFactorTitle")}</p>
+                <p className="text-sm text-muted-foreground">{t("login.twoFactorPrompt")}</p>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="code">{t("login.twoFactorCode")}</Label>
+              <Input
+                id="code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                maxLength={7}
+                placeholder="123456"
+                className="text-center text-lg tracking-[0.4em] font-mono"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, ""))}
+                required
+                disabled={twoFactorMutation.isPending}
+              />
+            </div>
+            {error && <p className="text-destructive text-sm">{error}</p>}
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={backToPassword} disabled={twoFactorMutation.isPending}>
+                {t("login.back")}
+              </Button>
+              <Button
+                type="submit"
+                className="flex-1"
+                disabled={twoFactorMutation.isPending || code.replace(/\s/g, "").length < 6}
+              >
+                {twoFactorMutation.isPending ? t("login.verifying") : t("login.verify")}
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">{t("login.lostDevice")}</p>
+          </form>
+          ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="username">{t("login.username")}</Label>
@@ -118,6 +203,7 @@ export default function LoginPage() {
               {loginMutation.isPending ? t("login.signingIn") : t("login.signIn")}
             </Button>
           </form>
+          )}
 
           {/* Connection Status */}
           <div className="mt-4 pt-4 border-t space-y-2">

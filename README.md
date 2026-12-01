@@ -77,6 +77,9 @@ A comprehensive web-based platform for managing OT/IT network infrastructure: de
 
 ### Security & Auth
 - JWT authentication (access tokens 15 min, refresh tokens 7 days)
+- Optional two-factor authentication per user (TOTP: Google/Microsoft
+  Authenticator, works offline), with recovery by another admin or from the
+  server (`reset-2fa.bat`)
 - Role-based access control with granular permissions
 - User management with admin/operator roles
 - Rate limiting (100 req/min)
@@ -266,7 +269,8 @@ OtNetworkManager/
 │   ├── stop.bat                 # Stop all services
 │   ├── install-service.bat      # Register as Windows services (NSSM)
 │   ├── uninstall-service.bat    # Remove Windows services
-│   └── create-admin.bat         # Create admin user
+│   ├── create-admin.bat         # Create admin user
+│   └── reset-2fa.bat            # Remove a user's two-factor (lost phone)
 ├── docs/                  # Offline deployment documentation
 │   ├── INSTALLATION_GUIDE.md
 │   ├── TROUBLESHOOTING.md
@@ -277,6 +281,8 @@ OtNetworkManager/
 ## Security
 
 - JWT access tokens expire after 15 minutes with automatic refresh
+- Optional TOTP two-factor authentication; the secret is stored encrypted and
+  each code is accepted only once
 - Device credentials encrypted with Fernet (AES-128-CBC + HMAC-SHA256); key rotation with `backend/rotate_encryption_key.py`
 - Role-based access control with configurable permissions
 - Audit trail for all data modifications

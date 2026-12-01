@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
-import { Plus, Trash2, Edit } from "lucide-react";
+import { Plus, Trash2, Edit, ShieldCheck, ShieldOff, AlertTriangle } from "lucide-react";
 import { useTranslation } from "@/i18n/i18n-provider";
 import { AdminGuard } from "@/components/admin-guard";
 
@@ -75,6 +75,18 @@ function UsersPageContent() {
     }
   };
 
+  const handleResetTwoFactor = async (user: User) => {
+    if (!confirm(t("users.confirmResetTwoFactor").replace("{user}", user.username))) return;
+    try {
+      await authService.resetTwoFactor(user.id);
+      queryClient.invalidateQueries({ queryKey: ["users"] });
+    } catch (error) {
+      alert("Error al quitar el doble factor");
+    }
+  };
+
+  const activeAdmins = users?.filter((u) => u.is_admin && u.is_active).length ?? 0;
+
   const handleDelete = async (id: number) => {
     if (confirm(t("users.confirmDelete"))) {
       try {
@@ -105,6 +117,13 @@ function UsersPageContent() {
           </div>
         </div>
 
+        {currentUser?.is_admin && activeAdmins === 1 && (
+          <div className="mb-4 flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+            <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+            <span>{t("users.singleAdminWarning")}</span>
+          </div>
+        )}
+
         <div className="border rounded-md overflow-hidden">
         <Table className={tableStyles[tableStyle].tableClass}>
           <TableHeader>
@@ -113,6 +132,7 @@ function UsersPageContent() {
               <TableHead className={tableStyles[tableStyle].cellClass}>{t("users.email")}</TableHead>
               <TableHead className={tableStyles[tableStyle].cellClass}>{t("common.status")}</TableHead>
               <TableHead className={tableStyles[tableStyle].cellClass}>{t("common.admin")}</TableHead>
+              <TableHead className={tableStyles[tableStyle].cellClass}>{t("users.twoFactor")}</TableHead>
               <TableHead className={tableStyles[tableStyle].cellClass}>{t("common.created")}</TableHead>
               <TableHead className={`text-right ${tableStyles[tableStyle].cellClass}`}>{t("common.actions")}</TableHead>
             </TableRow>
@@ -124,6 +144,17 @@ function UsersPageContent() {
                 <TableCell className={tableStyles[tableStyle].cellClass}>{user.email}</TableCell>
                 <TableCell className={tableStyles[tableStyle].cellClass}>{user.is_active ? t("common.active") : t("common.inactive")}</TableCell>
                 <TableCell className={tableStyles[tableStyle].cellClass}>{user.is_admin ? t("common.yes") : t("common.no")}</TableCell>
+                <TableCell className={tableStyles[tableStyle].cellClass}>
+                  {user.totp_enabled ? (
+                    <span className="inline-flex items-center gap-1 text-green-700 dark:text-green-400">
+                      <ShieldCheck className="h-3.5 w-3.5" />{t("common.yes")}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                      <ShieldOff className="h-3.5 w-3.5" />{t("common.no")}
+                    </span>
+                  )}
+                </TableCell>
                 <TableCell className={tableStyles[tableStyle].cellClass}>{user.created_at ? new Date(user.created_at).toLocaleDateString() : "-"}</TableCell>
                 <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                   <div className="flex gap-2 justify-end">
@@ -131,6 +162,17 @@ function UsersPageContent() {
                     {(currentUser?.is_admin || currentUser?.id === user.id) && (
                       <Button size="sm" variant="outline" onClick={() => handleEdit(user)}>
                         <Edit className="h-3 w-3" />
+                      </Button>
+                    )}
+                    {/* Recuperacion: quitar el doble factor de otro usuario */}
+                    {currentUser?.is_admin && currentUser?.id !== user.id && user.totp_enabled && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        title={t("users.resetTwoFactor")}
+                        onClick={() => handleResetTwoFactor(user)}
+                      >
+                        <ShieldOff className="h-3 w-3" />
                       </Button>
                     )}
                     {/* Show delete button only for admins and not for themselves */}

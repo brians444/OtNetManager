@@ -54,6 +54,7 @@ class UserResponse(BaseModel):
   id: int
   is_active: bool
   is_admin: bool
+  totp_enabled: bool = False
   created_at: Optional[UTCDatetime] = None
 
   class Config:
@@ -63,6 +64,26 @@ class Token(BaseModel):
   access_token: str
   refresh_token: str
   token_type: str = "bearer"
+
+class LoginResponse(BaseModel):
+  """Respuesta de /login. Con doble factor activo no trae los tokens de
+  sesion sino two_factor_token, que se canjea en /login/2fa con el codigo."""
+  access_token: Optional[str] = None
+  refresh_token: Optional[str] = None
+  token_type: str = "bearer"
+  two_factor_required: bool = False
+  two_factor_token: Optional[str] = None
+
+class TwoFactorLogin(BaseModel):
+  two_factor_token: str
+  code: str = Field(..., min_length=6, max_length=8)
+
+class TwoFactorCode(BaseModel):
+  code: str = Field(..., min_length=6, max_length=8)
+
+class TwoFactorSetup(BaseModel):
+  secret: str
+  otpauth_uri: str
 
 class TokenPayload(BaseModel):
   sub: Optional[int] = None

@@ -60,6 +60,7 @@ xcopy "%ROOT%backend\alembic\*" "%BUNDLE_DIR%\app\backend\alembic\" /E /I /Q /Y 
 copy "%ROOT%backend\alembic.ini" "%BUNDLE_DIR%\app\backend\alembic.ini" >nul
 copy "%ROOT%backend\requirements.txt" "%BUNDLE_DIR%\app\backend\requirements.txt" >nul
 copy "%ROOT%backend\create_admin.py" "%BUNDLE_DIR%\app\backend\create_admin.py" >nul
+copy "%ROOT%backend\reset_2fa.py" "%BUNDLE_DIR%\app\backend\reset_2fa.py" >nul
 copy "%ROOT%backend\generate_cert.py" "%BUNDLE_DIR%\app\backend\generate_cert.py" >nul
 copy "%ROOT%backend\rotate_encryption_key.py" "%BUNDLE_DIR%\app\backend\rotate_encryption_key.py" >nul
 
@@ -70,6 +71,7 @@ copy "%ROOT%scripts\stop.bat" "%BUNDLE_DIR%\scripts\stop.bat" >nul
 copy "%ROOT%scripts\install-service.bat" "%BUNDLE_DIR%\scripts\install-service.bat" >nul
 copy "%ROOT%scripts\uninstall-service.bat" "%BUNDLE_DIR%\scripts\uninstall-service.bat" >nul
 copy "%ROOT%scripts\create-admin.bat" "%BUNDLE_DIR%\scripts\create-admin.bat" >nul
+copy "%ROOT%scripts\reset-2fa.bat" "%BUNDLE_DIR%\scripts\reset-2fa.bat" >nul
 copy "%ROOT%scripts\init-db.bat" "%BUNDLE_DIR%\scripts\init-db.bat" >nul
 copy "%ROOT%scripts\migrate-db.bat" "%BUNDLE_DIR%\scripts\migrate-db.bat" >nul
 copy "%ROOT%scripts\set-backend-url.bat" "%BUNDLE_DIR%\scripts\set-backend-url.bat" >nul

@@ -21,7 +21,8 @@
     "expand": "Expandir",
     "collapse": "Colapsar",
     "appName": "OT Network Manager",
-    "appShortName": "OT NetMan"
+    "appShortName": "OT NetMan",
+    "security": "Seguridad"
   },
   "common": {
     "save": "Guardar",
@@ -87,7 +88,16 @@
     "serverError": "Error del servidor ({status}). Revisa los logs del backend.",
     "retryConnection": "Reintentar conexión",
     "openApiDocs": "Abrir API",
-    "sslHint": "Si el backend usa HTTPS con certificado autofirmado, primero abre el enlace 'Abrir API' en el navegador y acepta el certificado."
+    "sslHint": "Si el backend usa HTTPS con certificado autofirmado, primero abre el enlace 'Abrir API' en el navegador y acepta el certificado.",
+    "twoFactorTitle": "Verificación en dos pasos",
+    "twoFactorPrompt": "Ingresá el código de 6 dígitos de tu app de autenticación.",
+    "twoFactorCode": "Código",
+    "verify": "Verificar",
+    "verifying": "Verificando...",
+    "invalidCode": "Código incorrecto o vencido. Si pasaron más de 5 minutos, volvé e ingresá la contraseña de nuevo.",
+    "back": "Volver",
+    "lostDevice": "¿Perdiste el teléfono? Otro administrador puede quitar tu doble factor desde Usuarios. Si no hay otro, ejecutá reset-2fa.bat en el servidor.",
+    "twoFactorUnavailable": "Este servidor no puede verificar tu doble factor (cambió la clave de cifrado de config.yaml). Pedí a otro administrador que lo quite desde Usuarios, o ejecutá reset-2fa.bat en el servidor."
   },
   "dashboard": {
     "title": "Dashboard",
@@ -303,7 +313,11 @@
     "newPassword": "Nueva Contraseña (opcional)",
     "newPasswordHint": "Dejar en blanco para no cambiar",
     "isAdmin": "Administrador",
-    "confirmDelete": "¿Estás seguro de eliminar este usuario?"
+    "confirmDelete": "¿Estás seguro de eliminar este usuario?",
+    "twoFactor": "Doble factor",
+    "resetTwoFactor": "Quitar doble factor",
+    "confirmResetTwoFactor": "¿Quitar el doble factor de {user}? Va a poder entrar solo con la contraseña hasta que lo vuelva a activar.",
+    "singleAdminWarning": "Hay un solo administrador activo. Si pierde el teléfono con el doble factor, la única forma de recuperar el acceso es ejecutar reset-2fa.bat en el servidor. Conviene tener al menos dos administradores."
   },
   "audit": {
     "title": "Auditoría",
@@ -659,5 +673,28 @@
     "title": "Idioma",
     "es": "Español",
     "en": "English"
+  },
+  "security": {
+    "title": "Seguridad",
+    "twoFactorTitle": "Doble factor (TOTP)",
+    "twoFactorDescription": "Además de la contraseña, el ingreso pide un código de 6 dígitos de una app como Google Authenticator o Microsoft Authenticator. Funciona sin internet.",
+    "active": "Activo",
+    "inactive": "Inactivo",
+    "enable": "Activar doble factor",
+    "step1": "Abrí la app de autenticación en el teléfono y agregá una cuenta nueva.",
+    "step2": "Escaneá el código QR, o cargá la clave a mano.",
+    "step3": "Ingresá el código de 6 dígitos que muestra la app para confirmar.",
+    "qrAlt": "Código QR para la app de autenticación",
+    "manualEntry": "Si no podés escanear, cargá esta clave (tipo: basada en tiempo):",
+    "codeLabel": "Código de la app",
+    "confirm": "Confirmar y activar",
+    "disableHint": "Para desactivarlo, ingresá un código actual de la app.",
+    "disable": "Desactivar doble factor",
+    "invalidCode": "Código incorrecto. Revisá que la hora del teléfono sea la correcta.",
+    "genericError": "No se pudo completar la operación. Intentá de nuevo.",
+    "recoveryTitle": "Si perdés el teléfono",
+    "recoveryDescription": "Tus datos no se pierden: el doble factor solo protege el ingreso. Para volver a entrar:",
+    "recoveryAdmin": "Otro administrador quita tu doble factor desde Usuarios. Entrás con tu contraseña y lo volvés a activar.",
+    "recoveryServer": "Si no hay otro administrador disponible, en el servidor ejecutá:"
   }
 }

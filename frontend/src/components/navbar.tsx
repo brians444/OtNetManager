@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Globe, Home, Server, Network, Layers, Users, LogOut, Settings, Upload, MapPin, User, ChevronDown, Shield, Radar, KeyRound, Cable, LayoutDashboard, Activity, Bell, Grid3X3 } from "lucide-react";
+import { Globe, Home, Server, Network, Layers, Users, LogOut, Settings, Upload, MapPin, User, ChevronDown, Shield, ShieldCheck, Radar, KeyRound, Cable, LayoutDashboard, Activity, Bell, Grid3X3 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { authService } from "@/lib/services";
 import { GlobalSearch } from "@/components/global-search";
@@ -184,6 +184,10 @@ export function Navbar() {
                       </>
                     )}
                   </div>
+                  <Link href="/security" onClick={() => setShowUserMenu(false)} className="w-full text-left px-4 py-2 text-sm hover:bg-muted flex items-center gap-2 border-b">
+                    <ShieldCheck className="h-4 w-4" />
+                    {t("nav.security")}
+                  </Link>
                   <button
                     onClick={handleLogout}
                     className="w-full text-left px-4 py-2 text-sm hover:bg-muted flex items-center gap-2"

@@ -59,7 +59,7 @@ rate_limit:
 | `jwt.secret_key` | Signs session tokens. Changing it logs every user out; nothing else is lost. |
 | `jwt.access_token_expire_minutes` | Session token lifetime (default 15). It is renewed automatically while the refresh token is valid. |
 | `jwt.refresh_token_expire_days` | How long a user stays logged in without typing the password again (default 7). |
-| `encryption.key` | Encrypts the device passwords (Fernet: AES-128-CBC + HMAC-SHA256). **Never edit it by hand**: the stored passwords could no longer be decrypted. Use `rotate_encryption_key.py` (see below). |
+| `encryption.key` | Encrypts the device passwords and the users' two-factor secrets (Fernet: AES-128-CBC + HMAC-SHA256). **Never edit it by hand**: the stored passwords could no longer be decrypted and two-factor sign-in would fail. Use `rotate_encryption_key.py` (see below). |
 
 ### server
 
@@ -112,9 +112,9 @@ To change the port: `nssm edit OtNetworkManager-Frontend`, change `PORT` under
 
 ## Rotating the encryption key
 
-Generates a new `encryption.key` and re-encrypts every stored device password.
-It is all or nothing: if a single credential cannot be decrypted, nothing is
-changed.
+Generates a new `encryption.key` and re-encrypts every stored device password
+and two-factor secret. It is all or nothing: if a single one cannot be
+decrypted, nothing is changed.
 
 ```bat
 net stop OtNetworkManager-Backend

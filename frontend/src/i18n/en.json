@@ -21,7 +21,8 @@
     "expand": "Expand",
     "collapse": "Collapse",
     "appName": "OT Network Manager",
-    "appShortName": "OT NetMan"
+    "appShortName": "OT NetMan",
+    "security": "Security"
   },
   "common": {
     "save": "Save",
@@ -87,7 +88,16 @@
     "serverError": "Server error ({status}). Check backend logs.",
     "retryConnection": "Retry connection",
     "openApiDocs": "Open API",
-    "sslHint": "If the backend uses HTTPS with a self-signed certificate, open the 'Open API' link in your browser and accept the certificate first."
+    "sslHint": "If the backend uses HTTPS with a self-signed certificate, open the 'Open API' link in your browser and accept the certificate first.",
+    "twoFactorTitle": "Two-step verification",
+    "twoFactorPrompt": "Enter the 6-digit code from your authenticator app.",
+    "twoFactorCode": "Code",
+    "verify": "Verify",
+    "verifying": "Verifying...",
+    "invalidCode": "Wrong or expired code. If more than 5 minutes have passed, go back and enter your password again.",
+    "back": "Back",
+    "lostDevice": "Lost your phone? Another administrator can remove your two-factor authentication from Users. If there is none, run reset-2fa.bat on the server.",
+    "twoFactorUnavailable": "This server cannot verify your two-factor authentication (the encryption key in config.yaml changed). Ask another administrator to remove it from Users, or run reset-2fa.bat on the server."
   },
   "dashboard": {
     "title": "Dashboard",
@@ -303,7 +313,11 @@
     "newPassword": "New Password (optional)",
     "newPasswordHint": "Leave blank to keep current password",
     "isAdmin": "Administrator",
-    "confirmDelete": "Are you sure you want to delete this user?"
+    "confirmDelete": "Are you sure you want to delete this user?",
+    "twoFactor": "Two-factor",
+    "resetTwoFactor": "Remove two-factor",
+    "confirmResetTwoFactor": "Remove two-factor authentication from {user}? They will sign in with the password only until they enable it again.",
+    "singleAdminWarning": "There is only one active administrator. If they lose the phone with the two-factor app, the only way back in is running reset-2fa.bat on the server. Keep at least two administrators."
   },
   "audit": {
     "title": "Audit",
@@ -659,5 +673,28 @@
     "title": "Language",
     "es": "Español",
     "en": "English"
+  },
+  "security": {
+    "title": "Security",
+    "twoFactorTitle": "Two-factor authentication (TOTP)",
+    "twoFactorDescription": "Besides the password, sign-in asks for a 6-digit code from an app such as Google Authenticator or Microsoft Authenticator. Works offline.",
+    "active": "Active",
+    "inactive": "Inactive",
+    "enable": "Enable two-factor",
+    "step1": "Open the authenticator app on your phone and add a new account.",
+    "step2": "Scan the QR code, or enter the key manually.",
+    "step3": "Enter the 6-digit code shown by the app to confirm.",
+    "qrAlt": "QR code for the authenticator app",
+    "manualEntry": "If you cannot scan it, enter this key (type: time based):",
+    "codeLabel": "App code",
+    "confirm": "Confirm and enable",
+    "disableHint": "To disable it, enter a current code from the app.",
+    "disable": "Disable two-factor",
+    "invalidCode": "Wrong code. Check that the phone's clock is correct.",
+    "genericError": "The operation could not be completed. Try again.",
+    "recoveryTitle": "If you lose your phone",
+    "recoveryDescription": "Your data is not lost: two-factor only protects sign-in. To get back in:",
+    "recoveryAdmin": "Another administrator removes your two-factor from Users. You sign in with your password and enable it again.",
+    "recoveryServer": "If no other administrator is available, run this on the server:"
   }
 }

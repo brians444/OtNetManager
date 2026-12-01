@@ -37,6 +37,26 @@ the login page when it cannot. If an old version is still installed, clear the
 site data in the browser (`F12 → Application → Clear site data`) or open it in
 a private window.
 
+### Lost phone, or the two-factor code is always rejected
+
+- **Codes rejected** although the app shows them: check the clock of the phone
+  and of the server. Codes last 30 seconds and the server accepts one period of
+  difference.
+- **Lost phone**: another administrator removes the user's two-factor from
+  *Usuarios*. If there is no other administrator, run on the server, as
+  Administrator:
+
+  ```bat
+  C:\OtNetworkManager\reset-2fa.bat <username>
+  ```
+
+  Without a username it lists the users that have two-factor enabled. The user
+  then signs in with the password only and can enable it again. Both ways are
+  recorded in the audit log (`2FA_RESET`).
+- **"Este servidor no puede verificar tu doble factor"**: the two-factor
+  secrets are encrypted with the key in `config.yaml`, which was replaced. Use
+  `reset-2fa.bat` as above, or restore the original `config.yaml`.
+
 ### The browser shows CORS errors (F12 → Console)
 
 The address used in the browser is not in `cors_origins`. Add it to
@@ -76,6 +96,8 @@ could not be decrypted with it. Nothing was changed: the database and
   the passwords.
 - If those credentials are no longer needed, delete them from the interface and
   run `install.bat` again.
+- If the message names users' two-factor, remove it with `reset-2fa.bat
+  <username>` and run `install.bat` again.
 
 ### Python dependency installation fails ("No matching distribution found")
 

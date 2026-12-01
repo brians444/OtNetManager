@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
   Globe, Home, Server, Network, Layers, Users, LogOut, Settings, Upload,
-  MapPin, User, Shield, Radar, KeyRound, Cable, LayoutDashboard, Activity,
+  MapPin, User, Shield, ShieldCheck, Radar, KeyRound, Cable, LayoutDashboard, Activity,
   Bell, ChevronLeft, ChevronRight, Grid3X3,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -215,6 +215,17 @@ export function Sidebar() {
                 <LanguageSelector />
               </div>
             )}
+            <Link href="/security">
+              <Button
+                variant={pathname === "/security" ? "default" : "ghost"}
+                size="sm"
+                className={cn("w-full justify-start gap-2", collapsed && "justify-center px-0")}
+                title={collapsed ? t("nav.security") : undefined}
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                {!collapsed && <span>{t("nav.security")}</span>}
+              </Button>
+            </Link>
             <Button
               variant="ghost"
               size="sm"

@@ -129,7 +129,7 @@ class AuditMiddleware(BaseHTTPMiddleware):
           details = json.loads(body)
           # Remove sensitive fields
           if isinstance(details, dict):
-            for key in ["password", "hashed_password", "secret", "token"]:
+            for key in ["password", "hashed_password", "secret", "token", "code", "two_factor_token"]:
               if key in details:
                 details[key] = "***REDACTED***"
         except json.JSONDecodeError:
