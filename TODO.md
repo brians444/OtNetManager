@@ -5,12 +5,6 @@ de esta lista (queda en el historial de git).
 
 ## Bugs
 
-- [ ] **Envío masivo de webhooks informa un resultado falso.**
-  `backend/app/api/webhooks.py`, `send_all_devices`: delega en
-  `BackgroundTasks` y responde enseguida `sent=total, errors=0`; el conteo
-  real de `_bulk_send` se descarta, así que la UI siempre muestra éxito.
-  Opciones: enviar en la request y devolver el conteo real, o responder
-  "encolado" y que la UI no muestre enviados/errores.
 - [ ] **Los diálogos de creación rápida disparan el formulario del
   dispositivo.** `frontend/src/components/location-hierarchy-fields.tsx`: los
   `<form onSubmit>` de Ubicación/Locación/Instalación no hacen

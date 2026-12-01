@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
 
@@ -9,7 +9,7 @@ from ..models.user import Device
 from ..schemas.schemas import (
   WebhookConfigCreate, WebhookConfigUpdate, WebhookConfigResponse, WebhookBulkResult
 )
-from ..utils.webhooks import fire_event, device_to_payload
+from ..utils.webhooks import device_to_payload, send_bulk
 
 router = APIRouter()
 
@@ -77,25 +77,11 @@ def delete_webhook(
 
 @router.post("/send-all-devices", response_model=WebhookBulkResult)
 def send_all_devices(
-  background_tasks: BackgroundTasks,
   db: Session = Depends(get_db),
   current_user=Depends(get_current_admin_user),
 ):
-  """Envía todos los dispositivos a los webhooks habilitados con evento device.created."""
-  devices = db.query(Device).all()
-  total = len(devices)
-
-  def _bulk_send():
-    sent = 0
-    errors = 0
-    for device in devices:
-      try:
-        payload = device_to_payload(device, db)
-        fire_event(db, "device.created", payload)
-        sent += 1
-      except Exception:
-        errors += 1
-
-  background_tasks.add_task(_bulk_send)
-
-  return WebhookBulkResult(total=total, sent=total, errors=0)
+  """Envía todos los dispositivos a los webhooks habilitados con evento
+  device.created. Se envía en la request para devolver el resultado real
+  (antes respondía "todo enviado" sin haber enviado nada todavía)."""
+  payloads = [device_to_payload(device, db) for device in db.query(Device).order_by(Device.id)]
+  return WebhookBulkResult(**send_bulk(db, "device.created", payloads))

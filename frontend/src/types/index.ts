@@ -1005,7 +1005,9 @@ export interface WebhookConfigUpdate {
 }
 
 export interface WebhookBulkResult {
-  total: number;
-  sent: number;
+  total: number; // dispositivos
+  webhooks: number; // webhooks habilitados suscriptos a device.created
+  sent: number; // dispositivos que aceptaron todos los webhooks
   errors: number;
+  unreachable: string[]; // webhooks abandonados por fallar seguido
 }

@@ -8,7 +8,7 @@ import hmac
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Iterable, Optional
 
 import httpx
 from sqlalchemy.orm import Session
@@ -18,6 +18,9 @@ from ..models.webhook import WebhookConfig
 logger = logging.getLogger(__name__)
 
 WEBHOOK_TIMEOUT = 10  # segundos
+# En el envio masivo, fallos seguidos tras los que se deja de intentar con un
+# webhook: si el receptor esta caido, cada equipo esperaria el timeout.
+BULK_MAX_CONSECUTIVE_FAILURES = 3
 
 
 def _build_payload(event: str, data: dict) -> dict:
@@ -32,13 +35,16 @@ def _sign_payload(body: str, secret: str) -> str:
   return hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()
 
 
-def _fire_single(url: str, payload: dict, secret: str | None) -> bool:
+def _fire_single(
+  url: str, payload: dict, secret: str | None, client: Optional[httpx.Client] = None
+) -> bool:
   body = json.dumps(payload)
   headers = {"Content-Type": "application/json"}
   if secret:
     headers["X-Webhook-Secret"] = _sign_payload(body, secret)
   try:
-    response = httpx.post(url, content=body, headers=headers, timeout=WEBHOOK_TIMEOUT)
+    post = client.post if client is not None else httpx.post
+    response = post(url, content=body, headers=headers, timeout=WEBHOOK_TIMEOUT)
     if response.status_code < 400:
       return True
     logger.warning("Webhook %s respondió %s", url, response.status_code)
@@ -59,6 +65,46 @@ def fire_event(db: Session, event: str, data: dict) -> None:
   for cfg in configs:
     if event in (cfg.events or []):
       _fire_single(cfg.url, payload, cfg.secret)
+
+
+def send_bulk(db: Session, event: str, items: Iterable[dict]) -> dict:
+  """Envia cada payload a los webhooks habilitados suscriptos a `event`, en la
+  request, y devuelve el resultado real.
+
+  Un item cuenta como enviado si todos los webhooks lo aceptaron. Un webhook
+  que falla BULK_MAX_CONSECUTIVE_FAILURES veces seguidas se abandona (el resto
+  de los items cuentan como error) y se informa en `unreachable`.
+  """
+  configs = [
+    cfg for cfg in db.query(WebhookConfig).filter(WebhookConfig.enabled == True)  # noqa: E712
+    if event in (cfg.events or [])
+  ]
+  items = list(items)
+  result = {"total": len(items), "webhooks": len(configs), "sent": 0, "errors": 0, "unreachable": []}
+  if not configs:
+    return result
+
+  failures = {cfg.id: 0 for cfg in configs}
+  abandoned: set = set()
+  with httpx.Client() as client:
+    for data in items:
+      payload = _build_payload(event, data)
+      delivered = True
+      for cfg in configs:
+        if cfg.id in abandoned:
+          delivered = False
+          continue
+        if _fire_single(cfg.url, payload, cfg.secret, client=client):
+          failures[cfg.id] = 0
+          continue
+        delivered = False
+        failures[cfg.id] += 1
+        if failures[cfg.id] >= BULK_MAX_CONSECUTIVE_FAILURES:
+          abandoned.add(cfg.id)
+          result["unreachable"].append(cfg.name)
+          logger.warning("Envio masivo: se abandona el webhook %s (%s)", cfg.name, cfg.url)
+      result["sent" if delivered else "errors"] += 1
+  return result
 
 
 def device_to_payload(device: Any, db: Session) -> dict:

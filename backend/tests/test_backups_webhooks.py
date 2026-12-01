@@ -182,17 +182,100 @@ def test_fire_single_reports_failures_without_raising(monkeypatch):
   assert webhooks_module._fire_single("http://x", {"a": 1}, None) is False
 
 
-def test_send_all_devices_queues_every_device(client, admin_headers, device_factory, monkeypatch):
-  import app.api.webhooks as webhooks_api
+@pytest.fixture()
+def fake_receivers(monkeypatch):
+  """Receptores HTTP simulados: `down` es el set de URLs que responden 500.
+  Se reemplaza el httpx del modulo de webhooks (no la clase httpx.Client, que
+  tambien usa el TestClient)."""
+  import app.utils.webhooks as webhooks_module
 
-  device_factory(name="D1")
-  device_factory(name="D2")
-  fired = []
-  monkeypatch.setattr(webhooks_api, "fire_event", lambda db, event, payload: fired.append(payload["name"]))
+  state = SimpleNamespace(down=set(), calls=[], status=None)
 
+  class FakeClient:
+    def __enter__(self):
+      return self
+
+    def __exit__(self, *exc):
+      return False
+
+    def post(self, url, content, headers, timeout):
+      state.calls.append((url, content, headers))
+      if state.status is not None:
+        return SimpleNamespace(status_code=next(state.status))
+      return SimpleNamespace(status_code=500 if url in state.down else 200)
+
+  monkeypatch.setattr(webhooks_module, "httpx", SimpleNamespace(Client=FakeClient))
+  return state
+
+
+def _add_webhooks(db_session, *specs):
+  from app.models.webhook import WebhookConfig
+
+  for name, events in specs:
+    db_session.add(WebhookConfig(name=name, url=f"http://{name}", events=events, enabled=True))
+  db_session.commit()
+
+
+def _send_all(client, admin_headers):
   response = client.post("/api/webhooks/send-all-devices", headers=admin_headers)
-  assert response.json()["total"] == 2
-  assert sorted(fired) == ["D1", "D2"]  # TestClient corre las background tasks
+  assert response.status_code == 200
+  return response.json()
+
+
+def test_send_all_devices_reports_real_result(
+  client, admin_headers, device_factory, db_session, fake_receivers
+):
+  import json
+
+  _add_webhooks(db_session, ("zabbix", ["device.created"]), ("otro", ["device.deleted"]))
+  for name in ("D1", "D2", "D3"):
+    device_factory(name=name)
+
+  result = _send_all(client, admin_headers)
+  assert result == {"total": 3, "webhooks": 1, "sent": 3, "errors": 0, "unreachable": []}
+  assert [json.loads(c[1])["data"]["name"] for c in fake_receivers.calls] == ["D1", "D2", "D3"]
+  assert {c[0] for c in fake_receivers.calls} == {"http://zabbix"}
+
+
+def test_send_all_devices_counts_failures(
+  client, admin_headers, device_factory, db_session, fake_receivers
+):
+  """Antes respondia sent=total, errors=0 aunque el receptor fallara."""
+  _add_webhooks(db_session, ("bien", ["device.created"]), ("caido", ["device.created"]))
+  fake_receivers.down.add("http://caido")
+  for i in range(5):
+    device_factory(name=f"D{i}")
+
+  result = _send_all(client, admin_headers)
+  assert result["sent"] == 0 and result["errors"] == 5
+  assert result["unreachable"] == ["caido"]
+  # tras 3 fallos seguidos no se insiste con el caido; el otro recibe todo
+  urls = [c[0] for c in fake_receivers.calls]
+  assert urls.count("http://caido") == 3
+  assert urls.count("http://bien") == 5
+
+
+def test_send_all_devices_intermittent_failure_does_not_abandon(
+  client, admin_headers, device_factory, db_session, fake_receivers
+):
+  _add_webhooks(db_session, ("inestable", ["device.created"]))
+  for i in range(4):
+    device_factory(name=f"D{i}")
+  fake_receivers.status = iter([200, 500, 200, 200])
+
+  result = _send_all(client, admin_headers)
+  assert (result["sent"], result["errors"], result["unreachable"]) == (3, 1, [])
+
+
+def test_send_all_devices_without_subscribed_webhook(
+  client, admin_headers, device_factory, db_session, fake_receivers
+):
+  _add_webhooks(db_session, ("solo-bajas", ["device.deleted"]))
+  device_factory(name="D1")
+
+  result = _send_all(client, admin_headers)
+  assert result == {"total": 1, "webhooks": 0, "sent": 0, "errors": 0, "unreachable": []}
+  assert fake_receivers.calls == []
 
 
 def test_webhooks_require_authentication(client):

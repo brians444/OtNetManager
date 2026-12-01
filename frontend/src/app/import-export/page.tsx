@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "@/i18n/i18n-provider";
 import { importExportService, webhookService } from "@/lib/services";
 import { ImportPreview, ImportResponse, ExportResponse, WebhookConfig, WebhookConfigCreate, WebhookConfigUpdate, WebhookEvent } from "@/types";
-import { buildWebhookPayload } from "@/lib/webhook-form";
+import { buildWebhookPayload, describeBulkResult, BulkMessage } from "@/lib/webhook-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -67,7 +67,7 @@ export default function ImportExportPage() {
   const [editingWebhook, setEditingWebhook] = useState<WebhookConfig | null>(null);
   const [webhookForm, setWebhookForm] = useState<WebhookConfigCreate>(emptyWebhookForm);
   const [removeSecret, setRemoveSecret] = useState(false);
-  const [bulkResult, setBulkResult] = useState<string | null>(null);
+  const [bulkResult, setBulkResult] = useState<BulkMessage | null>(null);
 
   // Mutations
   const previewMutation = useMutation({
@@ -184,9 +184,8 @@ export default function ImportExportPage() {
 
   const sendAllMutation = useMutation({
     mutationFn: () => webhookService.sendAllDevices(),
-    onSuccess: (data) => {
-      setBulkResult(`Enviando ${data.total} dispositivos a los webhooks habilitados en segundo plano.`);
-    },
+    onSuccess: (data) => setBulkResult(describeBulkResult(data)),
+    onError: () => setBulkResult({ tone: "warning", text: "No se pudo completar el envío. Intentá de nuevo." }),
   });
 
   const openCreateDialog = () => {
@@ -748,9 +747,15 @@ export default function ImportExportPage() {
                 </div>
 
                 {bulkResult && (
-                  <Alert>
-                    <CheckCircle className="h-4 w-4" />
-                    <AlertDescription>{bulkResult}</AlertDescription>
+                  <Alert
+                    className={bulkResult.tone === "warning"
+                      ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+                      : undefined}
+                  >
+                    {bulkResult.tone === "warning"
+                      ? <AlertTriangle className="h-4 w-4" />
+                      : <CheckCircle className="h-4 w-4" />}
+                    <AlertDescription>{bulkResult.text}</AlertDescription>
                   </Alert>
                 )}
 

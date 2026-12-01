@@ -878,7 +878,9 @@ class WebhookConfigResponse(BaseModel):
     from_attributes = True
 
 class WebhookBulkResult(BaseModel):
-  total: int
-  sent: int
+  total: int  # dispositivos
+  webhooks: int  # webhooks habilitados suscriptos al evento
+  sent: int  # dispositivos que aceptaron todos los webhooks
   errors: int
+  unreachable: List[str] = []  # webhooks abandonados por fallar seguido
 
