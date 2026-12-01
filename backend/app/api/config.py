@@ -15,7 +15,7 @@ from ..core.database import get_db, Base, get_dual_write_error_state, clear_dual
 from ..core.deps import get_current_admin_user
 from ..core.config import build_database_url, get_config_path
 from ..schemas.schemas import (
-    DatabaseConfigUpdate, DatabaseConfigResponse, ConnectionTest,
+    DatabaseConfigUpdate, DatabaseConfigResponse, DatabaseConfigPublic, ConnectionTest,
     MigrationResult, DualWriteStatus,
 )
 import app.models  # noqa: F401 - registra todas las tablas en Base.metadata
@@ -45,6 +45,39 @@ def save_config(config: dict):
     
     with open(CONFIG_PATH, 'w', encoding='utf-8') as file:
         yaml.dump(config, file, default_flow_style=False, allow_unicode=True)
+
+def _public_db_config(db_config: dict) -> dict:
+    """Configuracion de una base sin la contrasena, para devolver al frontend."""
+    public = {k: v for k, v in db_config.items() if k not in ("password", "secondary", "enabled")}
+    public["has_password"] = bool(db_config.get("password"))
+    return public
+
+
+def _same_database(target: DatabaseConfigUpdate, stored: dict) -> bool:
+    return (
+        stored.get("type") == target.type
+        and (stored.get("host") or "") == (target.host or "")
+        and (stored.get("port") or 5432) == (target.port or 5432)
+        and (stored.get("user") or "") == (target.user or "")
+        and stored.get("name") == target.name
+    )
+
+
+def _with_stored_password(target: DatabaseConfigUpdate, config: dict) -> DatabaseConfigUpdate:
+    """El GET no devuelve la contrasena, asi que el formulario la manda vacia
+    cuando no se cambia. En ese caso se usa la guardada, siempre que apunte a la
+    misma base (principal o secundaria): una base distinta no hereda la
+    contrasena de otra."""
+    if target.password:
+        return target
+    current = config.get("database", {}) or {}
+    for stored in (current, current.get("secondary") or {}):
+        if stored.get("password") and _same_database(target, stored):
+            return DatabaseConfigUpdate(
+                **{**target.model_dump(exclude_unset=True), "password": stored["password"]}
+            )
+    return target
+
 
 def test_database_connection(db_type: str, host: Optional[str] = None, 
                            port: Optional[int] = None, user: Optional[str] = None,
@@ -100,7 +133,7 @@ def get_database_config(current_user = Depends(get_current_admin_user)):
     db_config = config.get('database', {})
     
     return DatabaseConfigResponse(
-        **db_config,
+        **_public_db_config(db_config),
         current_type=db_config.get('type', 'sqlite'),
         requires_restart=True  # Siempre requiere reinicio
     )
@@ -111,6 +144,7 @@ def test_database_connection_endpoint(
     current_user = Depends(get_current_admin_user)
 ):
     """Probar conexión con nueva configuración"""
+    db_config = _with_stored_password(db_config, load_config())
     return test_database_connection(
         db_config.type,
         db_config.host,
@@ -126,6 +160,9 @@ def update_database_config(
     current_user = Depends(get_current_admin_user)
 ):
     """Actualizar configuración de base de datos"""
+    config = load_config()
+    db_config = _with_stored_password(db_config, config)
+
     # Primero probar la conexión
     test_result = test_database_connection(
         db_config.type,
@@ -142,17 +179,18 @@ def update_database_config(
             detail=f"La prueba de conexión falló: {test_result.message}"
         )
     
-    # Cargar configuración actual
-    config = load_config()
-    
-    # Actualizar configuración de base de datos
+    # Actualizar configuración de base de datos, conservando la secundaria
+    # de la escritura dual si la hay
+    secondary = (config.get('database') or {}).get('secondary')
     config['database'] = db_config.model_dump(exclude_unset=True)
-    
+    if secondary:
+        config['database']['secondary'] = secondary
+
     # Guardar configuración
     save_config(config)
-    
+
     return DatabaseConfigResponse(
-        **db_config.model_dump(),
+        **_public_db_config(db_config.model_dump()),
         current_type=db_config.type,
         requires_restart=True
     )
@@ -297,6 +335,7 @@ def migrate_database(
     current_config = load_config()
     current_db = current_config.get('database', {})
     current_type = current_db.get('type', 'sqlite')
+    target_config = _with_stored_password(target_config, current_config)
 
     if target_config.type == current_type:
         raise HTTPException(
@@ -359,7 +398,7 @@ def get_dual_write_status(current_user = Depends(get_current_admin_user)):
     last_error, last_error_at = get_dual_write_error_state()
     return DualWriteStatus(
         enabled=bool(secondary and secondary.get('enabled')),
-        target=secondary,
+        target=DatabaseConfigPublic(**_public_db_config(secondary)) if secondary else None,
         last_error=last_error,
         last_error_at=last_error_at,
     )
@@ -378,6 +417,7 @@ def enable_dual_write(
     ser simplemente de un tipo distinto al de la base principal actual)."""
     config = load_config()
     current_db = config.get('database', {})
+    target_config = _with_stored_password(target_config, config)
     if target_config.type == current_db.get('type'):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

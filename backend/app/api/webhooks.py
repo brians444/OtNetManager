@@ -30,7 +30,9 @@ def create_webhook(
   db: Session = Depends(get_db),
   current_user=Depends(get_current_admin_user),
 ):
-  db_webhook = WebhookConfig(**webhook.model_dump())
+  data = webhook.model_dump()
+  data["secret"] = data["secret"] or None
+  db_webhook = WebhookConfig(**data)
   db.add(db_webhook)
   db.commit()
   db.refresh(db_webhook)
@@ -47,7 +49,11 @@ def update_webhook(
   db_webhook = db.query(WebhookConfig).filter(WebhookConfig.id == webhook_id).first()
   if not db_webhook:
     raise HTTPException(status_code=404, detail="Webhook no encontrado")
+  # El secreto no se devuelve nunca, asi que el formulario de edicion no lo
+  # conoce: si no viene, se conserva; "" o null lo borran.
   for field, value in webhook.model_dump(exclude_unset=True).items():
+    if field == "secret":
+      value = value or None
     setattr(db_webhook, field, value)
   db.commit()
   db.refresh(db_webhook)

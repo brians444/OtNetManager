@@ -4,7 +4,8 @@ import { useState, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "@/i18n/i18n-provider";
 import { importExportService, webhookService } from "@/lib/services";
-import { ImportPreview, ImportResponse, ExportResponse, WebhookConfig, WebhookConfigCreate, WebhookEvent } from "@/types";
+import { ImportPreview, ImportResponse, ExportResponse, WebhookConfig, WebhookConfigCreate, WebhookConfigUpdate, WebhookEvent } from "@/types";
+import { buildWebhookPayload } from "@/lib/webhook-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -65,6 +66,7 @@ export default function ImportExportPage() {
   const [webhookDialog, setWebhookDialog] = useState(false);
   const [editingWebhook, setEditingWebhook] = useState<WebhookConfig | null>(null);
   const [webhookForm, setWebhookForm] = useState<WebhookConfigCreate>(emptyWebhookForm);
+  const [removeSecret, setRemoveSecret] = useState(false);
   const [bulkResult, setBulkResult] = useState<string | null>(null);
 
   // Mutations
@@ -165,7 +167,7 @@ export default function ImportExportPage() {
   });
 
   const updateWebhookMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: WebhookConfigCreate }) =>
+    mutationFn: ({ id, data }: { id: number; data: WebhookConfigUpdate }) =>
       webhookService.update(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["webhooks"] });
@@ -190,21 +192,26 @@ export default function ImportExportPage() {
   const openCreateDialog = () => {
     setEditingWebhook(null);
     setWebhookForm(emptyWebhookForm);
+    setRemoveSecret(false);
     setWebhookDialog(true);
   };
 
   const openEditDialog = (wh: WebhookConfig) => {
     setEditingWebhook(wh);
-    setWebhookForm({ name: wh.name, url: wh.url, events: wh.events, enabled: wh.enabled, secret: wh.secret ?? "" });
+    // La API no devuelve el secreto: el campo arranca vacio y vacio = conservarlo
+    setWebhookForm({ name: wh.name, url: wh.url, events: wh.events, enabled: wh.enabled, secret: "" });
+    setRemoveSecret(false);
     setWebhookDialog(true);
   };
 
   const handleWebhookSubmit = () => {
-    const payload = { ...webhookForm, secret: webhookForm.secret || null };
     if (editingWebhook) {
-      updateWebhookMutation.mutate({ id: editingWebhook.id, data: payload });
+      updateWebhookMutation.mutate({
+        id: editingWebhook.id,
+        data: buildWebhookPayload(webhookForm, true, removeSecret),
+      });
     } else {
-      createWebhookMutation.mutate(payload);
+      createWebhookMutation.mutate(buildWebhookPayload(webhookForm, false) as WebhookConfigCreate);
     }
   };
 
@@ -870,10 +877,29 @@ export default function ImportExportPage() {
               <div className="space-y-1.5">
                 <Label>Secreto HMAC (opcional)</Label>
                 <Input
-                  placeholder="Dejar vacío para no firmar"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={
+                    editingWebhook?.has_secret
+                      ? "Configurado: dejar vacío para conservarlo"
+                      : "Dejar vacío para no firmar"
+                  }
                   value={webhookForm.secret ?? ""}
+                  disabled={removeSecret}
                   onChange={(e) => setWebhookForm((p) => ({ ...p, secret: e.target.value }))}
                 />
+                {editingWebhook?.has_secret && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <Checkbox
+                      id="remove-secret"
+                      checked={removeSecret}
+                      onCheckedChange={(v) => setRemoveSecret(v === true)}
+                    />
+                    <label htmlFor="remove-secret" className="text-sm cursor-pointer">
+                      Quitar el secreto (dejar de firmar)
+                    </label>
+                  </div>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <Switch

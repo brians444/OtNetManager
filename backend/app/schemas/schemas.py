@@ -434,7 +434,17 @@ class DatabaseConfigBase(BaseModel):
 class DatabaseConfigUpdate(DatabaseConfigBase):
   pass
 
-class DatabaseConfigResponse(DatabaseConfigBase):
+class DatabaseConfigPublic(BaseModel):
+  """Configuracion de una base tal como la ve el frontend: sin la contrasena,
+  solo si hay una guardada."""
+  type: str
+  host: Optional[str] = None
+  port: Optional[int] = None
+  user: Optional[str] = None
+  name: str
+  has_password: bool = False
+
+class DatabaseConfigResponse(DatabaseConfigPublic):
   current_type: str
   requires_restart: bool
 
@@ -455,7 +465,7 @@ class MigrationResult(BaseModel):
 
 class DualWriteStatus(BaseModel):
   enabled: bool
-  target: Optional[DatabaseConfigBase] = None
+  target: Optional[DatabaseConfigPublic] = None
   last_error: Optional[str] = None
   last_error_at: Optional[str] = None
 
@@ -838,7 +848,8 @@ class WebhookConfigResponse(BaseModel):
   url: str
   events: List[str]
   enabled: bool
-  secret: Optional[str] = None
+  # El secreto nunca se devuelve: solo si hay uno configurado
+  has_secret: bool = False
   created_at: Optional[UTCDatetime] = None
   updated_at: UTCDatetime
 

@@ -349,9 +349,15 @@ export interface DatabaseConfigBase {
   name: string;
 }
 
+// Al guardar o probar, password vacio = conservar la guardada (si es la misma base)
 export interface DatabaseConfigUpdate extends DatabaseConfigBase {}
 
-export interface DatabaseConfigResponse extends DatabaseConfigBase {
+// La API nunca devuelve la contrasena: solo si hay una guardada
+export interface DatabaseConfigPublic extends Omit<DatabaseConfigBase, "password"> {
+  has_password: boolean;
+}
+
+export interface DatabaseConfigResponse extends DatabaseConfigPublic {
   current_type: string;
   requires_restart: boolean;
 }
@@ -381,7 +387,7 @@ export interface MigrationResult {
 
 export interface DualWriteStatus {
   enabled: boolean;
-  target?: DatabaseConfigBase & { enabled?: boolean };
+  target?: DatabaseConfigPublic;
   last_error?: string;
   last_error_at?: string;
 }
@@ -964,7 +970,8 @@ export interface WebhookConfig {
   url: string;
   events: WebhookEvent[];
   enabled: boolean;
-  secret: string | null;
+  // El secreto nunca se devuelve: solo si hay uno configurado
+  has_secret: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -982,6 +989,7 @@ export interface WebhookConfigUpdate {
   url?: string;
   events?: WebhookEvent[];
   enabled?: boolean;
+  // Sin el campo se conserva el secreto actual; "" o null lo borran
   secret?: string | null;
 }
 

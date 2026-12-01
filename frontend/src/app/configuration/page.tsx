@@ -74,7 +74,8 @@ export default function ConfigurationPage() {
         host: config.host || "",
         port: config.port || 5432,
         user: config.user || "",
-        password: config.password || "",
+        // La API no devuelve la contrasena: vacia significa "conservar la guardada"
+        password: "",
       });
     }
   }, [config]);
@@ -411,7 +412,11 @@ export default function ConfigurationPage() {
                           type="password"
                           value={formData.password}
                           onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                          placeholder="Contraseña del usuario"
+                          placeholder={
+                            config?.has_password
+                              ? "Guardada: dejar vacío para conservarla"
+                              : "Contraseña del usuario"
+                          }
                         />
                       </div>
                     </>
