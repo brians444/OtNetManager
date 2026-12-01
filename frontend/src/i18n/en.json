@@ -317,7 +317,9 @@
     "twoFactor": "Two-factor",
     "resetTwoFactor": "Remove two-factor",
     "confirmResetTwoFactor": "Remove two-factor authentication from {user}? They will sign in with the password only until they enable it again.",
-    "singleAdminWarning": "There is only one active administrator. If they lose the phone with the two-factor app, the only way back in is running reset-2fa.bat on the server. Keep at least two administrators."
+    "singleAdminWarning": "There is only one active administrator. If they lose the phone with the two-factor app, the only way back in is running reset-2fa.bat on the server. Keep at least two administrators.",
+    "twoFactorPending": "Required",
+    "twoFactorPendingHint": "Their role requires it and it is not set up yet"
   },
   "audit": {
     "title": "Audit",
@@ -557,7 +559,10 @@
       "data": "Data",
       "network": "Network",
       "admin": "Administration"
-    }
+    },
+    "requireTwoFactor": "Require two-factor",
+    "requireTwoFactorHint": "Users with this role must enable two-factor to use the application; until then they can only open Security.",
+    "twoFactorBadge": "Two-factor"
   },
   "networkScan": {
     "title": "Network Scan",
@@ -696,6 +701,8 @@
     "recoveryTitle": "If you lose your phone",
     "recoveryDescription": "Your data is not lost: two-factor only protects sign-in. To get back in:",
     "recoveryAdmin": "Another administrator removes your two-factor from Users. You sign in with your password and enable it again.",
-    "recoveryServer": "If no other administrator is available, run this on the server:"
+    "recoveryServer": "If no other administrator is available, run this on the server:",
+    "requiredBanner": "Your role requires two-factor authentication: enable it to keep using the application.",
+    "requiredCannotDisable": "Your role requires two-factor authentication: it cannot be disabled. If you lose your phone, an administrator can reset it."
   }
 }

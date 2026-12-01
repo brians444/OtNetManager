@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Table, func
+from sqlalchemy import Boolean, Column, Integer, String, DateTime, ForeignKey, Table, func
 from sqlalchemy.orm import relationship
 from ..core.database import Base
 
@@ -45,6 +45,8 @@ class Role(Base):
   name = Column(String(50), unique=True, nullable=False)
   description = Column(String(200))
   is_system = Column(Integer, default=0)  # 1 = built-in role, cannot delete
+  # Los usuarios con este rol no pueden usar la app sin doble factor activo
+  require_two_factor = Column(Boolean, nullable=False, default=False, server_default="0")
   created_at = Column(DateTime, server_default=func.now())
 
   # Relationships

@@ -134,6 +134,8 @@ def disable_two_factor(
   sesion abierta y descuidada no alcance para quitarlo."""
   if not current_user.totp_enabled:
     raise HTTPException(status_code=400, detail="El doble factor no está activo")
+  if current_user.two_factor_required:
+    raise HTTPException(status_code=400, detail="two_factor_required_by_role")
   if not _check_code_or_raise(current_user, body.code):
     raise HTTPException(status_code=400, detail="Código incorrecto")
   two_factor.disable(current_user)

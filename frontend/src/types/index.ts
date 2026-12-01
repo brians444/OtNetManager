@@ -5,6 +5,7 @@ export interface User {
   is_active: boolean;
   is_admin: boolean;
   totp_enabled: boolean;
+  two_factor_required?: boolean; // algun rol lo exige
   created_at: string;
 }
 
@@ -548,6 +549,7 @@ export interface Role {
   name: string;
   description: string | null;
   is_system: number;
+  require_two_factor: boolean;
   permissions: Permission[];
   created_at: string;
 }
@@ -555,12 +557,14 @@ export interface Role {
 export interface RoleCreate {
   name: string;
   description?: string;
+  require_two_factor?: boolean;
   permission_ids: number[];
 }
 
 export interface RoleUpdate {
   name?: string;
   description?: string;
+  require_two_factor?: boolean;
   permission_ids?: number[];
 }
 

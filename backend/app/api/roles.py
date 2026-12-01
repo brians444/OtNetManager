@@ -67,7 +67,10 @@ def create_role(
   if existing:
     raise HTTPException(status_code=400, detail=f"Role '{body.name}' already exists")
 
-  role = Role(name=body.name, description=body.description)
+  role = Role(
+    name=body.name, description=body.description,
+    require_two_factor=body.require_two_factor,
+  )
 
   if body.permission_ids:
     perms = db.query(Permission).filter(Permission.id.in_(body.permission_ids)).all()
@@ -101,6 +104,9 @@ def update_role(
 
   if body.description is not None:
     role.description = body.description
+
+  if body.require_two_factor is not None:
+    role.require_two_factor = body.require_two_factor
 
   if body.permission_ids is not None:
     perms = db.query(Permission).filter(Permission.id.in_(body.permission_ids)).all()

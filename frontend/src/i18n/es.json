@@ -317,7 +317,9 @@
     "twoFactor": "Doble factor",
     "resetTwoFactor": "Quitar doble factor",
     "confirmResetTwoFactor": "¿Quitar el doble factor de {user}? Va a poder entrar solo con la contraseña hasta que lo vuelva a activar.",
-    "singleAdminWarning": "Hay un solo administrador activo. Si pierde el teléfono con el doble factor, la única forma de recuperar el acceso es ejecutar reset-2fa.bat en el servidor. Conviene tener al menos dos administradores."
+    "singleAdminWarning": "Hay un solo administrador activo. Si pierde el teléfono con el doble factor, la única forma de recuperar el acceso es ejecutar reset-2fa.bat en el servidor. Conviene tener al menos dos administradores.",
+    "twoFactorPending": "Obligatorio",
+    "twoFactorPendingHint": "Su rol lo exige y todavía no lo configuró"
   },
   "audit": {
     "title": "Auditoría",
@@ -557,7 +559,10 @@
       "data": "Datos",
       "network": "Red",
       "admin": "Administración"
-    }
+    },
+    "requireTwoFactor": "Exigir doble factor",
+    "requireTwoFactorHint": "Quien tenga este rol debe activar el doble factor para usar la aplicación; hasta hacerlo solo accede a Seguridad.",
+    "twoFactorBadge": "Doble factor"
   },
   "networkScan": {
     "title": "Escaneo de Red",
@@ -696,6 +701,8 @@
     "recoveryTitle": "Si perdés el teléfono",
     "recoveryDescription": "Tus datos no se pierden: el doble factor solo protege el ingreso. Para volver a entrar:",
     "recoveryAdmin": "Otro administrador quita tu doble factor desde Usuarios. Entrás con tu contraseña y lo volvés a activar.",
-    "recoveryServer": "Si no hay otro administrador disponible, en el servidor ejecutá:"
+    "recoveryServer": "Si no hay otro administrador disponible, en el servidor ejecutá:",
+    "requiredBanner": "Tu rol exige doble factor: activalo para seguir usando la aplicación.",
+    "requiredCannotDisable": "Tu rol exige doble factor: no se puede desactivar. Si perdés el teléfono, un administrador puede restablecerlo."
   }
 }

@@ -6,10 +6,18 @@ import { authService } from "@/lib/services";
 import { clearSession, hasStoredToken, hasUsableSession } from "@/lib/session";
 
 const PUBLIC_PATHS = ["/login"];
+// Unica pagina disponible mientras el rol exige doble factor y no esta activo
+export const TWO_FACTOR_SETUP_PATH = "/security";
 
 // La sesion se valida contra el backend una vez por carga de pagina, no en
 // cada navegacion interna.
 let sessionVerified = false;
+let twoFactorSetupPending = false;
+
+/** La pagina Seguridad avisa que el doble factor quedo activo. */
+export function markTwoFactorConfigured() {
+  twoFactorSetupPending = false;
+}
 
 /**
  * Solo muestra la app con una sesion que el backend acepta. Antes bastaba con
@@ -34,17 +42,26 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    if (sessionVerified) {
+    const allowOrRedirect = () => {
+      if (twoFactorSetupPending && pathname !== TWO_FACTOR_SETUP_PATH) {
+        router.replace(TWO_FACTOR_SETUP_PATH);
+        return;
+      }
       setChecked(true);
+    };
+
+    if (sessionVerified) {
+      allowOrRedirect();
       return;
     }
 
     let cancelled = false;
     authService
       .getMe()
-      .then(() => {
+      .then((me) => {
         sessionVerified = true;
-        if (!cancelled) setChecked(true);
+        twoFactorSetupPending = Boolean(me?.two_factor_required && !me?.totp_enabled);
+        if (!cancelled) allowOrRedirect();
       })
       .catch((error) => {
         if (cancelled) return;

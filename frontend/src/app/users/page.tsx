@@ -149,6 +149,10 @@ function UsersPageContent() {
                     <span className="inline-flex items-center gap-1 text-green-700 dark:text-green-400">
                       <ShieldCheck className="h-3.5 w-3.5" />{t("common.yes")}
                     </span>
+                  ) : user.two_factor_required ? (
+                    <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400" title={t("users.twoFactorPendingHint")}>
+                      <ShieldOff className="h-3.5 w-3.5" />{t("users.twoFactorPending")}
+                    </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 text-muted-foreground">
                       <ShieldOff className="h-3.5 w-3.5" />{t("common.no")}

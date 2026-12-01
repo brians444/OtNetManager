@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { roleService, authService, locationService } from "@/lib/services";
-import { Role, Permission, Location } from "@/types";
+import { Role, Permission, Location, RoleCreate, RoleUpdate } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,7 +12,7 @@ import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Plus, Pencil, Trash2, Shield, Users, KeyRound, X, MapPin } from "lucide-react";
+import { Plus, Pencil, Trash2, Shield, ShieldCheck, Users, KeyRound, X, MapPin } from "lucide-react";
 import { useTranslation } from "@/i18n/i18n-provider";
 import { AdminGuard } from "@/components/admin-guard";
 
@@ -64,6 +64,7 @@ function RolesPageContent() {
   const [formName, setFormName] = useState("");
   const [formDescription, setFormDescription] = useState("");
   const [formPermissions, setFormPermissions] = useState<number[]>([]);
+  const [formRequireTwoFactor, setFormRequireTwoFactor] = useState(false);
   const [assignRoleIds, setAssignRoleIds] = useState<number[]>([]);
   const [assignLocationIds, setAssignLocationIds] = useState<number[]>([]);
 
@@ -93,8 +94,7 @@ function RolesPageContent() {
 
   // Mutations
   const createMutation = useMutation({
-    mutationFn: (data: { name: string; description: string; permission_ids: number[] }) =>
-      roleService.createRole(data),
+    mutationFn: (data: RoleCreate) => roleService.createRole(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["roles"] });
       setShowCreateDialog(false);
@@ -106,8 +106,7 @@ function RolesPageContent() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: { name?: string; description?: string; permission_ids?: number[] } }) =>
-      roleService.updateRole(id, data),
+    mutationFn: ({ id, data }: { id: number; data: RoleUpdate }) => roleService.updateRole(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["roles"] });
       setEditingRole(null);
@@ -159,6 +158,7 @@ function RolesPageContent() {
     setFormName("");
     setFormDescription("");
     setFormPermissions([]);
+    setFormRequireTwoFactor(false);
     setError("");
   };
 
@@ -171,6 +171,7 @@ function RolesPageContent() {
     setFormName(role.name);
     setFormDescription(role.description || "");
     setFormPermissions(role.permissions.map((p) => p.id));
+    setFormRequireTwoFactor(role.require_two_factor);
     setError("");
     setEditingRole(role);
   };
@@ -194,6 +195,7 @@ function RolesPageContent() {
     createMutation.mutate({
       name: formName.trim(),
       description: formDescription.trim(),
+      require_two_factor: formRequireTwoFactor,
       permission_ids: formPermissions,
     });
   };
@@ -209,6 +211,7 @@ function RolesPageContent() {
       data: {
         name: formName.trim(),
         description: formDescription.trim(),
+        require_two_factor: formRequireTwoFactor,
         permission_ids: formPermissions,
       },
     });
@@ -277,6 +280,20 @@ function RolesPageContent() {
       setFormPermissions((prev) => Array.from(new Set([...prev, ...categoryPermIds])));
     }
   };
+
+  const renderTwoFactorOption = () => (
+    <label className="flex items-start gap-2 cursor-pointer rounded-md border px-3 py-2">
+      <Checkbox
+        checked={formRequireTwoFactor}
+        onCheckedChange={(checked) => setFormRequireTwoFactor(checked === true)}
+        className="mt-0.5"
+      />
+      <span>
+        <span className="text-sm font-medium block">{t("roles.requireTwoFactor")}</span>
+        <span className="text-xs text-muted-foreground">{t("roles.requireTwoFactorHint")}</span>
+      </span>
+    </label>
+  );
 
   // Permission form used in both create and edit dialogs
   const renderPermissionSelector = () => (
@@ -378,6 +395,11 @@ function RolesPageContent() {
                           <CardTitle className="text-lg">{role.name}</CardTitle>
                           {role.is_system === 1 && (
                             <Badge variant="secondary">{t("roles.system")}</Badge>
+                          )}
+                          {role.require_two_factor && (
+                            <Badge variant="outline" className="gap-1">
+                              <ShieldCheck className="h-3 w-3" />{t("roles.twoFactorBadge")}
+                            </Badge>
                           )}
                         </div>
                         <div className="flex gap-2">
@@ -522,6 +544,7 @@ function RolesPageContent() {
                 <label className="text-sm font-medium">{t("common.description")}</label>
                 <Input value={formDescription} onChange={(e) => setFormDescription(e.target.value)} />
               </div>
+              {renderTwoFactorOption()}
               <div>
                 <label className="text-sm font-medium block mb-2">{t("roles.permissions")}</label>
                 {renderPermissionSelector()}
@@ -558,6 +581,7 @@ function RolesPageContent() {
                 <label className="text-sm font-medium">{t("common.description")}</label>
                 <Input value={formDescription} onChange={(e) => setFormDescription(e.target.value)} />
               </div>
+              {renderTwoFactorOption()}
               <div>
                 <label className="text-sm font-medium block mb-2">{t("roles.permissions")}</label>
                 {renderPermissionSelector()}

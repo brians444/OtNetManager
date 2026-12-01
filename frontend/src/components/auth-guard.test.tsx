@@ -115,4 +115,39 @@ describe("AuthGuard", () => {
     expect(await screen.findByText("dos")).toBeTruthy();
     expect(getMe).toHaveBeenCalledTimes(1);
   });
+
+  it("con doble factor obligatorio sin activar lleva a Seguridad", async () => {
+    storeSession();
+    getMe.mockResolvedValue({ username: "op", two_factor_required: true, totp_enabled: false });
+    await renderGuard();
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/security"));
+    expect(screen.queryByText("contenido protegido")).toBeNull();
+  });
+
+  it("en Seguridad deja configurarlo, y al activarlo libera el resto", async () => {
+    storeSession();
+    pathname = "/security";
+    getMe.mockResolvedValue({ username: "op", two_factor_required: true, totp_enabled: false });
+    vi.resetModules();
+    const guard = await import("@/components/auth-guard");
+
+    const security = render(<guard.AuthGuard><p>seguridad</p></guard.AuthGuard>);
+    expect(await screen.findByText("seguridad")).toBeTruthy();
+    security.unmount();
+
+    guard.markTwoFactorConfigured();
+    pathname = "/devices";
+    render(<guard.AuthGuard><p>dispositivos</p></guard.AuthGuard>);
+    expect(await screen.findByText("dispositivos")).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("con doble factor obligatorio ya activo no redirige", async () => {
+    storeSession();
+    getMe.mockResolvedValue({ username: "op", two_factor_required: true, totp_enabled: true });
+    await renderGuard();
+    expect(await screen.findByText("contenido protegido")).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+  });
 });

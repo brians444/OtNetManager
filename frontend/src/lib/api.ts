@@ -27,6 +27,18 @@ api.interceptors.response.use(
     // Skip refresh logic for login endpoint - login failures should just fail
     const isLoginEndpoint = originalRequest.url?.includes('/api/auth/login');
 
+    // El rol exige doble factor y todavia no esta activo: el backend solo
+    // permite configurarlo
+    if (
+      error.response?.status === 403 &&
+      error.response?.data?.detail === "two_factor_setup_required" &&
+      typeof window !== "undefined" &&
+      window.location.pathname !== "/security"
+    ) {
+      window.location.href = "/security";
+      return Promise.reject(error);
+    }
+
     if (error.response?.status === 401 && !originalRequest._retry && !isLoginEndpoint) {
       originalRequest._retry = true;
 

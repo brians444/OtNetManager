@@ -25,6 +25,16 @@ class User(Base):
   # Location-based access control
   allowed_locations = relationship("Location", secondary="user_locations", backref="allowed_users")
 
+  @property
+  def two_factor_required(self) -> bool:
+    """Algun rol del usuario exige doble factor."""
+    return any(role.require_two_factor for role in self.roles)
+
+  @property
+  def two_factor_setup_pending(self) -> bool:
+    """Le exigen doble factor y todavia no lo activo: solo puede configurarlo."""
+    return self.two_factor_required and not self.totp_enabled
+
 class AssetType(Base):
   __tablename__ = "asset_types"
 

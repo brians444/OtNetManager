@@ -307,3 +307,63 @@ def test_rotation_discards_undecryptable_pending_setup(db_session, admin_user, w
   rotate_encryption_key(db_session, config, new_key="clave-nueva-123")
   db_session.expire_all()
   assert db_session.get(User, admin_user.id).totp_secret is None
+
+
+# ========== OBLIGATORIO POR ROL ==========
+
+@pytest.fixture()
+def strict_role(client, db_session, admin_headers, seed_permissions, regular_user):
+  """El rol operator exige doble factor y regular_user lo tiene."""
+  from tests.conftest import assign_role
+
+  role = seed_permissions["operator"]
+  response = client.put(f"/api/roles/{role.id}", headers=admin_headers, json={"require_two_factor": True})
+  assert response.status_code == 200 and response.json()["require_two_factor"] is True
+  assign_role(db_session, regular_user, role)
+  return role
+
+
+def test_required_role_limits_user_to_setup(client, db_session, regular_user, regular_headers, strict_role):
+  me = client.get("/api/auth/me", headers=regular_headers)
+  assert me.status_code == 200
+  assert me.json()["two_factor_required"] is True and me.json()["totp_enabled"] is False
+
+  # hasta activarlo, el resto de la API responde 403 con un motivo reconocible
+  blocked = client.get("/api/devices", headers=regular_headers)
+  assert blocked.status_code == 403 and blocked.json()["detail"] == "two_factor_setup_required"
+
+  _enroll(client, db_session, regular_headers, regular_user.id)
+  assert client.get("/api/devices", headers=regular_headers).status_code == 200
+
+
+def test_required_two_factor_cannot_be_disabled(client, db_session, regular_user, regular_headers, strict_role):
+  secret = _enroll(client, db_session, regular_headers, regular_user.id)
+  response = client.post(
+    "/api/auth/2fa/disable", headers=regular_headers,
+    json={"code": _next_code(db_session, regular_user.id, secret)},
+  )
+  assert response.status_code == 400 and response.json()["detail"] == "two_factor_required_by_role"
+
+
+def test_reset_of_required_user_forces_new_enrollment(
+  client, db_session, admin_headers, regular_user, regular_headers, strict_role
+):
+  """La recuperacion sigue funcionando: tras el reset entra con la contrasena
+  y lo unico que puede hacer es volver a configurarlo."""
+  _enroll(client, db_session, regular_headers, regular_user.id)
+  assert client.post(f"/api/auth/2fa/reset/{regular_user.id}", headers=admin_headers).status_code == 200
+
+  login = _login(client, "user_test", "UserPass123!").json()
+  assert login["two_factor_required"] is False  # sin codigo: ya no tiene doble factor
+  headers = {"Authorization": f"Bearer {login['access_token']}"}
+  assert client.get("/api/devices", headers=headers).json()["detail"] == "two_factor_setup_required"
+  _enroll(client, db_session, headers, regular_user.id)
+  assert client.get("/api/devices", headers=headers).status_code == 200
+
+
+def test_roles_without_flag_do_not_require_two_factor(client, db_session, seed_permissions, regular_user, regular_headers):
+  from tests.conftest import assign_role
+
+  assign_role(db_session, regular_user, seed_permissions["viewer"])
+  assert client.get("/api/auth/me", headers=regular_headers).json()["two_factor_required"] is False
+  assert client.get("/api/devices", headers=regular_headers).status_code == 200

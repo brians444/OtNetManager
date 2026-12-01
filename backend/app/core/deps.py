@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -9,7 +9,14 @@ from ..crud.crud import get_user
 
 security = HTTPBearer()
 
+# Lo unico que puede usar quien tiene el doble factor obligatorio sin activar:
+# ver su usuario y dar de alta el doble factor (pagina Seguridad).
+TWO_FACTOR_SETUP_PATHS = {"/api/auth/me", "/api/auth/2fa/setup", "/api/auth/2fa/enable"}
+TWO_FACTOR_SETUP_REQUIRED = "two_factor_setup_required"
+
+
 async def get_current_user(
+  request: Request,
   credentials: HTTPAuthorizationCredentials = Depends(security),
   db: Session = Depends(get_db)
 ):
@@ -28,6 +35,8 @@ async def get_current_user(
   user = get_user(db, user_id=user_id)
   if user is None:
     raise credentials_exception
+  if user.two_factor_setup_pending and request.url.path not in TWO_FACTOR_SETUP_PATHS:
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=TWO_FACTOR_SETUP_REQUIRED)
   return user
 
 async def get_current_active_user(current_user = Depends(get_current_user)):

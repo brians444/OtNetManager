@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
-import { ShieldCheck, ShieldOff, Smartphone, LifeBuoy } from "lucide-react";
+import { ShieldCheck, ShieldOff, Smartphone, LifeBuoy, AlertTriangle } from "lucide-react";
+import { markTwoFactorConfigured } from "@/components/auth-guard";
 import { authService } from "@/lib/services";
 import { useTranslation } from "@/i18n/i18n-provider";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ const onlyDigits = (value: string) => value.replace(/\D/g, "").slice(0, 6);
 
 function errorMessage(err: any, t: (key: string) => string): string {
   if (err?.response?.data?.detail === "two_factor_unavailable") return t("login.twoFactorUnavailable");
+  if (err?.response?.data?.detail === "two_factor_required_by_role") return t("security.requiredCannotDisable");
   if (err?.response?.status === 400) return t("security.invalidCode");
   return t("security.genericError");
 }
@@ -68,7 +70,10 @@ export default function SecurityPage() {
 
   const enableMutation = useMutation({
     mutationFn: () => authService.enableTwoFactor(code),
-    onSuccess: done,
+    onSuccess: () => {
+      markTwoFactorConfigured();
+      done();
+    },
     onError: (err) => { setCode(""); setError(errorMessage(err, t)); },
   });
 
@@ -105,6 +110,13 @@ export default function SecurityPage() {
           <h1 className="text-3xl font-bold">{t("security.title")}</h1>
           <p className="text-muted-foreground">{me.username}</p>
         </div>
+
+        {me.two_factor_required && !me.totp_enabled && (
+          <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+            <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+            <span>{t("security.requiredBanner")}</span>
+          </div>
+        )}
 
         <Card>
           <CardHeader>
@@ -169,7 +181,11 @@ export default function SecurityPage() {
               </form>
             )}
 
-            {me.totp_enabled && (
+            {me.totp_enabled && me.two_factor_required && (
+              <p className="text-sm text-muted-foreground">{t("security.requiredCannotDisable")}</p>
+            )}
+
+            {me.totp_enabled && !me.two_factor_required && (
               <form
                 className="space-y-4"
                 onSubmit={(e) => { e.preventDefault(); setError(""); disableMutation.mutate(); }}

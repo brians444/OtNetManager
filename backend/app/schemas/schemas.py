@@ -55,6 +55,7 @@ class UserResponse(BaseModel):
   is_active: bool
   is_admin: bool
   totp_enabled: bool = False
+  two_factor_required: bool = False  # algun rol lo exige
   created_at: Optional[UTCDatetime] = None
 
   class Config:
@@ -567,6 +568,7 @@ class PermissionResponse(BaseModel):
 class RoleBase(BaseModel):
   name: str = Field(..., min_length=1, max_length=50)
   description: Optional[str] = None
+  require_two_factor: bool = False
 
 class RoleCreate(RoleBase):
   permission_ids: List[int] = []
@@ -574,6 +576,7 @@ class RoleCreate(RoleBase):
 class RoleUpdate(BaseModel):
   name: Optional[str] = Field(None, min_length=1, max_length=50)
   description: Optional[str] = None
+  require_two_factor: Optional[bool] = None
   permission_ids: Optional[List[int]] = None
 
 class RoleResponse(BaseModel):
@@ -581,6 +584,7 @@ class RoleResponse(BaseModel):
   name: str
   description: Optional[str] = None
   is_system: int = 0
+  require_two_factor: bool = False
   permissions: List[PermissionResponse] = []
   created_at: Optional[UTCDatetime] = None
 
