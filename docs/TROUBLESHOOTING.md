@@ -27,6 +27,11 @@ The browser cannot reach the API. Check these in order:
    the API directly.
 4. **Wrong URL.** The login page shows the URL in use under the error. Fix it
    with `set-backend-url.bat`.
+5. **Access through a reverse proxy (nginx).** If the pages load through the
+   proxy but the login page cannot reach the backend, the proxy is forwarding
+   only the web interface. The proxy also has to forward `/api/` and `/ws`, and
+   serve a `runtime-config.js` that points at the proxy. See *Remote access
+   through a reverse proxy* in INSTALLATION_GUIDE.md.
 
 ### The application kept showing screens without asking for a login
 

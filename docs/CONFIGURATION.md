@@ -39,6 +39,7 @@ server:
     - "http://localhost:3000"
     - "http://127.0.0.1:3000"
     - "http://<server-ip>:3000"
+  trusted_proxies: []
 
 rate_limit:
   requests_per_minute: 100
@@ -69,6 +70,7 @@ rate_limit:
 | `port` | API port (default 8006). The start scripts and services use 8006: if you change it, update them as well. |
 | `ssl_keyfile`, `ssl_certfile` | Informational. The start scripts and services always use `app\backend\ssl\server.key` and `server.crt`, and enable HTTPS when both files exist. |
 | `cors_origins` | Addresses from which the web interface is opened. Add every URL users type in the browser, for example `http://ot-server:3000`. |
+| `trusted_proxies` | IPs of reverse proxies (for example nginx) allowed to send the real client IP in `X-Forwarded-For`. Empty by default: the backend uses the IP of the connection. See *Remote access through a reverse proxy* in INSTALLATION_GUIDE.md. |
 
 ### rate_limit
 

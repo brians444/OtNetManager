@@ -127,6 +127,102 @@ netsh advfirewall firewall add rule name="OT Network Manager Web" dir=in action=
 netsh advfirewall firewall add rule name="OT Network Manager API" dir=in action=allow protocol=TCP localport=8006
 ```
 
+## 6. Remote access through a reverse proxy (nginx)
+
+Use this when users outside the plant network reach the application through a
+proxy server, for example nginx on a DMZ host. In the examples:
+
+- `<proxy-host>` is the address users type in the browser, for example
+  `ot.example.com` or the public IP of the proxy.
+- `<server-ip>` is the server where OT Network Manager is installed.
+
+Proxying only the web interface is not enough. The pages load, but the browser
+then calls the API at the address in `runtime-config.js` (`https://<server-ip>:8006`),
+which remote users cannot reach. The proxy has to forward the API and the live
+updates too, and give remote users a `runtime-config.js` that points at the
+proxy:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name <proxy-host>;
+
+    ssl_certificate     /path/to/cert.pem;
+    ssl_certificate_key /path/to/key.pem;
+
+    # Remote users call the API through the proxy (same origin, no CORS).
+    # The file on the server is not changed: internal users are not affected.
+    location = /runtime-config.js {
+        default_type application/javascript;
+        add_header Cache-Control "no-store";
+        return 200 'window.__RUNTIME_CONFIG__ = { apiUrl: "https://<proxy-host>" };';
+    }
+
+    # API
+    location /api/ {
+        proxy_pass https://<server-ip>:8006;
+        proxy_ssl_verify off;           # the API certificate is self-signed
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        client_max_body_size 20m;       # CSV imports and backups
+    }
+
+    # Live updates (WebSocket)
+    location /ws {
+        proxy_pass https://<server-ip>:8006;
+        proxy_ssl_verify off;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 3600s;
+    }
+
+    # Web interface
+    location / {
+        proxy_pass http://<server-ip>:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
+```
+
+- The `apiUrl` must be exactly the address users type, with the port if
+  they type one (for example `https://<proxy-host>:8443`).
+- Remote users do not accept the API certificate (step 4): the browser only
+  sees the proxy certificate.
+- Do not use `set-backend-url.bat` for this. It changes the API URL for
+  internal users too.
+- Firewall: from outside to the proxy, only 443. From the proxy to the
+  server, 3000 and 8006.
+
+**Real client IP.** Without further setup the backend sees every remote user
+with the proxy's IP. The audit log then records the proxy as the origin, and
+all remote users share one login attempt limit. To use the real IP, add the
+proxy's IP to `trusted_proxies` in `app\backend\config.yaml` and restart the
+backend:
+
+```yaml
+server:
+  trusted_proxies:
+    - "<proxy-ip>"
+```
+
+The backend reads `X-Forwarded-For` only on connections from those IPs, so
+nobody else can fake their address. `config.yaml` is kept on updates.
+
+**Check it from outside:**
+
+1. Open `https://<proxy-host>/runtime-config.js`. It must show
+   `apiUrl: "https://<proxy-host>"`.
+2. Open `https://<proxy-host>`. The login page shows the version (`v2.0.0`)
+   when it reaches the backend.
+3. Sign in and open *Auditoría*. The login entry must show the user's IP, not
+   the proxy's.
+
 ---
 
 ## Updating to a new version
