@@ -43,11 +43,31 @@ def warn_if_placeholder_secrets() -> None:
       "Rotarla con: python rotate_encryption_key.py"
     )
 
+def ignore_client_connection_resets(loop: asyncio.AbstractEventLoop, context: dict) -> None:
+  """Manejador de excepciones del loop que descarta un falso error de Windows.
+
+  En Windows, asyncio (ProactorEventLoop) registra como "Exception in
+  callback _ProactorBasePipeTransport._call_connection_lost" con
+  ConnectionResetError [WinError 10054] cada vez que un cliente corta la
+  conexion de golpe: el navegador cerrando un WebSocket o un keep-alive,
+  rechazando el certificado autofirmado, o el apagado del servidor. La
+  conexion ya estaba cerrada y no se pierde nada. Todo lo demas sigue al
+  manejador por defecto.
+  """
+  exception = context.get("exception")
+  where = str(context.get("handle") or context.get("message") or "")
+  if isinstance(exception, ConnectionResetError) and "_call_connection_lost" in where:
+    logger.debug("Conexion cerrada por el cliente: %s", exception)
+    return
+  loop.default_exception_handler(context)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
   # Startup
   warn_if_placeholder_secrets()
   set_main_loop(asyncio.get_running_loop())
+  asyncio.get_running_loop().set_exception_handler(ignore_client_connection_resets)
   try:
     logger.info("Starting scheduler...")
     start_scheduler()
