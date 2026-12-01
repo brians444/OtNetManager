@@ -40,7 +40,7 @@ def test_restricted_user_location_access(client, db_session, regular_user, regul
 
 
 def test_creating_location_does_not_restrict_unrestricted_user(
-  client, regular_headers, location_factory
+  regular_operator, client, regular_headers, location_factory
 ):
   location_factory(name="Existente")
   client.post("/api/locations", headers=regular_headers, json={"name": "Nueva"})
@@ -170,7 +170,7 @@ def test_instalaciones_filter_by_foreign_sector_is_blocked(
 
 
 def test_restricted_user_gets_access_to_location_they_create(
-  client, db_session, regular_user, regular_headers, location_factory
+  regular_operator, client, db_session, regular_user, regular_headers, location_factory
 ):
   own = location_factory(name="Propia")
   location_factory(name="Ajena")

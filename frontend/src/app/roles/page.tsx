@@ -26,6 +26,8 @@ const CATEGORY_LABEL_KEYS: Record<string, string> = {
   data: "roles.categories.data",
   network: "roles.categories.network",
   admin: "roles.categories.admin",
+  location: "roles.categories.locations",
+  alert: "roles.categories.alerts",
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -38,6 +40,8 @@ const CATEGORY_COLORS: Record<string, string> = {
   data: "bg-teal-500/15 text-teal-700 border-teal-300",
   network: "bg-cyan-500/15 text-cyan-700 border-cyan-300",
   admin: "bg-red-500/15 text-red-700 border-red-300",
+  location: "bg-indigo-500/15 text-indigo-700 border-indigo-300",
+  alert: "bg-rose-500/15 text-rose-700 border-rose-300",
 };
 
 type Tab = "roles" | "assign" | "locations";

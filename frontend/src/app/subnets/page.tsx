@@ -11,6 +11,7 @@ import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/
 import { Plus, Trash2, Edit } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "@/i18n/i18n-provider";
+import { usePermissions } from "@/lib/permissions";
 
 export default function SubnetsPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -18,6 +19,7 @@ export default function SubnetsPage() {
   const [selectedSubnet, setSelectedSubnet] = useState<Subnet | null>(null);
   const { tableStyle, setTableStyle } = useTableStyle();
   const { t } = useTranslation();
+  const { can } = usePermissions();
   const [formData, setFormData] = useState({
     name: "",
     location_id: null as number | null,
@@ -159,9 +161,11 @@ export default function SubnetsPage() {
           <h1 className="text-3xl font-bold">Subredes</h1>
           <div className="flex gap-2">
             <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
+            {can("subnet_create") && (
             <Button onClick={handleCreate}>
               <Plus className="mr-2 h-4 w-4" /> Agregar Subred
             </Button>
+            )}
           </div>
         </div>
 
@@ -199,12 +203,16 @@ export default function SubnetsPage() {
                 </TableCell>
                 <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                   <div className="flex gap-2 justify-end">
+                    {can("subnet_update") && (
                     <Button size="sm" variant="outline" onClick={() => handleEdit(subnet)}>
                       <Edit className="h-3 w-3" />
                     </Button>
+                    )}
+                    {can("subnet_delete") && (
                     <Button size="sm" variant="destructive" onClick={() => handleDelete(subnet.id)}>
                       <Trash2 className="h-3 w-3" />
                     </Button>
+                    )}
                   </div>
                 </TableCell>
               </TableRow>

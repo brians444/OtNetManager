@@ -155,7 +155,7 @@ def create_new_device(
   device: DeviceCreate,
   background_tasks: BackgroundTasks,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("device_create"))
 ):
   allowed_ids = get_allowed_location_ids(db, current_user)
   if not check_location_access(allowed_ids, device.location_id):
@@ -170,7 +170,7 @@ def bulk_update_devices(
   payload: DeviceBulkUpdateRequest,
   background_tasks: BackgroundTasks,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("device_update"))
 ):
   """Aplica los mismos valores a varios dispositivos de una sola vez.
   Solo se actualizan los campos efectivamente enviados en el body (los
@@ -211,7 +211,7 @@ def bulk_rename_devices(
   payload: DeviceBulkRenameRequest,
   background_tasks: BackgroundTasks,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("device_update"))
 ):
   """Aplica un nombre distinto por cada dispositivo (ej. resultado de un
   buscar/reemplazar o agregar prefijo/sufijo calculado en el frontend)."""
@@ -244,7 +244,7 @@ def update_existing_device(
   device: DeviceUpdate,
   background_tasks: BackgroundTasks,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("device_update"))
 ):
   existing = get_device(db, device_id=device_id)
   if existing is None:
@@ -262,7 +262,7 @@ def delete_existing_device(
   device_id: int,
   background_tasks: BackgroundTasks,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("device_delete"))
 ):
   existing = get_device(db, device_id=device_id)
   if existing is None:
@@ -317,7 +317,7 @@ def create_device_interface(
   device_id: int,
   interface: DeviceInterfaceCreate,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("device_update"))
 ):
   """Add an interface to a device"""
   _get_accessible_device(db, device_id, current_user)
@@ -369,7 +369,7 @@ def update_interface(
   interface_id: int,
   interface: DeviceInterfaceUpdate,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("device_update"))
 ):
   """Update an interface"""
   _get_accessible_device(db, device_id, current_user)
@@ -405,7 +405,7 @@ def delete_interface(
   device_id: int,
   interface_id: int,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("device_update"))
 ):
   """Delete an interface"""
   _get_accessible_device(db, device_id, current_user)
@@ -423,7 +423,7 @@ def set_interface_as_primary(
   device_id: int,
   interface_id: int,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("device_update"))
 ):
   """Set an interface as the primary interface for the device"""
   _get_accessible_device(db, device_id, current_user)
@@ -587,7 +587,7 @@ def ping_device(
 def ping_multiple_devices(
   body: PingMultipleRequest,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("network_ping"))
 ):
   """Ping multiple devices (uses primary interface for each)"""
   devices_to_ping = []

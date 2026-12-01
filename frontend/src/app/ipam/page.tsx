@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useTranslation } from "@/i18n/i18n-provider";
+import { usePermissions } from "@/lib/permissions";
 
 type FilterMode = "all" | "free" | "used" | "online" | "offline";
 
@@ -34,6 +35,7 @@ export default function IPAMPage() {
   const [createForIP, setCreateForIP] = useState<string | null>(null);
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const { can } = usePermissions();
 
   const { data: subnets } = useQuery({
     queryKey: ["subnets"],
@@ -141,6 +143,7 @@ export default function IPAMPage() {
   };
 
   const handleFreeIPClick = (ip: string) => {
+    if (!can("device_create")) return;
     setCreateForIP(ip);
   };
 
@@ -236,6 +239,7 @@ export default function IPAMPage() {
                   <Button variant="outline" size="sm" onClick={() => refetch()}>
                     <RefreshCw className="h-4 w-4" />
                   </Button>
+                  {can("network_ping") && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -246,6 +250,7 @@ export default function IPAMPage() {
                     <Radar className={`h-4 w-4 ${pingMutation.isPending ? "animate-spin" : ""}`} />
                     {pingMutation.isPending ? t("ipam.pinging") : t("ipam.pingSubnet")}
                   </Button>
+                  )}
                 </div>
               )}
             </div>

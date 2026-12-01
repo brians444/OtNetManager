@@ -10,7 +10,7 @@ from tests.conftest import restrict_to_locations
 
 @pytest.fixture()
 def scope(
-  db_session, regular_user, location_factory, sector_factory, instalacion_factory,
+  regular_operator, db_session, regular_user, location_factory, sector_factory, instalacion_factory,
   subnet_factory, device_factory, interface_factory, switch_factory,
   alert_factory, status_factory,
 ):

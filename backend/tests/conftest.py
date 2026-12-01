@@ -160,6 +160,14 @@ def assign_role(db_session, user: User, role: Role) -> None:
 
 
 @pytest.fixture()
+def regular_operator(db_session, regular_user, seed_permissions):
+  """regular_user con el rol operator: sin rol, un usuario no admin solo puede
+  leer (ver require_permission en la API)."""
+  assign_role(db_session, regular_user, seed_permissions["operator"])
+  return regular_user
+
+
+@pytest.fixture()
 def location_factory(db_session):
   def _make(name="FDP", description=None):
     loc = Location(name=name, description=description)

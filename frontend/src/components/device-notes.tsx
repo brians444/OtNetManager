@@ -14,9 +14,11 @@ interface DeviceNotesProps {
   deviceId: number;
   currentUserId: number;
   isAdmin: boolean;
+  /** Puede escribir notas (permiso device_update); sin el, solo las lee */
+  canWrite?: boolean;
 }
 
-export function DeviceNotes({ deviceId, currentUserId, isAdmin }: DeviceNotesProps) {
+export function DeviceNotes({ deviceId, currentUserId, isAdmin, canWrite = true }: DeviceNotesProps) {
   const { t, locale } = useTranslation();
   const dateLocale = locale === "es" ? es : enUS;
   const queryClient = useQueryClient();
@@ -71,12 +73,13 @@ export function DeviceNotes({ deviceId, currentUserId, isAdmin }: DeviceNotesPro
   };
 
   const canModify = (note: DeviceNote) => {
-    return note.user_id === currentUserId || isAdmin;
+    return canWrite && (note.user_id === currentUserId || isAdmin);
   };
 
   return (
     <div className="space-y-4">
       {/* Add note form */}
+      {canWrite && (
       <form onSubmit={handleSubmit} className="flex gap-2">
         <textarea
           className="flex-1 min-h-[60px] rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -93,6 +96,7 @@ export function DeviceNotes({ deviceId, currentUserId, isAdmin }: DeviceNotesPro
           <Send className="h-4 w-4" />
         </Button>
       </form>
+      )}
 
       {/* Notes list */}
       {isLoading ? (

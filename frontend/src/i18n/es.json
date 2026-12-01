@@ -558,7 +558,9 @@
       "audit": "Auditoría",
       "data": "Datos",
       "network": "Red",
-      "admin": "Administración"
+      "admin": "Administración",
+      "locations": "Ubicaciones",
+      "alerts": "Alertas"
     },
     "requireTwoFactor": "Exigir doble factor",
     "requireTwoFactorHint": "Quien tenga este rol debe activar el doble factor para usar la aplicación; hasta hacerlo solo accede a Seguridad.",

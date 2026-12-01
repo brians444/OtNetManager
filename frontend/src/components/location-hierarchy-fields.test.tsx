@@ -3,15 +3,20 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const createLocation = vi.fn();
+let permissions: string[] = ["location_manage"];
 
 vi.mock("@/lib/services", () => ({
   locationService: { createLocation: (...a: unknown[]) => createLocation(...a) },
   sectorService: { createSector: vi.fn() },
   instalacionService: { createInstalacion: vi.fn() },
+  roleService: {
+    getMyPermissions: async () => ({ user_id: 2, username: "op", is_admin: false, permissions }),
+  },
 }));
 
 afterEach(() => {
   cleanup();
+  permissions = ["location_manage"];
 });
 
 async function renderFields(onSubmit = vi.fn()) {
@@ -46,4 +51,12 @@ describe("LocationHierarchyFields", () => {
     expect(deviceSubmit).not.toHaveBeenCalled();
   });
 
+  it("sin permiso location_manage no ofrece crear ubicaciones", async () => {
+    permissions = ["device_create"];
+    await renderFields();
+    await new Promise((r) => setTimeout(r, 50)); // deja resolver la consulta de permisos
+    expect(screen.queryByTitle("Nueva ubicación")).toBeNull();
+    expect(screen.queryByTitle("Nueva locación")).toBeNull();
+    expect(screen.queryByTitle("Nueva instalación")).toBeNull();
+  });
 });

@@ -13,10 +13,12 @@ import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Plus, Edit, Trash2, MapPin, Building, Warehouse, LayoutTemplate, Layers, X } from "lucide-react";
 import { useTranslation } from "@/i18n/i18n-provider";
+import { usePermissions } from "@/lib/permissions";
 
 export default function LocationsSectorsPage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const { can } = usePermissions();
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [showSectorModal, setShowSectorModal] = useState(false);
   const [showInstalacionModal, setShowInstalacionModal] = useState(false);
@@ -406,10 +408,12 @@ export default function LocationsSectorsPage() {
                       Gestione las ubicaciones físicas donde se encuentran los dispositivos.
                     </CardDescription>
                   </div>
+                  {can("location_manage") && (
                   <Button onClick={handleCreateLocation}>
                     <Plus className="mr-2 h-4 w-4" />
                     Agregar Ubicación
                   </Button>
+                  )}
                 </div>
               </CardHeader>
               <CardContent>
@@ -435,12 +439,16 @@ export default function LocationsSectorsPage() {
                         <TableCell className={tableStyles[tableStyle].cellClass}>{location.created_at ? new Date(location.created_at).toLocaleDateString() : "-"}</TableCell>
                         <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
+                            {can("location_manage") && (
                             <Button size="sm" variant="outline" onClick={() => handleEditLocation(location)}>
                               <Edit className="h-3 w-3" />
                             </Button>
+                            )}
+                            {can("location_manage") && (
                             <Button size="sm" variant="destructive" onClick={() => handleDeleteLocation(location.id)}>
                               <Trash2 className="h-3 w-3" />
                             </Button>
+                            )}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -452,10 +460,12 @@ export default function LocationsSectorsPage() {
                   <div className="text-center py-12">
                     <MapPin className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
                     <p className="text-muted-foreground">No hay ubicaciones registradas.</p>
+                    {can("location_manage") && (
                     <Button className="mt-4" onClick={handleCreateLocation}>
                       <Plus className="mr-2 h-4 w-4" />
                       Agregar Primera Ubicación
                     </Button>
+                    )}
                   </div>
                 )}
               </CardContent>
@@ -472,10 +482,12 @@ export default function LocationsSectorsPage() {
                       Gestione las locaciones dentro de cada ubicación.
                     </CardDescription>
                   </div>
+                  {can("location_manage") && (
                   <Button onClick={handleCreateSector}>
                     <Plus className="mr-2 h-4 w-4" />
                     Agregar Locación
                   </Button>
+                  )}
                 </div>
               </CardHeader>
               <CardContent>
@@ -503,12 +515,16 @@ export default function LocationsSectorsPage() {
                         <TableCell className={tableStyles[tableStyle].cellClass}>{sector.created_at ? new Date(sector.created_at).toLocaleDateString() : "-"}</TableCell>
                         <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
+                            {can("location_manage") && (
                             <Button size="sm" variant="outline" onClick={() => handleEditSector(sector)}>
                               <Edit className="h-3 w-3" />
                             </Button>
+                            )}
+                            {can("location_manage") && (
                             <Button size="sm" variant="destructive" onClick={() => handleDeleteSector(sector.id)}>
                               <Trash2 className="h-3 w-3" />
                             </Button>
+                            )}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -523,10 +539,12 @@ export default function LocationsSectorsPage() {
                     <p className="text-sm text-muted-foreground mb-4">
                       Primero debe crear ubicaciones para poder agregar locaciones.
                     </p>
+                    {can("location_manage") && (
                     <Button className="mt-4" onClick={handleCreateSector}>
                       <Plus className="mr-2 h-4 w-4" />
                       Agregar Primera Locación
                     </Button>
+                    )}
                   </div>
                 )}
               </CardContent>
@@ -543,10 +561,12 @@ export default function LocationsSectorsPage() {
                       Gestione las instalaciones dentro de cada locación.
                     </CardDescription>
                   </div>
+                  {can("location_manage") && (
                   <Button onClick={handleCreateInstalacion}>
                     <Plus className="mr-2 h-4 w-4" />
                     Agregar Instalación
                   </Button>
+                  )}
                 </div>
               </CardHeader>
               <CardContent>
@@ -570,15 +590,21 @@ export default function LocationsSectorsPage() {
                         <TableCell className={tableStyles[tableStyle].cellClass}>{instalacion.created_at ? new Date(instalacion.created_at).toLocaleDateString() : "-"}</TableCell>
                         <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                           <div className="flex gap-2 justify-end">
+                            {can("device_create") && (
                             <Button size="sm" variant="outline" title="Aplicar plantilla" onClick={() => handleOpenApplyTemplate(instalacion)}>
                               <Layers className="h-3 w-3" />
                             </Button>
+                            )}
+                            {can("location_manage") && (
                             <Button size="sm" variant="outline" onClick={() => handleEditInstalacion(instalacion)}>
                               <Edit className="h-3 w-3" />
                             </Button>
+                            )}
+                            {can("location_manage") && (
                             <Button size="sm" variant="destructive" onClick={() => handleDeleteInstalacion(instalacion.id)}>
                               <Trash2 className="h-3 w-3" />
                             </Button>
+                            )}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -593,10 +619,12 @@ export default function LocationsSectorsPage() {
                     <p className="text-sm text-muted-foreground mb-4">
                       Primero debe crear locaciones para poder agregar instalaciones.
                     </p>
+                    {can("location_manage") && (
                     <Button className="mt-4" onClick={handleCreateInstalacion}>
                       <Plus className="mr-2 h-4 w-4" />
                       Agregar Primera Instalación
                     </Button>
+                    )}
                   </div>
                 )}
               </CardContent>
@@ -613,10 +641,12 @@ export default function LocationsSectorsPage() {
                       Defina el &quot;kit&quot; de equipos típico de una instalación (ej. un tablero de PAD) para crearlos todos de una vez, con IP asignada automáticamente.
                     </CardDescription>
                   </div>
+                  {can("location_manage") && (
                   <Button onClick={handleCreateTemplate}>
                     <Plus className="mr-2 h-4 w-4" />
                     Agregar Plantilla
                   </Button>
+                  )}
                 </div>
               </CardHeader>
               <CardContent>
@@ -643,12 +673,16 @@ export default function LocationsSectorsPage() {
                             </TableCell>
                             <TableCell className={`text-right ${tableStyles[tableStyle].cellClass}`}>
                               <div className="flex gap-2 justify-end">
+                                {can("location_manage") && (
                                 <Button size="sm" variant="outline" onClick={() => handleEditTemplate(template)}>
                                   <Edit className="h-3 w-3" />
                                 </Button>
+                                )}
+                                {can("location_manage") && (
                                 <Button size="sm" variant="destructive" onClick={() => handleDeleteTemplate(template.id)}>
                                   <Trash2 className="h-3 w-3" />
                                 </Button>
+                                )}
                               </div>
                             </TableCell>
                           </TableRow>
@@ -661,10 +695,12 @@ export default function LocationsSectorsPage() {
                   <div className="text-center py-12">
                     <LayoutTemplate className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
                     <p className="text-muted-foreground">No hay plantillas registradas.</p>
+                    {can("location_manage") && (
                     <Button className="mt-4" onClick={handleCreateTemplate}>
                       <Plus className="mr-2 h-4 w-4" />
                       Agregar Primera Plantilla
                     </Button>
+                    )}
                   </div>
                 )}
               </CardContent>

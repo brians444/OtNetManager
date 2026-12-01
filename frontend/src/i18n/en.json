@@ -558,7 +558,9 @@
       "audit": "Audit",
       "data": "Data",
       "network": "Network",
-      "admin": "Administration"
+      "admin": "Administration",
+      "locations": "Locations",
+      "alerts": "Alerts"
     },
     "requireTwoFactor": "Require two-factor",
     "requireTwoFactorHint": "Users with this role must enable two-factor to use the application; until then they can only open Security.",

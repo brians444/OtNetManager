@@ -19,12 +19,14 @@ import { es } from "date-fns/locale";
 import { AlertResponse, AlertConfigCreate, AlertConfigUpdate } from "@/types";
 import { useWebSocket } from "@/lib/use-websocket";
 import { useTranslation } from "@/i18n/i18n-provider";
+import { usePermissions } from "@/lib/permissions";
 
 export default function AlertsPage() {
   useWebSocket(["alerts"]);
   const { t } = useTranslation();
 
   const queryClient = useQueryClient();
+  const { can } = usePermissions();
   const [statusFilter, setStatusFilter] = useState<string>("active");
   const [severityFilter, setSeverityFilter] = useState<string>("all");
   const [selectedAlert, setSelectedAlert] = useState<AlertResponse | null>(null);
@@ -247,7 +249,7 @@ export default function AlertsPage() {
                               >
                                 <Eye className="h-4 w-4" />
                               </Button>
-                              {alert.status === "active" && (
+                              {can("alert_manage") && alert.status === "active" && (
                                 <Button
                                   variant="outline"
                                   size="sm"
@@ -257,7 +259,7 @@ export default function AlertsPage() {
                                   <CheckCircle className="h-4 w-4" />
                                 </Button>
                               )}
-                              {alert.status !== "resolved" && (
+                              {can("alert_manage") && alert.status !== "resolved" && (
                                 <Button
                                   variant="outline"
                                   size="sm"
@@ -427,7 +429,7 @@ export default function AlertsPage() {
             </div>
           )}
           <DialogFooter>
-            {selectedAlert?.status === "active" && (
+            {can("alert_manage") && selectedAlert?.status === "active" && (
               <Button
                 variant="outline"
                 onClick={() => acknowledgeMutation.mutate(selectedAlert.id)}
@@ -437,7 +439,7 @@ export default function AlertsPage() {
                 Reconocer
               </Button>
             )}
-            {selectedAlert?.status !== "resolved" && (
+            {can("alert_manage") && selectedAlert?.status !== "resolved" && (
               <Button
                 onClick={() => resolveMutation.mutate(selectedAlert!.id)}
                 disabled={resolveMutation.isPending}

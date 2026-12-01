@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List
 
 from ..core.database import get_db
-from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access
+from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access, require_permission
 from ..models.user import User, Instalacion, Sector, Device, DeviceInterface, Subnet
 from ..models.instalacion_template import InstalacionTemplate, InstalacionTemplateItem
 from ..schemas.schemas import (
@@ -28,7 +28,7 @@ def list_templates(
 def create_template(
   payload: InstalacionTemplateCreate,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_active_user),
+  current_user: User = Depends(require_permission("location_manage")),
 ):
   """Crear una plantilla con sus equipos (items)"""
   db_template = InstalacionTemplate(name=payload.name, description=payload.description)
@@ -53,7 +53,7 @@ def update_template(
   template_id: int,
   payload: InstalacionTemplateUpdate,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_active_user),
+  current_user: User = Depends(require_permission("location_manage")),
 ):
   """Actualizar nombre/descripcion de una plantilla y, si se envian items, reemplazarlos todos"""
   db_template = db.query(InstalacionTemplate).filter(InstalacionTemplate.id == template_id).first()
@@ -85,7 +85,7 @@ def update_template(
 def delete_template(
   template_id: int,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_active_user),
+  current_user: User = Depends(require_permission("location_manage")),
 ):
   """Eliminar una plantilla (y sus items, por cascada)"""
   db_template = db.query(InstalacionTemplate).filter(InstalacionTemplate.id == template_id).first()
@@ -99,7 +99,7 @@ def delete_template(
 def apply_template(
   payload: ApplyInstalacionTemplateRequest,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_active_user),
+  current_user: User = Depends(require_permission("device_create")),
 ):
   """Crear un dispositivo por cada item de la plantilla, asociado a la instalacion
   indicada, tomando para cada uno la siguiente IP libre de la subred elegida."""

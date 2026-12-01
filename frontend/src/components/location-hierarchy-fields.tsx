@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Combobox } from "@/components/ui/combobox";
 import { Plus } from "lucide-react";
+import { usePermissions } from "@/lib/permissions";
 
 export interface LocationHierarchyValue {
   location_id: number | null;
@@ -31,6 +32,7 @@ interface LocationHierarchyFieldsProps {
  */
 export function LocationHierarchyFields({ value, onChange, locations, sectors, instalaciones }: LocationHierarchyFieldsProps) {
   const queryClient = useQueryClient();
+  const canCreate = usePermissions().can("location_manage");
 
   const locationOptions = locations.map((location) => ({ value: location.id.toString(), label: location.name }));
   const sectorOptionsAll = sectors.map((sector) => ({ value: sector.id.toString(), label: sector.name }));
@@ -89,6 +91,7 @@ export function LocationHierarchyFields({ value, onChange, locations, sectors, i
       <div>
         <div className="flex items-center justify-between">
           <label className="text-sm font-medium">Ubicación</label>
+          {canCreate && (
           <button
             type="button"
             onClick={() => {
@@ -100,6 +103,7 @@ export function LocationHierarchyFields({ value, onChange, locations, sectors, i
           >
             <Plus className="h-4 w-4" />
           </button>
+          )}
         </div>
         <Combobox
           value={value.location_id?.toString() || ""}
@@ -116,6 +120,7 @@ export function LocationHierarchyFields({ value, onChange, locations, sectors, i
       <div>
         <div className="flex items-center justify-between">
           <label className="text-sm font-medium">Locación</label>
+          {canCreate && (
           <button
             type="button"
             onClick={() => {
@@ -127,6 +132,7 @@ export function LocationHierarchyFields({ value, onChange, locations, sectors, i
           >
             <Plus className="h-4 w-4" />
           </button>
+          )}
         </div>
         <Combobox
           value={value.sector_id?.toString() || ""}
@@ -144,6 +150,7 @@ export function LocationHierarchyFields({ value, onChange, locations, sectors, i
       <div>
         <div className="flex items-center justify-between">
           <label className="text-sm font-medium">Instalación</label>
+          {canCreate && (
           <button
             type="button"
             onClick={() => {
@@ -155,6 +162,7 @@ export function LocationHierarchyFields({ value, onChange, locations, sectors, i
           >
             <Plus className="h-4 w-4" />
           </button>
+          )}
         </div>
         <Combobox
           value={value.instalacion_id?.toString() || ""}

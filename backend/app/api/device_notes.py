@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List
 
 from ..core.database import get_db
-from ..core.deps import get_current_active_user, ensure_location_access
+from ..core.deps import get_current_active_user, ensure_location_access, require_permission
 from ..models.device_note import DeviceNote
 from ..models.user import Device
 from ..schemas.device_note import DeviceNoteCreate, DeviceNoteUpdate, DeviceNoteResponse
@@ -50,7 +50,7 @@ def create_device_note(
   device_id: int,
   note: DeviceNoteCreate,
   db: Session = Depends(get_db),
-  current_user=Depends(get_current_active_user)
+  current_user=Depends(require_permission("device_update"))
 ):
   """Add a note to a device"""
   _get_accessible_device(db, device_id, current_user)
@@ -72,7 +72,7 @@ def update_device_note(
   note_id: int,
   note: DeviceNoteUpdate,
   db: Session = Depends(get_db),
-  current_user=Depends(get_current_active_user)
+  current_user=Depends(require_permission("device_update"))
 ):
   """Update a note (owner or admin only)"""
   db_note = _get_accessible_note(db, note_id, current_user)
@@ -90,7 +90,7 @@ def update_device_note(
 def delete_device_note(
   note_id: int,
   db: Session = Depends(get_db),
-  current_user=Depends(get_current_active_user)
+  current_user=Depends(require_permission("device_update"))
 ):
   """Delete a note (owner or admin only)"""
   db_note = _get_accessible_note(db, note_id, current_user)

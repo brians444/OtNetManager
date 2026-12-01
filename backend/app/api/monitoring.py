@@ -7,6 +7,7 @@ from typing import List
 
 from ..core.database import get_db
 from ..core.deps import (
+  require_permission,
   get_current_user, get_current_admin_user, get_allowed_location_ids,
   scope_interfaces_query, ensure_location_access
 )
@@ -128,7 +129,7 @@ def get_interface_history(
 def ping_interface(
   interface_id: int,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_user)
+  current_user: User = Depends(require_permission("network_ping"))
 ):
   """Manually ping a specific interface"""
   iface = _get_accessible_interface(db, interface_id, current_user)

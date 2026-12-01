@@ -18,6 +18,7 @@ import { DeviceNotes } from "@/components/device-notes";
 import { DeviceHistoryTimeline } from "@/components/device-history-timeline";
 import { LocationHierarchyFields } from "@/components/location-hierarchy-fields";
 import { useTranslation } from "@/i18n/i18n-provider";
+import { usePermissions } from "@/lib/permissions";
 
 const DEVICE_COLUMNS: { key: string; label: string; defaultHidden?: boolean }[] = [
   { key: "hostname", label: "Hostname" },
@@ -38,6 +39,7 @@ const DEVICE_COLUMNS_STORAGE_KEY = "devices_visible_columns";
 export default function DevicesPage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const { can } = usePermissions();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
@@ -402,6 +404,7 @@ export default function DevicesPage() {
           <h1 className="text-3xl font-bold">{t("devices.title")}</h1>
           <div className="flex gap-2">
             <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
+            {can("device_update") && (
             <Button
               variant={selectionMode ? "secondary" : "outline"}
               onClick={() => {
@@ -413,6 +416,7 @@ export default function DevicesPage() {
             >
               <ListChecks className="h-4 w-4 mr-2" /> Edición en lote
             </Button>
+            )}
             <Button variant={showColumnsPanel ? "secondary" : "outline"} onClick={() => setShowColumnsPanel(!showColumnsPanel)}>
               <Columns3 className="h-4 w-4 mr-2" /> Columnas
             </Button>
@@ -422,9 +426,11 @@ export default function DevicesPage() {
               </svg>
               {t("common.filter")} {hasActiveFilters && <span className="ml-1 bg-primary text-primary-foreground rounded-full px-2 py-0.5 text-xs">{Object.values(filters).filter(v => v !== "").length}</span>}
             </Button>
+            {can("device_create") && (
             <Button onClick={handleCreateDevice}>
               <Plus className="mr-2 h-4 w-4" /> {t("devices.addDevice")}
             </Button>
+            )}
           </div>
         </div>
 
@@ -639,21 +645,23 @@ export default function DevicesPage() {
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : pingResults[device.id] ? (
                         pingResults[device.id].online ? (
-                          <Badge className="bg-green-500/15 text-green-700 border-green-300 cursor-pointer" variant="outline" onClick={() => handlePing(device)}>
+                          <Badge className="bg-green-500/15 text-green-700 border-green-300 cursor-pointer" variant="outline" onClick={() => can("network_ping") && handlePing(device)}>
                             <Wifi className="h-3 w-3 mr-1" />
                             {pingResults[device.id].latency_ms !== null ? `${pingResults[device.id].latency_ms}ms` : "Online"}
                           </Badge>
                         ) : (
-                          <Badge variant="secondary" className="cursor-pointer" onClick={() => handlePing(device)}>
+                          <Badge variant="secondary" className="cursor-pointer" onClick={() => can("network_ping") && handlePing(device)}>
                             <WifiOff className="h-3 w-3 mr-1" />
                             Offline
                           </Badge>
                         )
-                      ) : (
+                      ) : can("network_ping") ? (
                         <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => handlePing(device)}>
                           <Wifi className="h-3 w-3 mr-1" />
                           Ping
                         </Button>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">-</span>
                       )}
                     </TableCell>
                   )}
@@ -732,6 +740,7 @@ export default function DevicesPage() {
                       >
                         <Key className="h-3 w-3" />
                       </Button>
+                      {can("device_update") && (
                       <Button
                         size="sm"
                         variant="outline"
@@ -741,6 +750,8 @@ export default function DevicesPage() {
                       >
                         <Edit className="h-3 w-3" />
                       </Button>
+                      )}
+                      {can("device_delete") && (
                       <Button
                         size="sm"
                         variant="destructive"
@@ -750,6 +761,7 @@ export default function DevicesPage() {
                       >
                         <Trash2 className="h-3 w-3" />
                       </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -763,9 +775,11 @@ export default function DevicesPage() {
             <div className="bg-background p-6 rounded-lg shadow-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
               <div className="flex justify-between items-center mb-4">
                 <h2 className="text-xl font-bold">Credenciales</h2>
+                {can("credential_manage") && (
                 <Button onClick={() => setShowAddCredential(true)}>
                   <Plus className="h-4 w-4 mr-2" /> Agregar Credencial
                 </Button>
+                )}
               </div>
               {devices?.find(d => d.id === showCredentials)?.credentials.length === 0 ? (
                 <p className="text-muted-foreground">No hay credenciales</p>
@@ -778,6 +792,7 @@ export default function DevicesPage() {
                           <div><strong>Usuario:</strong> {cred.username}</div>
                           <div><strong>Descripción:</strong> {cred.description || "-"}</div>
                         </div>
+                        {can("credential_manage") && (
                         <Button
                           size="sm"
                           variant="destructive"
@@ -785,6 +800,7 @@ export default function DevicesPage() {
                         >
                           <Trash2 className="h-3 w-3" />
                         </Button>
+                        )}
                       </div>
                       {revealedPasswords[cred.id] ? (
                         <div className="mt-2 flex items-center gap-2">
@@ -793,7 +809,7 @@ export default function DevicesPage() {
                             {revealedPasswords[cred.id]}
                           </code>
                         </div>
-                      ) : (
+                      ) : can("credential_view") && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -1165,9 +1181,11 @@ export default function DevicesPage() {
                   <p className="text-sm text-muted-foreground">{showInterfaces.name}</p>
                 </div>
                 <div className="flex gap-2">
+                  {can("device_update") && (
                   <Button onClick={() => { setEditingInterface(null); setShowAddInterface(true); }}>
                     <Plus className="h-4 w-4 mr-2" /> Agregar Interfaz
                   </Button>
+                  )}
                   <Button variant="outline" onClick={() => { setShowInterfaces(null); setShowAddInterface(false); setEditingInterface(null); }}>
                     Cerrar
                   </Button>
@@ -1202,7 +1220,7 @@ export default function DevicesPage() {
                             <Badge className="bg-yellow-500/15 text-yellow-700 border-yellow-300">
                               <Star className="h-3 w-3 mr-1 fill-current" /> Primaria
                             </Badge>
-                          ) : (
+                          ) : can("device_update") && (
                             <Button
                               size="sm"
                               variant="ghost"
@@ -1220,6 +1238,7 @@ export default function DevicesPage() {
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex gap-1 justify-end">
+                            {can("device_update") && (<>
                             <Button
                               size="sm"
                               variant="outline"
@@ -1243,6 +1262,7 @@ export default function DevicesPage() {
                             >
                               <Trash2 className="h-3 w-3" />
                             </Button>
+                            </>)}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -1295,6 +1315,7 @@ export default function DevicesPage() {
                 deviceId={showNotesDevice.id}
                 currentUserId={currentUser?.id || 0}
                 isAdmin={currentUser?.is_admin || false}
+                canWrite={can("device_update")}
               />
             </div>
           </div>

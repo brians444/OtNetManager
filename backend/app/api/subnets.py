@@ -12,7 +12,7 @@ from ..crud.crud import (
   get_subnets, get_subnet, create_subnet, update_subnet, delete_subnet,
   get_subnets_by_location, get_location, get_network_level
 )
-from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access
+from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access, require_permission
 from ..models.user import DeviceInterface, Device
 from ..utils.network import (
   get_used_ips_in_subnet, get_free_ips_in_subnet, is_ip_in_subnet,
@@ -105,7 +105,7 @@ def read_subnet(
 def create_new_subnet(
   subnet: SubnetCreate,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("subnet_create"))
 ):
   allowed_ids = get_allowed_location_ids(db, current_user)
   if not check_location_access(allowed_ids, subnet.location_id):
@@ -118,7 +118,7 @@ def update_existing_subnet(
   subnet_id: int,
   subnet: SubnetUpdate,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("subnet_update"))
 ):
   existing = get_subnet(db, subnet_id=subnet_id)
   if existing is None:
@@ -133,7 +133,7 @@ def update_existing_subnet(
 def delete_existing_subnet(
   subnet_id: int,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("subnet_delete"))
 ):
   existing = get_subnet(db, subnet_id=subnet_id)
   if existing is None:
@@ -322,7 +322,7 @@ def get_subnet_ipam(
 def ping_subnet_ipam(
   subnet_id: int,
   db: Session = Depends(get_db),
-  current_user = Depends(get_current_active_user)
+  current_user = Depends(require_permission("network_ping"))
 ):
   """Ping all IPs in a subnet and return IPAM view with online status"""
   db_subnet = get_subnet(db, subnet_id=subnet_id)

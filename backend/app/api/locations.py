@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from ..core.database import get_db
-from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access
+from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access, require_permission
 from ..crud import crud
 from ..schemas.schemas import (
   LocationCreate, LocationUpdate, LocationResponse,
@@ -87,7 +87,7 @@ def get_instalacion(
 def create_instalacion(
   instalacion: InstalacionCreate,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_active_user)
+  current_user: User = Depends(require_permission("location_manage"))
 ):
   """Create a new instalacion"""
   if instalacion.locacion_id:
@@ -118,7 +118,7 @@ def update_instalacion(
   instalacion_id: int,
   instalacion: InstalacionUpdate,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_active_user)
+  current_user: User = Depends(require_permission("location_manage"))
 ):
   """Update an existing instalacion"""
   if instalacion.locacion_id:
@@ -155,7 +155,7 @@ def update_instalacion(
 def delete_instalacion(
   instalacion_id: int,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_active_user)
+  current_user: User = Depends(require_permission("location_manage"))
 ):
   """Delete an instalacion"""
   existing = crud.get_instalacion(db, instalacion_id=instalacion_id)
@@ -239,7 +239,7 @@ def get_sector(
 def create_sector(
   sector: SectorCreate,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_active_user)
+  current_user: User = Depends(require_permission("location_manage"))
 ):
   """Create a new sector"""
   if sector.location_id:
@@ -274,7 +274,7 @@ def update_sector(
   sector_id: int,
   sector: SectorUpdate,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_active_user)
+  current_user: User = Depends(require_permission("location_manage"))
 ):
   """Update an existing sector"""
   if sector.location_id:
@@ -312,7 +312,7 @@ def update_sector(
 def delete_sector(
   sector_id: int,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_active_user)
+  current_user: User = Depends(require_permission("location_manage"))
 ):
   """Delete a sector"""
   existing = crud.get_sector(db, sector_id=sector_id)
@@ -356,7 +356,7 @@ def get_location(
 def create_location(
   location: LocationCreate,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_active_user)
+  current_user: User = Depends(require_permission("location_manage"))
 ):
   """Create a new location"""
   if db.query(Location).filter(Location.name == location.name).first():
@@ -381,7 +381,7 @@ def update_location(
   location_id: int,
   location: LocationUpdate,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_active_user)
+  current_user: User = Depends(require_permission("location_manage"))
 ):
   """Update an existing location"""
   existing = crud.get_location(db, location_id=location_id)
@@ -401,7 +401,7 @@ def update_location(
 def delete_location(
   location_id: int,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_active_user)
+  current_user: User = Depends(require_permission("location_manage"))
 ):
   """Delete a location"""
   existing = crud.get_location(db, location_id=location_id)

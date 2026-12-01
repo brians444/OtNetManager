@@ -80,6 +80,10 @@ DEFAULT_PERMISSIONS = [
   # Audit
   {"name": "audit_view", "description": "Ver auditoría", "category": "audit"},
   {"name": "audit_export", "description": "Exportar auditoría", "category": "audit"},
+  # Ubicaciones, locaciones, instalaciones y sus plantillas
+  {"name": "location_manage", "description": "Gestionar ubicaciones, locaciones e instalaciones", "category": "location"},
+  # Alertas
+  {"name": "alert_manage", "description": "Reconocer y resolver alertas", "category": "alert"},
   # Import/Export
   {"name": "import_data", "description": "Importar datos", "category": "data"},
   {"name": "export_data", "description": "Exportar datos", "category": "data"},
@@ -109,6 +113,7 @@ DEFAULT_ROLES = {
       "audit_view",
       "import_data", "export_data",
       "network_scan", "network_ping",
+      "location_manage", "alert_manage",
     ],
   },
   "operator": {
@@ -119,6 +124,7 @@ DEFAULT_ROLES = {
       "subnet_read",
       "credential_view",
       "network_ping",
+      "location_manage", "alert_manage",
     ],
   },
   "viewer": {

@@ -85,7 +85,7 @@ def test_device_notes_crud(client, admin_headers, admin_user, device_factory):
 
 
 def test_device_note_only_owner_or_admin_can_edit(
-  client, admin_headers, regular_headers, device_factory
+  regular_operator, client, admin_headers, regular_headers, device_factory
 ):
   device = device_factory(name="PLC")
   admin_note = client.post(

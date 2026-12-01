@@ -7,6 +7,7 @@ from typing import List, Optional
 
 from ..core.database import get_db
 from ..core.deps import (
+  require_permission,
   get_current_user, get_current_admin_user, get_allowed_location_ids,
   check_location_access, scope_interfaces_query, ensure_location_access
 )
@@ -153,7 +154,7 @@ def get_alert(
 def acknowledge_alert(
   alert_id: int,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_user)
+  current_user: User = Depends(require_permission("alert_manage"))
 ):
   """Acknowledge an active alert"""
   alert = _get_accessible_alert(db, alert_id, current_user)
@@ -175,7 +176,7 @@ def acknowledge_alert(
 def resolve_alert(
   alert_id: int,
   db: Session = Depends(get_db),
-  current_user: User = Depends(get_current_user)
+  current_user: User = Depends(require_permission("alert_manage"))
 ):
   """Resolve an alert"""
   alert = _get_accessible_alert(db, alert_id, current_user)

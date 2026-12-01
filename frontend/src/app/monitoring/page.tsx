@@ -17,12 +17,14 @@ import { es } from "date-fns/locale";
 import { InterfaceStatus, MonitoringConfigUpdate } from "@/types";
 import { useWebSocket } from "@/lib/use-websocket";
 import { useTranslation } from "@/i18n/i18n-provider";
+import { usePermissions } from "@/lib/permissions";
 
 export default function MonitoringPage() {
   useWebSocket(["monitoring"]);
   const { t } = useTranslation();
 
   const queryClient = useQueryClient();
+  const { can } = usePermissions();
   const [configDialogOpen, setConfigDialogOpen] = useState(false);
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
   const [selectedInterface, setSelectedInterface] = useState<InterfaceStatus | null>(null);
@@ -249,6 +251,7 @@ export default function MonitoringPage() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
+                        {can("network_ping") && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -257,6 +260,7 @@ export default function MonitoringPage() {
                         >
                           <Wifi className="h-4 w-4" />
                         </Button>
+                        )}
                         <Button
                           variant="outline"
                           size="sm"
