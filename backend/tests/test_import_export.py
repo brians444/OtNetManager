@@ -245,3 +245,100 @@ def test_export_then_reimport_roundtrip_with_semicolon_and_bom(
   devices = db_session.query(Device).filter(Device.name == "PLC-RT").all()
   assert len(devices) == 1  # actualizo, no duplico
   assert devices[0].model == "S7-1500"
+
+
+# ========== IMPORTACION DE CREDENCIALES ==========
+
+def _stored_password(db_session, device_id, username):
+  from app.core.security import decrypt_sensitive_data
+  from app.models.user import Credential
+
+  db_session.expire_all()
+  cred = db_session.query(Credential).filter_by(device_id=device_id, username=username).one()
+  return decrypt_sensitive_data(cred.password), cred
+
+
+def test_credentials_export_reimport_roundtrip(
+  client, admin_headers, db_session, device_factory, interface_factory, credential_factory
+):
+  """El CSV que genera el export se puede volver a importar tal cual."""
+  from app.models.audit_log import AuditLog
+  from app.models.user import Credential
+
+  plc = device_factory(name="PLC-Ñandú")
+  interface_factory(plc.id, name="eth0", ip_address="10.50.0.5", is_primary=True)
+  credential_factory(plc.id, username="operador", password="Clave;con,coma")
+  exported = client.get("/api/import-export/export/credentials", headers=admin_headers).content
+
+  # se borra y se cambia, y la importacion lo restaura
+  db_session.query(Credential).delete()
+  db_session.commit()
+  response = _upload_csv(client, admin_headers, "credentials", exported)
+  assert response.status_code == 200, response.text
+  assert response.json()["imported_count"] == 1
+  password, _ = _stored_password(db_session, plc.id, "operador")
+  assert password == "Clave;con,coma"
+
+  # reimportar actualiza en lugar de duplicar
+  again = _upload_csv(client, admin_headers, "credentials", exported).json()
+  assert "1 actualizadas" in again["message"]
+  assert db_session.query(Credential).count() == 1
+  assert db_session.query(AuditLog).filter_by(action="IMPORT", resource_type="credential").count() == 2
+
+
+def test_credentials_import_stores_encrypted_and_preview_hides_password(
+  client, admin_headers, db_session, device_factory
+):
+  from sqlalchemy import text
+
+  router = device_factory(name="RTR-1")
+  csv_content = "device;username;password;description\nRTR-1;admin;S3creta!;acceso local\n"
+
+  preview = _upload_csv(client, admin_headers, "credentials", csv_content, endpoint="import/preview")
+  assert preview.status_code == 200
+  assert "S3creta!" not in preview.text  # la previsualizacion no devuelve contrasenas
+  assert preview.json()["valid_rows"] == 1
+
+  response = _upload_csv(client, admin_headers, "credentials", csv_content)
+  assert "S3creta!" not in response.text
+  password, cred = _stored_password(db_session, router.id, "admin")
+  assert password == "S3creta!" and cred.description == "acceso local"
+  raw = db_session.execute(text("SELECT password FROM credentials")).scalar()
+  assert raw != "S3creta!"  # cifrada en la base
+
+
+def test_credentials_import_reports_row_problems(
+  client, admin_headers, db_session, device_factory, interface_factory
+):
+  first = device_factory(name="SW-A")
+  interface_factory(first.id, ip_address="10.0.0.1")
+  second = device_factory(name="SW-A")
+  interface_factory(second.id, ip_address="10.0.0.2")
+
+  csv_content = (
+    "Dispositivo;IP;Usuario;Contrasena\n"
+    "NO-EXISTE;;u;p\n"
+    "SW-A;;u;p\n"                       # nombre repetido sin IP
+    "SW-A;10.0.0.2;u;p\n"               # desempata por IP
+    "SW-A;10.0.0.1;u;<no se pudo descifrar>\n"
+  )
+  preview = _upload_csv(client, admin_headers, "credentials", csv_content, endpoint="import/preview").json()
+  messages = [item["message"] for item in preview["items"]]
+  assert preview["errors"] == 3 and preview["valid_rows"] == 1
+  assert "no existe" in messages[0]
+  assert "indicar su IP" in messages[1]
+  assert "no se pudo descifrar" in messages[3]
+
+  _upload_csv(client, admin_headers, "credentials", csv_content)
+  password, _ = _stored_password(db_session, second.id, "u")
+  assert password == "p"
+
+
+def test_credentials_import_admin_only_and_no_generic_export(client, admin_headers, regular_headers):
+  csv_content = "Dispositivo;Usuario;Contrasena\nX;u;p\n"
+  assert _upload_csv(client, regular_headers, "credentials", csv_content).status_code == 403
+  generic = client.post(
+    "/api/import-export/export", headers=admin_headers,
+    data={"entity_type": "credentials", "format": "csv"},
+  )
+  assert generic.status_code == 400

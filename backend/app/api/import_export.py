@@ -102,6 +102,17 @@ SUPPORTED_ENTITIES = {
         ],
         "table": None,
     },
+    "credentials": {
+        # Entidad especial: mismas columnas que el export de credenciales
+        # (export_credentials), asi se puede reimportar ese archivo. El
+        # dispositivo se identifica por nombre (y por IP si el nombre se
+        # repite); la contrasena se guarda cifrada. Solo importacion: el
+        # export generico escribiria contrasenas en claro en exports/.
+        "model": None,
+        "required_fields": ["Dispositivo", "Usuario", "Contrasena"],
+        "optional_fields": ["IP", "Descripcion"],
+        "table": None,
+    },
 }
 
 DEVICES_REPORT_COLUMNS = [
@@ -117,6 +128,104 @@ def normalize_devices_report_row(row: dict) -> dict:
     if not (row.get("device_name") or "").strip() and (row.get("name") or "").strip():
         row["device_name"] = row["name"]
     return row
+
+# Nombres alternativos de columna para credenciales (CSV hechos a mano)
+CREDENTIAL_COLUMN_ALIASES = {
+    "Dispositivo": ("dispositivo", "device", "device_name", "name"),
+    "Usuario": ("usuario", "username", "user"),
+    "Contrasena": ("contrasena", "contraseña", "password"),
+    "Descripcion": ("descripcion", "descripción", "description"),
+    "IP": ("ip", "ip_address"),
+}
+
+# Lo que escribe el export cuando una contrasena no se pudo descifrar
+UNDECRYPTABLE_PASSWORD = "<no se pudo descifrar>"
+
+
+def normalize_credentials_row(row: dict) -> dict:
+    """Lleva las columnas a los nombres del export, sin importar mayusculas
+    ni el idioma del encabezado."""
+    lowered = {str(k).strip().lower(): v for k, v in row.items()}
+    for canonical, aliases in CREDENTIAL_COLUMN_ALIASES.items():
+        if str(row.get(canonical) or "").strip():
+            continue
+        for alias in aliases:
+            value = lowered.get(alias)
+            if value is not None and str(value).strip():
+                row[canonical] = value
+                break
+    return row
+
+
+def mask_credential_row(row: dict) -> dict:
+    """Copia de la fila sin la contrasena, para la previsualizacion."""
+    masked = {k: v for k, v in row.items() if k.lower() not in ("password", "contraseña", "contrasena")}
+    if row.get("Contrasena"):
+        masked["Contrasena"] = "********"
+    return masked
+
+
+def find_credential_device(db: Session, row: dict):
+    """Dispositivo de una fila de credenciales: (device, None) o (None, error).
+    Si hay varios con el mismo nombre, desempata por la IP de la fila."""
+    from ..models.user import Device, DeviceInterface
+
+    name = str(row.get("Dispositivo") or "").strip()
+    devices = db.query(Device).filter(Device.name == name).all()
+    if not devices:
+        return None, f"El dispositivo '{name}' no existe"
+    if len(devices) == 1:
+        return devices[0], None
+
+    ips = [ip.strip() for ip in str(row.get("IP") or "").split("|") if ip.strip()]
+    if ips:
+        matches = (
+            db.query(Device).join(DeviceInterface)
+            .filter(Device.name == name, DeviceInterface.ip_address.in_(ips))
+            .distinct().all()
+        )
+        if len(matches) == 1:
+            return matches[0], None
+    return None, f"Hay {len(devices)} dispositivos llamados '{name}': indicar su IP en la columna IP"
+
+
+def apply_credential_rows(valid_data: list, db: Session) -> tuple:
+    """Crea o actualiza (por dispositivo + usuario) cada credencial validada.
+    Devuelve (creadas, actualizadas, errores)."""
+    from ..models.user import Credential
+    from ..core.security import encrypt_sensitive_data
+
+    created = updated = 0
+    errors = []
+    for row in valid_data:
+        sp = db.begin_nested()
+        try:
+            device, error = find_credential_device(db, row)
+            if error:
+                raise ValueError(error)
+            username = str(row["Usuario"]).strip()
+            description = str(row.get("Descripcion") or "").strip() or None
+            credential = db.query(Credential).filter(
+                Credential.device_id == device.id, Credential.username == username
+            ).first()
+            is_new = credential is None
+            if is_new:
+                credential = Credential(device_id=device.id, username=username)
+                db.add(credential)
+            credential.password = encrypt_sensitive_data(str(row["Contrasena"]))
+            if description is not None:
+                credential.description = description
+            sp.commit()
+            if is_new:
+                created += 1
+            else:
+                updated += 1
+        except Exception as e:
+            sp.rollback()
+            errors.append(f"Error fila {row.get('_row_number', '?')}: {e}")
+    db.commit()
+    return created, updated, errors
+
 
 def build_devices_report(db: Session) -> list:
     """Reporte legible de dispositivos: una fila por interfaz de red, con
@@ -285,6 +394,27 @@ def validate_entity_data(entity_type: str, data: dict, db: Session) -> ImportPre
             }[field]
             if finder(db, value) is None:
                 warnings.append(f"{label} '{value}' no existe, se importará sin asignar")
+
+    elif entity_type == "credentials":
+        from ..models.user import Credential
+
+        def error(message: str) -> ImportPreviewItem:
+            return ImportPreviewItem(
+                row_number=data.get("_row_number", 0), data=data,
+                status="error", message=message,
+            )
+
+        if str(data.get("Contrasena")).strip() == UNDECRYPTABLE_PASSWORD:
+            return error("La contraseña no se pudo descifrar al exportar: cargarla a mano")
+        device, problem = find_credential_device(db, data)
+        if problem:
+            return error(problem)
+        exists = db.query(Credential).filter(
+            Credential.device_id == device.id,
+            Credential.username == str(data.get("Usuario")).strip(),
+        ).first()
+        if exists:
+            warnings.append("Ya existe: se reemplazará la contraseña")
 
     return ImportPreviewItem(
         row_number=data.get("_row_number", 0),
@@ -548,7 +678,11 @@ async def preview_import(
         row["_row_number"] = i
         if entity_type == "devices_report":
             row = normalize_devices_report_row(row)
+        elif entity_type == "credentials":
+            row = normalize_credentials_row(row)
         item = validate_entity_data(entity_type, row, db)
+        if entity_type == "credentials":
+            item.data = mask_credential_row(item.data)
         preview_items.append(item)
     
     # Calcular estadísticas
@@ -602,6 +736,8 @@ async def import_data(
         row["_row_number"] = i
         if entity_type == "devices_report":
             row = normalize_devices_report_row(row)
+        elif entity_type == "credentials":
+            row = normalize_credentials_row(row)
         item = validate_entity_data(entity_type, row, db)
         preview_items.append(item)
         
@@ -612,6 +748,9 @@ async def import_data(
             # el filtrado por columnas del modelo lo descarta antes de insertar.
             clean_data["_row_number"] = row["_row_number"]
             valid_data.append(clean_data)
+        if entity_type == "credentials":
+            # La respuesta nunca devuelve contrasenas
+            item.data = mask_credential_row(item.data)
     
     # Si es dry run, solo devolver preview
     if dry_run:
@@ -635,6 +774,29 @@ async def import_data(
     # Aplicar importación real
     imported_count = 0
     errors = []
+
+    if entity_type == "credentials":
+        from ..models.audit_log import AuditLog
+
+        created, updated, errors = apply_credential_rows(valid_data, db)
+        db.add(AuditLog(
+            user_id=current_user.id,
+            username=current_user.username,
+            action="IMPORT",
+            resource_type="credential",
+            resource_name="credenciales (archivo)",
+            details={"created": created, "updated": updated, "errors": len(errors)},
+            http_method="POST",
+            endpoint="/api/import-export/import",
+            status_code=200,
+        ))
+        db.commit()
+        return ImportResponse(
+            success=True,
+            message=f"Importación completada. {created} credenciales nuevas, {updated} actualizadas.",
+            imported_count=created + updated,
+            errors=errors if errors else None
+        )
 
     if entity_type == "devices_report":
         imported_count, errors = apply_devices_report_rows(valid_data, db, current_user)
@@ -836,6 +998,14 @@ async def export_data(
             filter_dict = json.loads(filters)
         except:
             pass
+
+    if entity_type == "credentials":
+        # No se escriben contrasenas en claro en exports/: hay un endpoint
+        # aparte que genera el CSV en memoria
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Las credenciales se exportan con /api/import-export/export/credentials"
+        )
 
     # Obtener datos
     if entity_type == "devices_report":

@@ -442,7 +442,8 @@
       "switches": "Switches",
       "vlans": "VLANs",
       "asset_types": "Asset Types",
-      "network_levels": "Network Levels"
+      "network_levels": "Network Levels",
+      "credentials": "Access credentials (same format as the export: Dispositivo, IP, Usuario, Contrasena)"
     },
     "dataFile": "Data File",
     "dragDrop": "Drag a CSV or JSON file here, or click to select",

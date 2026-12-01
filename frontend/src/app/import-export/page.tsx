@@ -359,6 +359,7 @@ export default function ImportExportPage() {
                         <SelectItem value="vlans">{t("importExport.entities.vlans")}</SelectItem>
                         <SelectItem value="asset_types">{t("importExport.entities.asset_types")}</SelectItem>
                         <SelectItem value="network_levels">{t("importExport.entities.network_levels")}</SelectItem>
+                        <SelectItem value="credentials">{t("importExport.entities.credentials")}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
