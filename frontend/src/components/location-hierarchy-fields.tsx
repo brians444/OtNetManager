@@ -175,6 +175,9 @@ export function LocationHierarchyFields({ value, onChange, locations, sectors, i
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                // El modal va en un portal, pero React propaga el submit por el arbol
+                // de componentes: sin esto tambien se envia el form del dispositivo.
+                e.stopPropagation();
                 createLocationMutation.mutate(locationForm);
               }}
               className="space-y-4"
@@ -216,6 +219,7 @@ export function LocationHierarchyFields({ value, onChange, locations, sectors, i
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                e.stopPropagation();
                 createSectorMutation.mutate(sectorForm);
               }}
               className="space-y-4"
@@ -267,6 +271,7 @@ export function LocationHierarchyFields({ value, onChange, locations, sectors, i
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                e.stopPropagation();
                 createInstalacionMutation.mutate(instalacionForm);
               }}
               className="space-y-4"
