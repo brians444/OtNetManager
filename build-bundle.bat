@@ -201,5 +201,6 @@ echo    1. Copy the ZIP to the target server
 echo    2. Extract and run scripts\install.bat as Administrator
 echo ============================================================
 
+pause
 cd /d "%ROOT%"
 endlocal

@@ -101,5 +101,6 @@ echo  NOTA: El frontend NO fue rebuildeado.
 echo  Si hay cambios en el frontend, ejecuta build-bundle.bat completo.
 echo ============================================================
 
+pause
 cd /d "%ROOT%"
 endlocal
