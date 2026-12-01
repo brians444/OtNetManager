@@ -65,6 +65,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Tests (Vitest)
+        run: npm test
+
       # El build es el unico paso que detecta errores como CSS invalido
       # generado por Tailwind; lint y tsc no los ven.
       - name: Build de produccion
