@@ -99,6 +99,63 @@ A comprehensive web-based platform for managing OT/IT network infrastructure: de
 - Complete audit log of all create/update/delete operations
 - User, action, entity, timestamp, and field-level changes tracked
 
+## Roadmap
+
+Ideas for future development, not yet scheduled. Everything must keep working
+**without internet** (air-gapped plants). Known bugs and technical debt are
+tracked separately in [`TODO.md`](TODO.md).
+
+### Field work and physical assets
+- **QR labels for panels**: generate printable QR tags (single or a batch sheet)
+  from an installation; scanning one opens that installation's page. The QR
+  library is already bundled for two-factor setup.
+- **Mobile field view**: a phone-friendly page reached from the QR code to
+  check the panel's devices and status, and add a note or a photo on site.
+- **Coordinates for installations and sectors**: latitude/longitude, plus a map
+  view. Without internet this needs offline tiles or, more simply, a plant
+  layout image with pins placed by hand.
+- **Photos for installations and panels**: upload pictures (panel front, wiring,
+  nameplate) with thumbnails. Stored on disk next to the database and included
+  in backups.
+- **Documents per installation or model**: manuals, wiring diagrams and PLC
+  project files as attachments, with versions.
+
+### PLC I/O and spare capacity
+- **Racks, modules and channels**: model a PLC as racks and I/O modules
+  (DI/DO/AI/AO), each with its channel count and the channels in use.
+- **Spare signals report**: free channels per module, per panel and per
+  installation, to see where a new signal fits before going to the field.
+- **Signal list (I/O list)**: tag, description and channel for each signal,
+  imported and exported as CSV/Excel like the other entities.
+- **Spare parts stock**: modules and devices kept in the store room, linked to
+  models, with a minimum-stock warning.
+
+### Lifecycle and maintenance
+- **Firmware and lifecycle**: firmware version per device, end-of-support and
+  warranty dates, and a report of devices that are out of support.
+- **Vulnerability matching**: import advisories (e.g. CISA ICS) as a file and
+  flag the devices whose brand, model and firmware match.
+- **Maintenance log**: interventions per device or installation (who, when,
+  what was done), shown in the device timeline.
+- **Configuration backups**: keep versions of switch configurations and PLC
+  programs, with a diff between versions.
+
+### Network visibility
+- **SNMP monitoring**: port up/down, traffic and errors on switches, beyond ping.
+- **Topology discovery**: read LLDP/CDP neighbours and MAC tables from switches
+  to draw the network diagram and find the port where a device is connected.
+- **Unknown device detection**: alert when a scan finds an IP or MAC that is
+  not in the inventory.
+- **Zones and conduits (IEC 62443)**: define the allowed communication between
+  network levels and flag what does not comply.
+
+### Integration and reports
+- **Active Directory / LDAP sign-in**, keeping local users as a fallback.
+- **Reports per installation** (PDF/Excel): devices, IPs, I/O and spare capacity.
+- **Scheduled reports and alerts by e-mail** through the plant's internal SMTP
+  server.
+- **Real Zabbix integration** (API or trapper) instead of the generic webhook.
+
 ## Tech Stack
 
 ### Backend
