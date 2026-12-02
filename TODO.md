@@ -1,6 +1,6 @@
 # TODO
 
-Pendientes verificados contra el código el 2026-12-01. Lo ya resuelto se quitó
+Pendientes verificados contra el código el 2026-12-02. Lo ya resuelto se quitó
 de esta lista (queda en el historial de git).
 
 ## Funcionalidad incompleta
@@ -33,11 +33,6 @@ de esta lista (queda en el historial de git).
 
 ## Mantenimiento
 
-- [ ] **`npm audit`**: quedan 7 avisos en herramientas de build y lint
-  (`cross-spawn`, `brace-expansion`, `minimatch`, `picomatch`, `browserslist`,
-  `postcss-selector-parser`, `source-map-js`); no llegan al código que sirve
-  la app. `npm audit fix` (sin `--force`) los resuelve, pero no se aplicó:
-  hay que probar el build y vigilar el error de npm con `edgesOut`.
 - [ ] **Downgrade de migraciones** solo se prueba para `2_4_0` (a mano) y
   `2_6_0` (test). Riesgo bajo: el flujo normal nunca hace downgrade.
 - [ ] **`react-hooks/set-state-in-effect` desactivada** en
