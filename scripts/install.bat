@@ -234,7 +234,7 @@ echo [8/8] Installing control scripts...
 if not exist "%INSTALL_DIR%\logs" mkdir "%INSTALL_DIR%\logs"
 
 REM Copy scripts to install root, replacing INSTALL_DIR placeholder
-for %%f in (start.bat stop.bat install-service.bat uninstall-service.bat create-admin.bat reset-2fa.bat set-backend-url.bat) do (
+for %%f in (start.bat check-db-write.bat stop.bat install-service.bat uninstall-service.bat create-admin.bat reset-2fa.bat set-backend-url.bat) do (
     copy "%BUNDLE_DIR%\scripts\%%f" "%INSTALL_DIR%\%%f" >nul
 )
 

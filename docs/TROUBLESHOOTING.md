@@ -154,6 +154,24 @@ net start OtNetworkManager-Frontend
 
 If they stop right after starting, the cause is in the `*-stderr.log` files.
 
+### "attempt to write a readonly database" (login fails at the 2FA step)
+
+The backend can read the SQLite database but not write it. This happens when it is
+started from a console (`start.bat`) **without** "Run as administrator": `install.bat`
+runs as Administrator, so the database belongs to the Administrators group, and a
+regular user cannot modify it. The Windows service runs as LocalSystem and is not
+affected. `start.bat` checks this before starting and shows a warning.
+
+Fix it with any of these:
+
+1. Use the service: `net start OtNetworkManager-Backend` (as Administrator).
+2. Start `start.bat` with "Run as administrator".
+3. Give the user that starts the backend write access (as Administrator):
+   ```bat
+   icacls "C:\OtNetworkManager\app\backend" /grant "DOMAIN\user":(OI)(CI)M
+   attrib -R "C:\OtNetworkManager\app\backend\*.db"
+   ```
+
 ---
 
 ## Performance

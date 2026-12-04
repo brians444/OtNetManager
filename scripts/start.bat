@@ -37,6 +37,11 @@ if exist "%SSL_KEY%" if exist "%SSL_CERT%" (
 REM --- Build uvicorn command ---
 set "UVICORN_BASE=%PYTHON% -m uvicorn app.main:app --host 0.0.0.0 --port 8006"
 
+REM --- Check the SQLite database is writable by this user ---
+if exist "%INSTALL_DIR%\check-db-write.bat" (
+  call "%INSTALL_DIR%\check-db-write.bat" "%BACKEND_DIR%" || exit /b 1
+)
+
 REM --- Start Backend ---
 echo Starting backend (uvicorn on port 8006)...
 if "%SSL_FLAGS%"=="" (

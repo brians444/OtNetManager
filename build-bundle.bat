@@ -167,6 +167,7 @@ REM ============================================================
 echo Copying scripts and documentation...
 copy "%ROOT%scripts\install.bat" "%BUNDLE_DIR%\scripts\install.bat" >nul
 copy "%ROOT%scripts\start.bat" "%BUNDLE_DIR%\scripts\start.bat" >nul
+copy "%ROOT%scripts\check-db-write.bat" "%BUNDLE_DIR%\scripts\check-db-write.bat" >nul
 copy "%ROOT%scripts\stop.bat" "%BUNDLE_DIR%\scripts\stop.bat" >nul
 copy "%ROOT%scripts\install-service.bat" "%BUNDLE_DIR%\scripts\install-service.bat" >nul
 copy "%ROOT%scripts\uninstall-service.bat" "%BUNDLE_DIR%\scripts\uninstall-service.bat" >nul
