@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from ..core.database import get_db
@@ -51,7 +51,7 @@ def _clean_description(fields: dict) -> None:
 def get_all_instalaciones(
   locacion_id: Optional[int] = Query(None, description="Filter instalaciones by locacion"),
   skip: int = 0,
-  limit: int = 100,
+  limit: Optional[int] = Query(None, ge=1),
   db: Session = Depends(get_db),
   current_user: User = Depends(get_current_active_user)
 ):
@@ -264,7 +264,7 @@ def delete_instalacion(
 def get_all_sectors(
   location_id: Optional[int] = Query(None, description="Filter sectors by location"),
   skip: int = 0,
-  limit: int = 100,
+  limit: Optional[int] = Query(None, ge=1),
   db: Session = Depends(get_db),
   current_user: User = Depends(get_current_active_user)
 ):
@@ -480,7 +480,7 @@ def delete_sector(
 @router.get("", response_model=List[LocationResponse])
 def get_all_locations(
   skip: int = 0,
-  limit: int = 100,
+  limit: Optional[int] = Query(None, ge=1),
   db: Session = Depends(get_db),
   current_user: User = Depends(get_current_active_user)
 ):

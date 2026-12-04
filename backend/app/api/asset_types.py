@@ -1,6 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Optional
 from ..core.database import get_db
 from ..schemas.schemas import AssetTypeCreate, AssetTypeUpdate, AssetTypeResponse
 from ..crud.crud import (
@@ -14,7 +14,7 @@ router = APIRouter()
 @router.get("", response_model=List[AssetTypeResponse])
 def get_asset_type_list(
   skip: int = 0,
-  limit: int = 100,
+  limit: Optional[int] = Query(None, ge=1),
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):

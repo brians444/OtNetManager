@@ -87,7 +87,7 @@ export const authService = {
 };
 
 export const assetTypeService = {
-  getAssetTypes: async (skip = 0, limit = 100) => {
+  getAssetTypes: async (skip = 0, limit?: number) => {
     const response = await api.get<AssetType[]>("/api/asset-types", {
       params: { skip, limit },
     });
@@ -110,7 +110,7 @@ export const assetTypeService = {
 };
 
 export const networkLevelService = {
-  getNetworkLevels: async (skip = 0, limit = 100) => {
+  getNetworkLevels: async (skip = 0, limit?: number) => {
     const response = await api.get<NetworkLevel[]>("/api/network-levels", {
       params: { skip, limit },
     });
@@ -133,7 +133,7 @@ export const networkLevelService = {
 };
 
 export const subnetService = {
-  getSubnets: async (skip = 0, limit = 100) => {
+  getSubnets: async (skip = 0, limit?: number) => {
     const response = await api.get<Subnet[]>("/api/subnets", {
       params: { skip, limit },
     });
@@ -191,7 +191,7 @@ export const subnetService = {
 };
 
 export const deviceService = {
-  getDevices: async (skip = 0, limit = 100) => {
+  getDevices: async (skip = 0, limit?: number) => {
     const response = await api.get<Device[]>("/api/devices", {
       params: { skip, limit },
     });
@@ -652,7 +652,7 @@ export const roleService = {
 };
 
 export const switchService = {
-  getSwitches: async (skip = 0, limit = 100) => {
+  getSwitches: async (skip = 0, limit?: number) => {
     const response = await api.get<Switch[]>("/api/switches", {
       params: { skip, limit },
     });
@@ -699,7 +699,7 @@ export const switchService = {
 };
 
 export const vlanService = {
-  getVlans: async (skip = 0, limit = 100) => {
+  getVlans: async (skip = 0, limit?: number) => {
     const response = await api.get<Vlan[]>("/api/vlans", {
       params: { skip, limit },
     });

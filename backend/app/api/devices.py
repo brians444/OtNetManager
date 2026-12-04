@@ -1,7 +1,7 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from typing import List
+from typing import List, Optional
 from ..core.database import get_db
 from ..schemas.schemas import (
   DeviceCreate, DeviceUpdate, DeviceResponse,
@@ -128,7 +128,7 @@ def enrich_device(device, db: Session) -> dict:
 @router.get("", response_model=List[DeviceResponse])
 def get_device_list(
   skip: int = 0,
-  limit: int = 100,
+  limit: Optional[int] = Query(None, ge=1),
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):

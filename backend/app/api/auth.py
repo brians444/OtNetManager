@@ -1,8 +1,8 @@
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, status, Query
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from datetime import timedelta
-from typing import List
+from typing import List, Optional
 from ..core.database import get_db
 from ..crud.crud import get_user_by_username, get_user, get_user_by_email, create_user, get_users, delete_user
 from ..schemas.schemas import (
@@ -247,7 +247,7 @@ def register_user(
 @router.get("/users", response_model=List[UserResponse])
 def list_users(
   skip: int = 0,
-  limit: int = 100,
+  limit: Optional[int] = Query(None, ge=1),
   db: Session = Depends(get_db),
   current_user = Depends(get_current_admin_user)
 ):

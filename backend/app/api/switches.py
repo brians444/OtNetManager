@@ -1,6 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Optional
 from ..core.database import get_db
 from ..core.deps import get_current_active_user, get_current_admin_user, get_allowed_location_ids, check_location_access
 from ..crud import crud
@@ -45,7 +45,7 @@ def delete_switch_port(
 @router.get("", response_model=List[SwitchResponse])
 def get_all_switches(
   skip: int = 0,
-  limit: int = 100,
+  limit: Optional[int] = Query(None, ge=1),
   db: Session = Depends(get_db),
   current_user: User = Depends(get_current_active_user)
 ):

@@ -1,5 +1,5 @@
 import ipaddress
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from ..core.database import get_db
@@ -78,7 +78,7 @@ def get_subnets_by_location_endpoint(
 @router.get("", response_model=List[SubnetResponse])
 def get_subnet_list(
   skip: int = 0,
-  limit: int = 100,
+  limit: Optional[int] = Query(None, ge=1),
   db: Session = Depends(get_db),
   current_user = Depends(get_current_active_user)
 ):
