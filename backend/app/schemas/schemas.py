@@ -336,6 +336,24 @@ class DeviceBulkRenameResponse(BaseModel):
   skipped: List[DeviceBulkUpdateSkipped]
 
 
+# Edicion en lote de locaciones e instalaciones. Los campos omitidos no se
+# tocan; `names` trae el nombre nuevo de cada registro (el frontend calcula el
+# buscar/reemplazar, prefijo o sufijo, igual que en dispositivos).
+class SectorBulkUpdateRequest(BaseModel):
+  ids: List[int] = Field(..., min_length=1)
+  location_id: Optional[int] = None
+  description: Optional[str] = None
+  names: Optional[List[DeviceBulkRenameItem]] = None
+
+class InstalacionBulkUpdateRequest(BaseModel):
+  ids: List[int] = Field(..., min_length=1)
+  locacion_id: Optional[int] = None
+  description: Optional[str] = None
+  names: Optional[List[DeviceBulkRenameItem]] = None
+
+BulkUpdateResponse = DeviceBulkUpdateResponse
+
+
 # Device Interface Schemas
 def _normalize_ip(v: Optional[str]) -> Optional[str]:
   """'' -> None; cualquier otro valor tiene que ser una IP valida."""

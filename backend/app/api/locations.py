@@ -7,11 +7,42 @@ from ..crud import crud
 from ..schemas.schemas import (
   LocationCreate, LocationUpdate, LocationResponse,
   SectorCreate, SectorUpdate, SectorResponse,
-  InstalacionCreate, InstalacionUpdate, InstalacionResponse
+  InstalacionCreate, InstalacionUpdate, InstalacionResponse,
+  SectorBulkUpdateRequest, InstalacionBulkUpdateRequest, BulkUpdateResponse,
+  DeviceBulkUpdateSkipped,
 )
-from ..models.user import User, Location, Sector, Instalacion
+from ..models.user import User, Location, Sector, Instalacion, Device
 
 router = APIRouter()
+
+
+# Los dispositivos guardan ubicacion, locacion e instalacion por separado. Al
+# mover una locacion o una instalacion, sus dispositivos la acompanan para que
+# no queden apuntando a la ubicacion anterior.
+def _move_sector_devices(db: Session, sector: Sector) -> None:
+  db.query(Device).filter(Device.sector_id == sector.id).update(
+    {Device.location_id: sector.location_id}, synchronize_session=False
+  )
+
+
+def _move_instalacion_devices(db: Session, instalacion: Instalacion) -> None:
+  sector = crud.get_sector(db, sector_id=instalacion.locacion_id)
+  db.query(Device).filter(Device.instalacion_id == instalacion.id).update(
+    {
+      Device.sector_id: instalacion.locacion_id,
+      Device.location_id: sector.location_id if sector else None,
+    },
+    synchronize_session=False,
+  )
+
+
+def _bulk_names(payload) -> dict:
+  return {item.id: item.name.strip() for item in payload.names or []}
+
+
+def _clean_description(fields: dict) -> None:
+  if "description" in fields:
+    fields["description"] = (fields["description"] or "").strip() or None
 
 # ========== INSTALACIONES ==========
 # NOTE: Instalacion routes must be defined BEFORE /{location_id} to avoid route conflicts
@@ -135,7 +166,11 @@ def update_instalacion(
     if parent_sector and not check_location_access(allowed_ids, parent_sector.location_id):
       raise HTTPException(status_code=403, detail="No access to this location")
 
+  previous_locacion_id = existing.locacion_id
   db_inst = crud.update_instalacion(db, instalacion_id=instalacion_id, instalacion=instalacion)
+  if db_inst.locacion_id != previous_locacion_id:
+    _move_instalacion_devices(db, db_inst)
+    db.commit()
 
   result = {
     "id": db_inst.id,
@@ -150,6 +185,59 @@ def update_instalacion(
     if locacion:
       result["locacion_name"] = locacion.name
   return result
+
+@router.patch("/instalaciones/bulk", response_model=BulkUpdateResponse)
+def bulk_update_instalaciones(
+  payload: InstalacionBulkUpdateRequest,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(require_permission("location_manage"))
+):
+  """Edicion en lote de instalaciones: locacion, descripcion y nombres.
+  Los registros que no se pueden actualizar se informan en 'skipped'."""
+  fields = payload.model_dump(exclude_unset=True, exclude={"ids", "names"})
+  names = _bulk_names(payload)
+  if not fields and not names:
+    raise HTTPException(status_code=400, detail="No se especifico ningun campo para actualizar")
+  _clean_description(fields)
+
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if "locacion_id" in fields:
+    if fields["locacion_id"] is None:
+      raise HTTPException(status_code=400, detail="La locación no puede quedar vacía")
+    target = crud.get_sector(db, sector_id=fields["locacion_id"])
+    if not target:
+      raise HTTPException(status_code=404, detail="Locacion not found")
+    if not check_location_access(allowed_ids, target.location_id):
+      raise HTTPException(status_code=403, detail="No access to the target location")
+
+  updated_ids, skipped = [], []
+  for instalacion_id in dict.fromkeys(payload.ids):
+    existing = crud.get_instalacion(db, instalacion_id=instalacion_id)
+    if existing is None:
+      skipped.append(DeviceBulkUpdateSkipped(id=instalacion_id, reason="No encontrada"))
+      continue
+    parent = crud.get_sector(db, sector_id=existing.locacion_id) if existing.locacion_id else None
+    if parent and not check_location_access(allowed_ids, parent.location_id):
+      skipped.append(DeviceBulkUpdateSkipped(id=instalacion_id, reason="Sin acceso a la ubicacion actual"))
+      continue
+    new_name = names.get(instalacion_id)
+    if not fields and new_name is None:
+      continue  # solo se renombra y este registro no cambia de nombre
+    if new_name is not None and not new_name:
+      skipped.append(DeviceBulkUpdateSkipped(id=instalacion_id, reason="El nombre no puede quedar vacío"))
+      continue
+
+    moved = "locacion_id" in fields and fields["locacion_id"] != existing.locacion_id
+    for field, value in fields.items():
+      setattr(existing, field, value)
+    if new_name:
+      existing.name = new_name
+    if moved:
+      _move_instalacion_devices(db, existing)
+    db.commit()
+    updated_ids.append(instalacion_id)
+
+  return BulkUpdateResponse(updated_count=len(updated_ids), updated_ids=updated_ids, skipped=skipped)
 
 @router.delete("/instalaciones/{instalacion_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_instalacion(
@@ -292,7 +380,11 @@ def update_sector(
   if sector.name and db.query(Sector).filter(Sector.name == sector.name, Sector.id != sector_id).first():
     raise HTTPException(status_code=400, detail=f"Ya existe una locación con el nombre '{sector.name}'")
 
+  previous_location_id = existing.location_id
   db_sector = crud.update_sector(db, sector_id=sector_id, sector=sector)
+  if db_sector.location_id != previous_location_id:
+    _move_sector_devices(db, db_sector)
+    db.commit()
 
   result = {
     "id": db_sector.id,
@@ -307,6 +399,65 @@ def update_sector(
     if location:
       result["location_name"] = location.name
   return result
+
+@router.patch("/sectors/bulk", response_model=BulkUpdateResponse)
+def bulk_update_sectors(
+  payload: SectorBulkUpdateRequest,
+  db: Session = Depends(get_db),
+  current_user: User = Depends(require_permission("location_manage"))
+):
+  """Edicion en lote de locaciones: ubicacion, descripcion y nombres.
+  Los registros que no se pueden actualizar (sin acceso, nombre repetido) se
+  informan en 'skipped' sin frenar al resto."""
+  fields = payload.model_dump(exclude_unset=True, exclude={"ids", "names"})
+  names = _bulk_names(payload)
+  if not fields and not names:
+    raise HTTPException(status_code=400, detail="No se especifico ningun campo para actualizar")
+  _clean_description(fields)
+
+  allowed_ids = get_allowed_location_ids(db, current_user)
+  if "location_id" in fields:
+    if fields["location_id"] is None:
+      raise HTTPException(status_code=400, detail="La ubicación no puede quedar vacía")
+    if not crud.get_location(db, location_id=fields["location_id"]):
+      raise HTTPException(status_code=404, detail="Location not found")
+    if not check_location_access(allowed_ids, fields["location_id"]):
+      raise HTTPException(status_code=403, detail="No access to the target location")
+
+  updated_ids, skipped = [], []
+  for sector_id in dict.fromkeys(payload.ids):
+    existing = crud.get_sector(db, sector_id=sector_id)
+    if existing is None:
+      skipped.append(DeviceBulkUpdateSkipped(id=sector_id, reason="No encontrada"))
+      continue
+    if not check_location_access(allowed_ids, existing.location_id):
+      skipped.append(DeviceBulkUpdateSkipped(id=sector_id, reason="Sin acceso a la ubicacion actual"))
+      continue
+    new_name = names.get(sector_id)
+    if not fields and new_name is None:
+      continue  # solo se renombra y este registro no cambia de nombre
+    if new_name is not None and not new_name:
+      skipped.append(DeviceBulkUpdateSkipped(id=sector_id, reason="El nombre no puede quedar vacío"))
+      continue
+    if new_name and new_name != existing.name and db.query(Sector).filter(
+      Sector.name == new_name, Sector.id != sector_id
+    ).first():
+      skipped.append(DeviceBulkUpdateSkipped(
+        id=sector_id, reason=f"Ya existe una locación con el nombre '{new_name}'"
+      ))
+      continue
+
+    moved = "location_id" in fields and fields["location_id"] != existing.location_id
+    for field, value in fields.items():
+      setattr(existing, field, value)
+    if new_name:
+      existing.name = new_name
+    if moved:
+      _move_sector_devices(db, existing)
+    db.commit()
+    updated_ids.append(sector_id)
+
+  return BulkUpdateResponse(updated_count=len(updated_ids), updated_ids=updated_ids, skipped=skipped)
 
 @router.delete("/sectors/{sector_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_sector(

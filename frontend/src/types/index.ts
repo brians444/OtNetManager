@@ -156,6 +156,22 @@ export interface DeviceBulkRenameItem {
   name: string;
 }
 
+/** Edicion en lote de locaciones: los campos omitidos no se tocan. */
+export interface SectorBulkUpdateRequest {
+  ids: number[];
+  location_id?: number;
+  description?: string;
+  names?: DeviceBulkRenameItem[];
+}
+
+/** Edicion en lote de instalaciones: los campos omitidos no se tocan. */
+export interface InstalacionBulkUpdateRequest {
+  ids: number[];
+  locacion_id?: number;
+  description?: string;
+  names?: DeviceBulkRenameItem[];
+}
+
 export interface DeviceBulkRenameRequest {
   items: DeviceBulkRenameItem[];
 }

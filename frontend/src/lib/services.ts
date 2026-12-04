@@ -1,5 +1,5 @@
 import api from "./api";
-import { User, Token, LoginResponse, TwoFactorSetup, Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, DeviceInterfaceUpdate, CredentialCreate, CredentialUpdate, Credential, AssetType, NetworkLevel, Subnet, SubnetCreate, SubnetUpdate, Location, LocationCreate, LocationUpdate, Sector, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate, DatabaseConfigResponse, DatabaseConfigUpdate, ConnectionTest, MigrationResult, DualWriteStatus, ImportPreview, ImportResponse, ExportResponse, AuditLog, SubnetIPInfo, FreeIP, IPValidationResponse, DevicePingResult, NetworkScanResponse, QuickAddDeviceRequest, Permission, Role, RoleCreate, RoleUpdate, UserWithRoles, UserPermissions, MyPermissions, Switch, SwitchCreate, SwitchUpdate, Vlan, VlanCreate, VlanUpdate, SwitchPort, SwitchPortCreate, SwitchPortUpdate, DashboardStats, DevicesByLocation, DevicesByType, SubnetUsage, DeviceStatusSummary, RecentActivity, AlertSummary, AvailabilityHistory, SearchResponse, MonitoringStatusResponse, InterfaceHistoryResponse, MonitoringConfig, MonitoringConfigUpdate, AlertResponse, AlertConfigResponse, AlertConfigCreate, AlertConfigUpdate, BackupListResponse, BackupConfig, BackupConfigUpdate, CreateBackupResponse, IPAMResponse, DeviceNote, DeviceNoteCreate, DeviceHistory, UserWithLocations, WebhookConfig, WebhookConfigCreate, WebhookConfigUpdate, WebhookBulkResult, InstalacionTemplate, InstalacionTemplateCreate, InstalacionTemplateUpdate, ApplyInstalacionTemplateRequest, ApplyInstalacionTemplateResponse, DeviceBulkUpdateRequest, DeviceBulkUpdateResponse, DeviceBulkRenameRequest, DeviceBulkRenameResponse } from "@/types";
+import { User, Token, LoginResponse, TwoFactorSetup, Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, DeviceInterfaceUpdate, CredentialCreate, CredentialUpdate, Credential, AssetType, NetworkLevel, Subnet, SubnetCreate, SubnetUpdate, Location, LocationCreate, LocationUpdate, Sector, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate, DatabaseConfigResponse, DatabaseConfigUpdate, ConnectionTest, MigrationResult, DualWriteStatus, ImportPreview, ImportResponse, ExportResponse, AuditLog, SubnetIPInfo, FreeIP, IPValidationResponse, DevicePingResult, NetworkScanResponse, QuickAddDeviceRequest, Permission, Role, RoleCreate, RoleUpdate, UserWithRoles, UserPermissions, MyPermissions, Switch, SwitchCreate, SwitchUpdate, Vlan, VlanCreate, VlanUpdate, SwitchPort, SwitchPortCreate, SwitchPortUpdate, DashboardStats, DevicesByLocation, DevicesByType, SubnetUsage, DeviceStatusSummary, RecentActivity, AlertSummary, AvailabilityHistory, SearchResponse, MonitoringStatusResponse, InterfaceHistoryResponse, MonitoringConfig, MonitoringConfigUpdate, AlertResponse, AlertConfigResponse, AlertConfigCreate, AlertConfigUpdate, BackupListResponse, BackupConfig, BackupConfigUpdate, CreateBackupResponse, IPAMResponse, DeviceNote, DeviceNoteCreate, DeviceHistory, UserWithLocations, WebhookConfig, WebhookConfigCreate, WebhookConfigUpdate, WebhookBulkResult, InstalacionTemplate, InstalacionTemplateCreate, InstalacionTemplateUpdate, ApplyInstalacionTemplateRequest, ApplyInstalacionTemplateResponse, DeviceBulkUpdateRequest, DeviceBulkUpdateResponse, DeviceBulkRenameRequest, DeviceBulkRenameResponse, SectorBulkUpdateRequest, InstalacionBulkUpdateRequest } from "@/types";
 
 export const authService = {
   register: async (username: string, email: string, password: string, is_admin: boolean = false) => {
@@ -399,6 +399,11 @@ export const sectorService = {
     return response.data;
   },
 
+  bulkUpdateSectors: async (payload: SectorBulkUpdateRequest) => {
+    const response = await api.patch<DeviceBulkUpdateResponse>("/api/locations/sectors/bulk", payload);
+    return response.data;
+  },
+
   deleteSector: async (id: number) => {
     await api.delete(`/api/locations/sectors/${id}`);
     },
@@ -425,6 +430,11 @@ export const instalacionService = {
 
   updateInstalacion: async (id: number, instalacion: InstalacionUpdate) => {
     const response = await api.put<Instalacion>(`/api/locations/instalaciones/${id}`, instalacion);
+    return response.data;
+  },
+
+  bulkUpdateInstalaciones: async (payload: InstalacionBulkUpdateRequest) => {
+    const response = await api.patch<DeviceBulkUpdateResponse>("/api/locations/instalaciones/bulk", payload);
     return response.data;
   },
 

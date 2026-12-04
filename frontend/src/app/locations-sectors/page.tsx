@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { locationService, sectorService, instalacionService, instalacionTemplateService, subnetService, assetTypeService } from "@/lib/services";
 import { Location, Sector, LocationCreate, LocationUpdate, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate, InstalacionTemplate, InstalacionTemplateCreate, InstalacionTemplateUpdate, InstalacionTemplateItemCreate, ApplyInstalacionTemplateResponse } from "@/types";
@@ -14,6 +14,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Plus, Edit, Trash2, MapPin, Building, Warehouse, LayoutTemplate, Layers, X } from "lucide-react";
 import { useTranslation } from "@/i18n/i18n-provider";
 import { usePermissions } from "@/lib/permissions";
+import { FilterButton, FilterPanel, ListPagination, NoMatches } from "@/components/list-filters";
+import { useListFilters, type FilterField } from "@/lib/list-filters";
+import { Checkbox } from "@/components/ui/checkbox";
+import { BulkEditButton, BulkEditDialog, BulkSelectionBar, type BulkChanges } from "@/components/bulk-edit";
+import { useBulkSelection } from "@/lib/bulk-edit";
 
 export default function LocationsSectorsPage() {
   const { t } = useTranslation();
@@ -77,6 +82,70 @@ export default function LocationsSectorsPage() {
     queryKey: ["asset-types"],
     queryFn: () => assetTypeService.getAssetTypes(),
   });
+
+  // Filtros y paginacion de cada pestana
+  const locationOptions = useMemo(
+    () => (locations || []).map((l) => ({ value: l.id.toString(), label: l.name })),
+    [locations]
+  );
+  const locationFilterFields = useMemo<FilterField<Location>[]>(() => [
+    { key: "name", label: "Nombre", type: "text", value: (l) => l.name },
+    { key: "description", label: "Descripción", type: "text", value: (l) => l.description },
+  ], []);
+  const sectorFilterFields = useMemo<FilterField<Sector>[]>(() => [
+    { key: "name", label: "Nombre", type: "text", value: (s) => s.name },
+    { key: "location", label: "Ubicación", type: "select", value: (s) => s.location_id, options: locationOptions },
+    { key: "description", label: "Descripción", type: "text", value: (s) => s.description },
+  ], [locationOptions]);
+  const instalacionFilterFields = useMemo<FilterField<Instalacion>[]>(() => {
+    const sectorById = new Map((sectors || []).map((s) => [s.id, s]));
+    return [
+      { key: "name", label: "Nombre", type: "text", value: (i) => i.name },
+      {
+        key: "location", label: "Ubicación", type: "select",
+        value: (i) => sectorById.get(i.locacion_id)?.location_id, options: locationOptions,
+      },
+      {
+        key: "sector", label: "Locación", type: "select", value: (i) => i.locacion_id,
+        options: (sectors || []).map((s) => ({
+          value: s.id.toString(),
+          label: s.location_name ? `${s.name} (${s.location_name})` : s.name,
+        })),
+      },
+      { key: "description", label: "Descripción", type: "text", value: (i) => i.description },
+    ];
+  }, [sectors, locationOptions]);
+  const locationList = useListFilters(locations, locationFilterFields);
+  const sectorList = useListFilters(sectors, sectorFilterFields);
+  const instalacionList = useListFilters(instalaciones, instalacionFilterFields);
+
+  // Edicion en lote de locaciones e instalaciones
+  const sectorSelection = useBulkSelection();
+  const instalacionSelection = useBulkSelection();
+  const [bulkTarget, setBulkTarget] = useState<"sectors" | "instalaciones" | null>(null);
+  const closeBulkEdit = (changed: boolean) => {
+    if (changed) {
+      ["sectors", "instalaciones", "locations", "devices"].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] })
+      );
+      (bulkTarget === "sectors" ? sectorSelection : instalacionSelection).clear();
+    }
+    setBulkTarget(null);
+  };
+  const applySectorBulk = (changes: BulkChanges) =>
+    sectorService.bulkUpdateSectors({
+      ids: Array.from(sectorSelection.selectedIds),
+      location_id: changes.parentId,
+      description: changes.description,
+      names: changes.names,
+    });
+  const applyInstalacionBulk = (changes: BulkChanges) =>
+    instalacionService.bulkUpdateInstalaciones({
+      ids: Array.from(instalacionSelection.selectedIds),
+      locacion_id: changes.parentId,
+      description: changes.description,
+      names: changes.names,
+    });
 
   // Location mutations
   const createLocationMutation = useMutation({
@@ -408,15 +477,19 @@ export default function LocationsSectorsPage() {
                       Gestione las ubicaciones físicas donde se encuentran los dispositivos.
                     </CardDescription>
                   </div>
-                  {can("location_manage") && (
-                  <Button onClick={handleCreateLocation}>
-                    <Plus className="mr-2 h-4 w-4" />
-                    Agregar Ubicación
-                  </Button>
-                  )}
+                  <div className="flex gap-2">
+                    <FilterButton count={locationList.activeCount} onClick={locationList.toggleFilters} />
+                    {can("location_manage") && (
+                    <Button onClick={handleCreateLocation}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Agregar Ubicación
+                    </Button>
+                    )}
+                  </div>
                 </div>
               </CardHeader>
               <CardContent>
+                <FilterPanel list={locationList} />
                 <div className="border rounded-md overflow-hidden">
                 <Table className={tableStyles[tableStyle].tableClass}>
                   <TableHeader>
@@ -429,7 +502,7 @@ export default function LocationsSectorsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {locations?.map((location) => (
+                    {locationList.pagination.rows.map((location) => (
                       <TableRow key={location.id} className={tableStyles[tableStyle].rowClass}>
                         <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{location.name}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{location.description || "-"}</TableCell>
@@ -456,6 +529,8 @@ export default function LocationsSectorsPage() {
                   </TableBody>
                 </Table>
                 </div>
+                <NoMatches list={locationList} />
+                <ListPagination pagination={locationList.pagination} />
                 {locations?.length === 0 && (
                   <div className="text-center py-12">
                     <MapPin className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
@@ -482,19 +557,34 @@ export default function LocationsSectorsPage() {
                       Gestione las locaciones dentro de cada ubicación.
                     </CardDescription>
                   </div>
-                  {can("location_manage") && (
-                  <Button onClick={handleCreateSector}>
-                    <Plus className="mr-2 h-4 w-4" />
-                    Agregar Locación
-                  </Button>
-                  )}
+                  <div className="flex gap-2">
+                    {can("location_manage") && <BulkEditButton selection={sectorSelection} />}
+                    <FilterButton count={sectorList.activeCount} onClick={sectorList.toggleFilters} />
+                    {can("location_manage") && (
+                    <Button onClick={handleCreateSector}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Agregar Locación
+                    </Button>
+                    )}
+                  </div>
                 </div>
               </CardHeader>
               <CardContent>
+                <FilterPanel list={sectorList} />
+                <BulkSelectionBar selection={sectorSelection} onEdit={() => setBulkTarget("sectors")} />
                 <div className="border rounded-md overflow-hidden">
                 <Table className={tableStyles[tableStyle].tableClass}>
                   <TableHeader>
                     <TableRow>
+                      {sectorSelection.selectionMode && (
+                        <TableHead className={tableStyles[tableStyle].cellClass}>
+                          <Checkbox
+                            checked={sectorSelection.allSelected(sectorList.filtered.map((r) => r.id))}
+                            onCheckedChange={() => sectorSelection.toggleAll(sectorList.filtered.map((r) => r.id))}
+                            aria-label="Seleccionar todas"
+                          />
+                        </TableHead>
+                      )}
                       <TableHead className={tableStyles[tableStyle].cellClass}>Nombre</TableHead>
                       <TableHead className={tableStyles[tableStyle].cellClass}>Ubicación</TableHead>
                       <TableHead className={tableStyles[tableStyle].cellClass}>Descripción</TableHead>
@@ -504,8 +594,17 @@ export default function LocationsSectorsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {sectors?.map((sector) => (
+                    {sectorList.pagination.rows.map((sector) => (
                       <TableRow key={sector.id} className={tableStyles[tableStyle].rowClass}>
+                        {sectorSelection.selectionMode && (
+                          <TableCell className={tableStyles[tableStyle].cellClass}>
+                            <Checkbox
+                              checked={sectorSelection.selectedIds.has(sector.id)}
+                              onCheckedChange={() => sectorSelection.toggle(sector.id)}
+                              aria-label={`Seleccionar ${sector.name}`}
+                            />
+                          </TableCell>
+                        )}
                         <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{sector.name}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{sector.location_name || "-"}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{sector.description || "-"}</TableCell>
@@ -532,6 +631,8 @@ export default function LocationsSectorsPage() {
                   </TableBody>
                 </Table>
                 </div>
+                <NoMatches list={sectorList} />
+                <ListPagination pagination={sectorList.pagination} />
                 {sectors?.length === 0 && (
                   <div className="text-center py-12">
                     <Building className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
@@ -561,19 +662,34 @@ export default function LocationsSectorsPage() {
                       Gestione las instalaciones dentro de cada locación.
                     </CardDescription>
                   </div>
-                  {can("location_manage") && (
-                  <Button onClick={handleCreateInstalacion}>
-                    <Plus className="mr-2 h-4 w-4" />
-                    Agregar Instalación
-                  </Button>
-                  )}
+                  <div className="flex gap-2">
+                    {can("location_manage") && <BulkEditButton selection={instalacionSelection} />}
+                    <FilterButton count={instalacionList.activeCount} onClick={instalacionList.toggleFilters} />
+                    {can("location_manage") && (
+                    <Button onClick={handleCreateInstalacion}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Agregar Instalación
+                    </Button>
+                    )}
+                  </div>
                 </div>
               </CardHeader>
               <CardContent>
+                <FilterPanel list={instalacionList} />
+                <BulkSelectionBar selection={instalacionSelection} onEdit={() => setBulkTarget("instalaciones")} />
                 <div className="border rounded-md overflow-hidden">
                 <Table className={tableStyles[tableStyle].tableClass}>
                   <TableHeader>
                     <TableRow>
+                      {instalacionSelection.selectionMode && (
+                        <TableHead className={tableStyles[tableStyle].cellClass}>
+                          <Checkbox
+                            checked={instalacionSelection.allSelected(instalacionList.filtered.map((r) => r.id))}
+                            onCheckedChange={() => instalacionSelection.toggleAll(instalacionList.filtered.map((r) => r.id))}
+                            aria-label="Seleccionar todas"
+                          />
+                        </TableHead>
+                      )}
                       <TableHead className={tableStyles[tableStyle].cellClass}>Nombre</TableHead>
                       <TableHead className={tableStyles[tableStyle].cellClass}>Locación</TableHead>
                       <TableHead className={tableStyles[tableStyle].cellClass}>Descripción</TableHead>
@@ -582,8 +698,17 @@ export default function LocationsSectorsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {instalaciones?.map((instalacion) => (
+                    {instalacionList.pagination.rows.map((instalacion) => (
                       <TableRow key={instalacion.id} className={tableStyles[tableStyle].rowClass}>
+                        {instalacionSelection.selectionMode && (
+                          <TableCell className={tableStyles[tableStyle].cellClass}>
+                            <Checkbox
+                              checked={instalacionSelection.selectedIds.has(instalacion.id)}
+                              onCheckedChange={() => instalacionSelection.toggle(instalacion.id)}
+                              aria-label={`Seleccionar ${instalacion.name}`}
+                            />
+                          </TableCell>
+                        )}
                         <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{instalacion.name}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{instalacion.locacion_name || "-"}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{instalacion.description || "-"}</TableCell>
@@ -612,6 +737,8 @@ export default function LocationsSectorsPage() {
                   </TableBody>
                 </Table>
                 </div>
+                <NoMatches list={instalacionList} />
+                <ListPagination pagination={instalacionList.pagination} />
                 {instalaciones?.length === 0 && (
                   <div className="text-center py-12">
                     <Warehouse className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
@@ -707,6 +834,38 @@ export default function LocationsSectorsPage() {
             </Card>
           </TabsContent>
         </Tabs>
+
+        {bulkTarget === "sectors" && (
+          <BulkEditDialog
+            singular="locación"
+            plural="locaciones"
+            rows={(sectors || []).filter((s) => sectorSelection.selectedIds.has(s.id))}
+            parent={{
+              label: "Ubicación",
+              options: locationOptions,
+              hint: "Los dispositivos de estas locaciones pasan a la nueva ubicación.",
+            }}
+            onApply={applySectorBulk}
+            onClose={closeBulkEdit}
+          />
+        )}
+        {bulkTarget === "instalaciones" && (
+          <BulkEditDialog
+            singular="instalación"
+            plural="instalaciones"
+            rows={(instalaciones || []).filter((i) => instalacionSelection.selectedIds.has(i.id))}
+            parent={{
+              label: "Locación",
+              options: (sectors || []).map((s) => ({
+                value: s.id.toString(),
+                label: s.location_name ? `${s.name} (${s.location_name})` : s.name,
+              })),
+              hint: "Los dispositivos de estas instalaciones pasan a la nueva locación y su ubicación.",
+            }}
+            onApply={applyInstalacionBulk}
+            onClose={closeBulkEdit}
+          />
+        )}
 
         {/* Location Modal */}
         {showLocationModal && (
