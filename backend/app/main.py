@@ -86,7 +86,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="OT Network Manager API",
     description="API for managing network devices and configurations",
-    version="2.1.1",
+    version="2.1.2",
     openapi_url="/api/openapi.json",
     docs_url="/api/docs",
     redoc_url="/api/redoc",
