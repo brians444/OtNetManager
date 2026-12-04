@@ -71,7 +71,12 @@
     "administrator": "Administrator",
     "admin": "Admin",
     "by": "by",
-    "system": "System"
+    "system": "System",
+    "searchBy": "Search by {field}",
+    "selectField": "Select {field}",
+    "noMatches": "No records match the filters.",
+    "rowsPerPage": "Rows per page",
+    "showingRange": "{start}–{end} of {total}"
   },
   "login": {
     "title": "OT Network Manager",

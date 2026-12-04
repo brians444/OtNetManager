@@ -19,6 +19,8 @@ import { DeviceHistoryTimeline } from "@/components/device-history-timeline";
 import { LocationHierarchyFields } from "@/components/location-hierarchy-fields";
 import { useTranslation } from "@/i18n/i18n-provider";
 import { usePermissions } from "@/lib/permissions";
+import { ListPagination } from "@/components/list-filters";
+import { usePagination } from "@/lib/list-filters";
 
 const DEVICE_COLUMNS: { key: string; label: string; defaultHidden?: boolean }[] = [
   { key: "hostname", label: "Hostname" },
@@ -164,6 +166,8 @@ export default function DevicesPage() {
       (!filters.brand || (device.brand && device.brand.toLowerCase().includes(filters.brand.toLowerCase())))
     );
   });
+  // Paginacion: vuelve a la primera pagina al cambiar los filtros
+  const pagination = usePagination(filteredDevices, JSON.stringify(filters));
 
   const { data: subnets }: { data: Subnet[] | undefined } = useQuery({
     queryKey: ["subnets"],
@@ -628,7 +632,7 @@ export default function DevicesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredDevices?.map((device) => (
+              {pagination.rows.map((device) => (
                 <TableRow key={device.id} className={tableStyles[tableStyle].rowClass}>
                   {selectionMode && (
                     <TableCell className={tableStyles[tableStyle].cellClass}>
@@ -769,6 +773,8 @@ export default function DevicesPage() {
             </TableBody>
           </Table>
         </div>
+
+        <ListPagination pagination={pagination} />
 
         {showCredentials !== null && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">

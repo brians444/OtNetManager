@@ -9,9 +9,11 @@ import { Combobox } from "@/components/ui/combobox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
 import { Plus, Trash2, Edit } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "@/i18n/i18n-provider";
 import { usePermissions } from "@/lib/permissions";
+import { FilterButton, FilterPanel, ListPagination, NoMatches } from "@/components/list-filters";
+import { useListFilters, type FilterField } from "@/lib/list-filters";
 
 export default function SubnetsPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -44,6 +46,21 @@ export default function SubnetsPage() {
     queryKey: ["network-levels"],
     queryFn: () => networkLevelService.getNetworkLevels(),
   });
+
+  const filterFields = useMemo<FilterField<Subnet>[]>(() => [
+    { key: "name", label: "Nombre", type: "text", value: (s) => s.name },
+    {
+      key: "location", label: "Ubicación", type: "select", value: (s) => s.location_id,
+      options: (locations || []).map((l) => ({ value: l.id.toString(), label: l.name })),
+    },
+    {
+      key: "level", label: "Nivel de Red", type: "select", value: (s) => s.network_level_id,
+      options: (networkLevels || []).map((l) => ({ value: l.id.toString(), label: l.name })),
+    },
+    { key: "subnet", label: "Subnet", type: "text", value: (s) => s.subnet },
+    { key: "gateway", label: "Gateway", type: "text", value: (s) => s.default_gateway },
+  ], [locations, networkLevels]);
+  const list = useListFilters(subnets, filterFields);
 
   const handleCreate = () => {
     setFormData({
@@ -161,6 +178,7 @@ export default function SubnetsPage() {
           <h1 className="text-3xl font-bold">Subredes</h1>
           <div className="flex gap-2">
             <TableStyleSelector value={tableStyle} onChange={setTableStyle} />
+            <FilterButton count={list.activeCount} onClick={list.toggleFilters} />
             {can("subnet_create") && (
             <Button onClick={handleCreate}>
               <Plus className="mr-2 h-4 w-4" /> Agregar Subred
@@ -168,6 +186,8 @@ export default function SubnetsPage() {
             )}
           </div>
         </div>
+
+        <FilterPanel list={list} />
 
         <div className="border rounded-md overflow-hidden">
         <Table className={tableStyles[tableStyle].tableClass}>
@@ -184,7 +204,7 @@ export default function SubnetsPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {subnets?.map((subnet) => (
+            {list.pagination.rows.map((subnet) => (
               <TableRow key={subnet.id} className={tableStyles[tableStyle].rowClass}>
                 <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{subnet.name}</TableCell>
                 <TableCell className={tableStyles[tableStyle].cellClass}>{subnet.location_name || "-"}</TableCell>
@@ -220,6 +240,9 @@ export default function SubnetsPage() {
           </TableBody>
         </Table>
         </div>
+
+        <NoMatches list={list} />
+        <ListPagination pagination={list.pagination} />
 
         {subnets?.length === 0 && (
           <div className="text-center py-12">

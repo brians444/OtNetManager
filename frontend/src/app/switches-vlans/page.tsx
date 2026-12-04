@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { switchService, vlanService, locationService, subnetService, deviceService } from "@/lib/services";
 import { Switch, SwitchCreate, SwitchUpdate, Vlan, VlanCreate, VlanUpdate, SwitchPort, SwitchPortCreate, SwitchPortUpdate } from "@/types";
@@ -13,6 +13,8 @@ import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Plus, Edit, Trash2, Cable, Network, Plug } from "lucide-react";
 import { useTranslation } from "@/i18n/i18n-provider";
+import { FilterButton, FilterPanel, ListPagination, NoMatches } from "@/components/list-filters";
+import { useListFilters, type FilterField } from "@/lib/list-filters";
 
 export default function SwitchesVlansPage() {
   const { t } = useTranslation();
@@ -74,6 +76,42 @@ export default function SwitchesVlansPage() {
     },
     enabled: !!switches && switches.length > 0,
   });
+
+  // Filtros y paginacion de cada pestana
+  const switchFilterFields = useMemo<FilterField<Switch>[]>(() => [
+    { key: "name", label: "Nombre", type: "text", value: (s) => s.name },
+    { key: "ip", label: "IP", type: "text", value: (s) => s.ip_address },
+    { key: "model", label: "Modelo", type: "text", value: (s) => s.model },
+    {
+      key: "location", label: "Ubicación", type: "select", value: (s) => s.location_id,
+      options: (locations || []).map((l) => ({ value: l.id.toString(), label: l.name })),
+    },
+  ], [locations]);
+  const vlanFilterFields = useMemo<FilterField<Vlan>[]>(() => [
+    { key: "number", label: "VLAN ID", type: "text", value: (v) => v.vlan_number },
+    { key: "name", label: "Nombre", type: "text", value: (v) => v.name },
+    {
+      key: "subnet", label: "Subred", type: "select", value: (v) => v.subnet_id,
+      options: (subnets || []).map((s) => ({ value: s.id.toString(), label: `${s.name} (${s.subnet})` })),
+    },
+    { key: "description", label: "Descripción", type: "text", value: (v) => v.description },
+  ], [subnets]);
+  const portFilterFields = useMemo<FilterField<SwitchPort>[]>(() => [
+    {
+      key: "switch", label: "Switch", type: "select", value: (p) => p.switch_id,
+      options: (switches || []).map((s) => ({ value: s.id.toString(), label: s.name })),
+    },
+    { key: "port", label: "Puerto", type: "text", value: (p) => p.port_number },
+    {
+      key: "vlan", label: "VLAN", type: "select", value: (p) => p.vlan_id,
+      options: (vlans || []).map((v) => ({ value: v.id.toString(), label: `VLAN ${v.vlan_number} - ${v.name}` })),
+    },
+    { key: "device", label: "Dispositivo", type: "text", value: (p) => p.device_name },
+    { key: "description", label: "Descripción", type: "text", value: (p) => p.description },
+  ], [switches, vlans]);
+  const switchList = useListFilters(switches, switchFilterFields);
+  const vlanList = useListFilters(vlans, vlanFilterFields);
+  const portList = useListFilters(allPorts, portFilterFields);
 
   // Switch mutations
   const createSwitchMutation = useMutation({
@@ -281,13 +319,17 @@ export default function SwitchesVlansPage() {
                       Gestione los switches de red y sus puertos.
                     </CardDescription>
                   </div>
-                  <Button onClick={handleCreateSwitch}>
-                    <Plus className="mr-2 h-4 w-4" />
-                    Agregar Switch
-                  </Button>
+                  <div className="flex gap-2">
+                    <FilterButton count={switchList.activeCount} onClick={switchList.toggleFilters} />
+                    <Button onClick={handleCreateSwitch}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Agregar Switch
+                    </Button>
+                  </div>
                 </div>
               </CardHeader>
               <CardContent>
+                <FilterPanel list={switchList} />
                 <div className="border rounded-md overflow-hidden">
                 <Table className={tableStyles[tableStyle].tableClass}>
                   <TableHeader>
@@ -302,7 +344,7 @@ export default function SwitchesVlansPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {switches?.map((sw) => (
+                    {switchList.pagination.rows.map((sw) => (
                       <TableRow key={sw.id} className={tableStyles[tableStyle].rowClass}>
                         <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{sw.name}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{sw.ip_address || "-"}</TableCell>
@@ -325,6 +367,8 @@ export default function SwitchesVlansPage() {
                   </TableBody>
                 </Table>
                 </div>
+                <NoMatches list={switchList} />
+                <ListPagination pagination={switchList.pagination} />
                 {switches?.length === 0 && (
                   <div className="text-center py-12">
                     <Cable className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
@@ -350,13 +394,17 @@ export default function SwitchesVlansPage() {
                       Gestione las VLANs de la red.
                     </CardDescription>
                   </div>
-                  <Button onClick={handleCreateVlan}>
-                    <Plus className="mr-2 h-4 w-4" />
-                    Agregar VLAN
-                  </Button>
+                  <div className="flex gap-2">
+                    <FilterButton count={vlanList.activeCount} onClick={vlanList.toggleFilters} />
+                    <Button onClick={handleCreateVlan}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Agregar VLAN
+                    </Button>
+                  </div>
                 </div>
               </CardHeader>
               <CardContent>
+                <FilterPanel list={vlanList} />
                 <div className="border rounded-md overflow-hidden">
                 <Table className={tableStyles[tableStyle].tableClass}>
                   <TableHeader>
@@ -370,7 +418,7 @@ export default function SwitchesVlansPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {vlans?.map((vlan) => (
+                    {vlanList.pagination.rows.map((vlan) => (
                       <TableRow key={vlan.id} className={tableStyles[tableStyle].rowClass}>
                         <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{vlan.vlan_number}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{vlan.name}</TableCell>
@@ -392,6 +440,8 @@ export default function SwitchesVlansPage() {
                   </TableBody>
                 </Table>
                 </div>
+                <NoMatches list={vlanList} />
+                <ListPagination pagination={vlanList.pagination} />
                 {vlans?.length === 0 && (
                   <div className="text-center py-12">
                     <Network className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
@@ -417,13 +467,17 @@ export default function SwitchesVlansPage() {
                       Gestione los puertos de switch, asigne VLANs y dispositivos.
                     </CardDescription>
                   </div>
-                  <Button onClick={handleCreatePort} disabled={!switches || switches.length === 0}>
-                    <Plus className="mr-2 h-4 w-4" />
-                    Agregar Puerto
-                  </Button>
+                  <div className="flex gap-2">
+                    <FilterButton count={portList.activeCount} onClick={portList.toggleFilters} />
+                    <Button onClick={handleCreatePort} disabled={!switches || switches.length === 0}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Agregar Puerto
+                    </Button>
+                  </div>
                 </div>
               </CardHeader>
               <CardContent>
+                <FilterPanel list={portList} />
                 <div className="border rounded-md overflow-hidden">
                 <Table className={tableStyles[tableStyle].tableClass}>
                   <TableHeader>
@@ -438,7 +492,7 @@ export default function SwitchesVlansPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {allPorts?.map((port) => (
+                    {portList.pagination.rows.map((port) => (
                       <TableRow key={port.id} className={tableStyles[tableStyle].rowClass}>
                         <TableCell className={`font-medium ${tableStyles[tableStyle].cellClass}`}>{port.switch_name || "-"}</TableCell>
                         <TableCell className={tableStyles[tableStyle].cellClass}>{port.port_number}</TableCell>
@@ -461,6 +515,8 @@ export default function SwitchesVlansPage() {
                   </TableBody>
                 </Table>
                 </div>
+                <NoMatches list={portList} />
+                <ListPagination pagination={portList.pagination} />
                 {(!allPorts || allPorts.length === 0) && !portsLoading && (
                   <div className="text-center py-12">
                     <Plug className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />

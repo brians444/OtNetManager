@@ -9,6 +9,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Plus, Trash2, Edit } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "@/i18n/i18n-provider";
+import { FilterButton, FilterPanel, ListPagination, NoMatches } from "@/components/list-filters";
+import { useListFilters, type FilterField } from "@/lib/list-filters";
+
+const FILTER_FIELDS: FilterField<AssetType>[] = [
+  { key: "name", label: "Nombre", type: "text", value: (row) => row.name },
+  { key: "description", label: "Descripción", type: "text", value: (row) => row.description },
+];
 
 export default function AssetTypesPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -22,6 +29,8 @@ export default function AssetTypesPage() {
     queryKey: ["asset-types"],
     queryFn: () => assetTypeService.getAssetTypes(),
   });
+
+  const list = useListFilters(assetTypes, FILTER_FIELDS);
 
   const handleCreate = () => {
     setFormData({ name: "", description: "" });
@@ -70,10 +79,15 @@ export default function AssetTypesPage() {
       <div className="container mx-auto p-6">
         <div className="flex justify-between items-center mb-6">
           <h1 className="text-3xl font-bold">{t("assetTypes.title")}</h1>
-          <Button onClick={handleCreate}>
-            <Plus className="mr-2 h-4 w-4" /> {t("assetTypes.addType")}
-          </Button>
+          <div className="flex gap-2">
+            <FilterButton count={list.activeCount} onClick={list.toggleFilters} />
+            <Button onClick={handleCreate}>
+              <Plus className="mr-2 h-4 w-4" /> {t("assetTypes.addType")}
+            </Button>
+          </div>
         </div>
+
+        <FilterPanel list={list} />
 
         <Table>
           <TableHeader>
@@ -84,7 +98,7 @@ export default function AssetTypesPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {assetTypes?.map((assetType) => (
+            {list.pagination.rows.map((assetType) => (
               <TableRow key={assetType.id}>
                 <TableCell className="font-medium">{assetType.name}</TableCell>
                 <TableCell>{assetType.description || "-"}</TableCell>
@@ -102,6 +116,9 @@ export default function AssetTypesPage() {
             ))}
           </TableBody>
         </Table>
+
+        <NoMatches list={list} />
+        <ListPagination pagination={list.pagination} />
 
         {assetTypes?.length === 0 && (
           <div className="text-center py-12">
