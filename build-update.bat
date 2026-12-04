@@ -41,10 +41,10 @@ if exist "%RUNTIME_DIR%\python-wheels" (
 )
 mkdir "%RUNTIME_DIR%\python-wheels"
 
-"%PYTHON%" -m pip download -r "%ROOT%backend\requirements.txt" -d "%RUNTIME_DIR%\python-wheels" --only-binary=:all: --platform win_amd64 --python-version 3.11
+"%PYTHON%" -m pip download -r "%ROOT%backend\requirements.txt" -c "%ROOT%backend\constraints.txt" -d "%RUNTIME_DIR%\python-wheels" --only-binary=:all: --platform win_amd64 --python-version 3.11
 if errorlevel 1 (
     echo WARNING: Algunos wheels no tienen build binario. Reintentando sin restricciones...
-    "%PYTHON%" -m pip download -r "%ROOT%backend\requirements.txt" -d "%RUNTIME_DIR%\python-wheels"
+    "%PYTHON%" -m pip download -r "%ROOT%backend\requirements.txt" -c "%ROOT%backend\constraints.txt" -d "%RUNTIME_DIR%\python-wheels"
 )
 echo    Wheels actualizados.
 
@@ -59,6 +59,7 @@ REM Las migraciones nuevas tienen que viajar en la actualizacion
 xcopy "%ROOT%backend\alembic\*" "%BUNDLE_DIR%\app\backend\alembic\" /E /I /Q /Y >nul
 copy "%ROOT%backend\alembic.ini" "%BUNDLE_DIR%\app\backend\alembic.ini" >nul
 copy "%ROOT%backend\requirements.txt" "%BUNDLE_DIR%\app\backend\requirements.txt" >nul
+copy "%ROOT%backend\constraints.txt" "%BUNDLE_DIR%\app\backend\constraints.txt" >nul
 copy "%ROOT%backend\create_admin.py" "%BUNDLE_DIR%\app\backend\create_admin.py" >nul
 copy "%ROOT%backend\reset_2fa.py" "%BUNDLE_DIR%\app\backend\reset_2fa.py" >nul
 copy "%ROOT%backend\generate_cert.py" "%BUNDLE_DIR%\app\backend\generate_cert.py" >nul

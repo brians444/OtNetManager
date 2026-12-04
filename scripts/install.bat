@@ -65,7 +65,7 @@ echo [3/8] Installing Python dependencies (offline)...
 set "PYTHON=%INSTALL_DIR%\runtime\python\python.exe"
 set "WHEELS=%INSTALL_DIR%\runtime\python-wheels"
 
-"%PYTHON%" -m pip install --no-index --find-links="%WHEELS%" -r "%INSTALL_DIR%\app\backend\requirements.txt" --no-warn-script-location
+"%PYTHON%" -m pip install --no-index --find-links="%WHEELS%" -r "%INSTALL_DIR%\app\backend\requirements.txt" -c "%INSTALL_DIR%\app\backend\constraints.txt" --no-warn-script-location
 if errorlevel 1 (
     echo ERROR: Failed to install Python dependencies.
     echo Check that all wheels are present in runtime\python-wheels\
