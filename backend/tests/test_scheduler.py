@@ -16,7 +16,7 @@ from app.models.monitoring import (
 @pytest.fixture()
 def job_env(db_session, monkeypatch):
   """SessionLocal del scheduler -> base del test; sin broadcasts reales."""
-  monkeypatch.setattr(scheduler_module, "SessionLocal", sessionmaker(bind=db_session.get_bind()))
+  monkeypatch.setattr(scheduler_module, "SessionLocal", sessionmaker(autoflush=False, bind=db_session.get_bind()))
   broadcasts = []
   monkeypatch.setattr(scheduler_module, "_broadcast_sync", lambda topic, msg: broadcasts.append(topic))
   return SimpleNamespace(broadcasts=broadcasts)

@@ -12,7 +12,7 @@ concurrency:
 jobs:
   backend:
     name: Backend (pytest)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # la 26.04 no tiene Python 3.11.9
     defaults:
       run:
         working-directory: backend
@@ -72,3 +72,90 @@ jobs:
       # generado por Tailwind; lint y tsc no los ven.
       - name: Build de produccion
         run: npm run build
+
+  multitenant-backend:
+    name: Multi-tenant backend (pytest)
+    runs-on: ubuntu-24.04  # la 26.04 no tiene Python 3.11.9
+    defaults:
+      run:
+        working-directory: multitenant/backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.9"
+          cache: pip
+          cache-dependency-path: multitenant/backend/requirements.txt
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt -c constraints.txt
+
+      # Los tests levantan su propio PostgreSQL con los binarios de la imagen
+      - name: pytest
+        run: python -m pytest -q -p no:warnings
+
+  multitenant-frontend:
+    name: Multi-tenant frontend (lint, tsc, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: multitenant/frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20.11.1"
+          cache: npm
+          cache-dependency-path: multitenant/frontend/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Lint, tipos, tests y build
+        run: npm run check
+
+  collector:
+    name: Colector (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: multitenant/collector
+    steps:
+      - uses: actions/checkout@v4
+
+      # rustup instala solo la version fijada en rust-toolchain.toml
+      - name: Formato y clippy
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Permitir ping sin privilegios
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+
+      # --include-ignored suma el ping real, que necesita permisos
+      - name: Tests
+        run: cargo test --locked -- --include-ignored
+
+      # Con el rango vacio el colector tiene que caer al socket crudo
+      - name: Ejecutable de Linux con socket crudo
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          sh compilar.sh
+          sudo sysctl -w net.ipv4.ping_group_range="1 0"
+          sudo ./dist/collector-linux ping 127.0.0.1
+
+      - name: Ejecutables de Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call .\compilar.bat || exit /b 1
+          .\dist\collector.exe ping 127.0.0.1 || exit /b 1
+          .\dist\collector-server2012.exe ping 127.0.0.1

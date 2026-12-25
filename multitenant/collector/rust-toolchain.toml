@@ -1,0 +1,6 @@
+# Versión fijada solo para esta carpeta: no cambia el Rust por defecto del equipo.
+# rust-src hace falta para compilar la biblioteca estándar en compilar.bat.
+[toolchain]
+channel = "1.101.0"
+profile = "minimal"
+components = ["rust-src", "clippy", "rustfmt"]

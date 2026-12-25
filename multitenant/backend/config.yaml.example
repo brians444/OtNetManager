@@ -1,0 +1,38 @@
+database:
+  # PostgreSQL 15 o superior. El usuario NO puede ser superusuario (postgres):
+  # ignora el aislamiento entre clientes y el backend se niega a arrancar.
+  host: localhost
+  port: 5432
+  user: ipcontroller_app
+  password: ""
+  name: ipcontroller_mt
+
+security:
+  jwt:
+    # Generar con: python -c "import secrets; print(secrets.token_hex(32))"
+    secret_key: "CHANGE-ME-generate-a-random-64-char-hex-secret"
+    algorithm: "HS256"
+    access_token_expire_minutes: 15
+    refresh_token_expire_days: 7
+  encryption:
+    # Generar con: python -c "import secrets; print(secrets.token_urlsafe(32))"
+    key: "CHANGE-ME-generate-a-random-encryption-passphrase"
+
+server:
+  host: 0.0.0.0
+  port: 8006
+  ssl_keyfile: ""
+  ssl_certfile: ""
+  cors_origins:
+    - "http://localhost:3000"
+    - "https://localhost:3000"
+    - "http://127.0.0.1:3000"
+    - "https://127.0.0.1:3000"
+
+rate_limit:
+  requests_per_minute: 100
+
+webhooks:
+  # true solo si todos los usuarios son de confianza (servidor propio de una
+  # empresa): permite webhooks hacia equipos de la red interna.
+  allow_private_networks: false

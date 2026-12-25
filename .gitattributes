@@ -2,3 +2,5 @@
 # de goto y bloques entre parentesis.
 *.bat text eol=crlf
 *.cmd text eol=crlf
+# compilar.sh corre en Linux: con CRLF, sh falla.
+*.sh text eol=lf

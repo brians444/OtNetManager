@@ -1,0 +1,284 @@
+# Versión multi-tenant con colectores remotos: diseño
+
+Estado (2026-12-25): **etapa 1 terminada** (base multi-tenant, en `backend/` y
+`frontend/`) y un colector mínimo de prueba en `collector/`, todavía sin
+conectar: por ahora los pings los sigue haciendo el servidor.
+
+## La idea
+
+El backend y el frontend quedan centrales y dejan de hacer ping. El ping lo hace
+un **colector**: un programa chico instalado en la red de cada planta, que se
+conecta *hacia afuera* al servidor. En la planta no se abre ningún puerto hacia
+internet.
+
+```
+Tenant (empresa)
+ └─ Ubicación (planta)
+     └─ Colectores (1..N)
+         └─ Interfaces que cada uno mide
+```
+
+```mermaid
+flowchart LR
+  subgraph T1["Tenant A · Planta Norte"]
+    subgraph OT["Red OT, sin internet"]
+      PLC["PLC / HMI / switches"]
+      C2["Colector 2"]
+    end
+    subgraph DMZ["DMZ"]
+      C1["Colector 1<br/>relay habilitado"]
+    end
+    C2 -- ping --> PLC
+    C2 -- "sale por" --> C1
+  end
+  subgraph T2["Tenant B · Planta Sur"]
+    C3["Colector 3"]
+  end
+  C1 -- "WSS 443" --> S["Backend + PostgreSQL"]
+  C3 -- "WSS 443" --> S
+  U["Navegador"] --> F["Frontend"] --> S
+```
+
+Las flechas indican quién inicia la conexión. Una vez abierta es bidireccional:
+por ahí el servidor manda configuración y pedidos ("hacé ping ahora").
+
+## Decisiones propuestas
+
+| Tema | Propuesta | Por qué |
+|---|---|---|
+| Conexión | WebSocket sobre TLS (WSS), puerto 443 | Atraviesa firewalls y proxies; FastAPI ya lo soporta |
+| Colector | Rust, un solo ejecutable, como servicio | No hay que llevar Python a cada planta; permite cubrir Server 2012 (ver sección 1) |
+| Despliegue | El mismo producto, interno o en internet | Interno = una instalación con un tenant; se diseña para el caso más exigente |
+| Identidad | Un par de claves por colector | Se revoca uno sin tocar los demás; el servidor no guarda secretos de colectores |
+| Encadenado | Túnel con destino fijo | El intermedio no puede leer ni modificar los datos de los otros |
+| Base | Solo PostgreSQL | Muchas escrituras simultáneas y aislamiento entre tenants dentro de la base |
+| Aislamiento | `tenant_id` en las tablas + Row Level Security | Un filtro olvidado en el código no expone datos de otro cliente |
+
+## 1. Colector
+
+### Alta
+
+1. Un admin del tenant crea el colector en la web y elige su ubicación. Obtiene
+   un código de un solo uso que vence (ej. 1 hora).
+2. En la planta: `collector enroll --server https://... --code XXXX`.
+3. El colector genera su par de claves Ed25519. La privada nunca sale del equipo.
+4. El servidor guarda la clave pública e invalida el código.
+
+En cada conexión el servidor manda un número aleatorio y el colector lo firma.
+El colector siempre valida el certificado del servidor; si es autofirmado, el
+alta incluye la huella esperada. No existe la opción "ignorar certificado".
+
+### Funcionamiento
+
+- Recibe la lista de interfaces y los parámetros de ping, y la guarda en disco:
+  **si se corta el enlace, sigue midiendo**.
+- Guarda los resultados localmente, con límite de tamaño, y los envía al volver
+  la conexión con la hora real de medición. El servidor los confirma por lote;
+  un lote repetido no se duplica.
+- Los resultados atrasados completan el historial, pero no disparan alertas
+  viejas.
+- Pings en paralelo. Hoy `ping_all_devices` los hace de a uno: con 3 intentos de
+  5 s, un equipo caído ocupa unos 15 s, y 20 caídos agotan el intervalo de 5 min.
+- Ping con sockets ICMP y el mismo código en Windows y Linux. No ejecuta `ping`
+  (su texto cambia con el idioma) ni usa la API de ping de Windows. A cambio,
+  necesita permisos: administrador o servicio en Windows, `CAP_NET_RAW` en Linux
+  si la distribución no lo permite a cualquier usuario.
+
+### Por qué WSS y no SSH
+
+El cifrado es de nivel equivalente; lo que importa es cómo se identifica cada
+parte. Se toma lo bueno de SSH: **una clave por colector** y **verificación de
+la clave del servidor**. Diferencias:
+
+- SSH está hecho para dar consola y túneles. Habría que recortarlo con cuidado,
+  y un error deja una puerta a la red. Con WSS solo existen los mensajes que
+  definimos.
+- La salida por 443 suele estar permitida; la de SSH suele estar bloqueada.
+- Exige cuentas y claves en un `sshd` aparte del backend.
+
+Condiciones: TLS 1.3, el colector acepta solo la CA o clave fijada en el alta
+(no cualquier certificado válido), y la firma incluye la identidad del servidor
+para que no se pueda reutilizar en otro. Si un proxy corporativo inspecciona
+TLS, la conexión falla en lugar de aceptarlo: hay que pedir una excepción.
+
+### Windows Server 2012
+
+Ni Go ni Rust lo soportan en su versión normal: ambos piden Windows 10 /
+Server 2016 (Go desde 1.21, Rust desde 1.78). Rust mantiene además un target
+aparte, `x86_64-win7-windows-msvc`, con compilador actual. Go obligaría a
+quedarse en la 1.20, sin parches.
+
+- Ese target es **Tier 3**: lo mantiene la comunidad, sin binarios oficiales, y
+  hay que compilar la biblioteca estándar. Su documentación nombra Windows 7,
+  no Server 2012: **se prueba en un Server 2012 real antes de prometerlo**.
+- Se generan dos ejecutables de Windows, normal (2016+) y legado (2012), y uno de
+  Linux.
+- TLS con `rustls`, para no depender del TLS viejo del sistema operativo.
+- Avance (2026-12-24): el ejecutable legado compila, funciona en Windows 10 y
+  no importa funciones posteriores a Windows 7. Falta correrlo en un
+  Server 2012 real: pasos en `collector/README.md`.
+- Alternativa: poner el colector en otro equipo de la misma red (2016+ o Linux).
+  No hace falta instalarlo en cada servidor, solo en uno que llegue a los equipos.
+
+### Límites de seguridad
+
+- Solo sabe hacer ping y barrer una subred. **No ejecuta comandos** que mande el
+  servidor.
+- Un archivo local define las redes permitidas (ej. `10.20.0.0/16`). Aunque
+  comprometan el servidor, no se puede usar el colector para explorar otras.
+- El servidor solo acepta resultados de interfaces asignadas a ese colector.
+- No recibe credenciales de dispositivos.
+- Sin autoactualización en la primera versión: la web muestra la versión de cada
+  uno y avisa si quedó atrás.
+
+## 2. Varios colectores por ubicación
+
+Cada interfaz tiene un colector responsable. Se resuelve de lo más específico a
+lo más general: dispositivo → subred → ubicación.
+
+- **Reparto:** colector 1 mide la subred A y colector 2 la B.
+- **Respaldo:** si el responsable deja de responder (ej. 90 s), mide el
+  siguiente por prioridad. Solo sirve si ese también llega a la red.
+- **Doble medición** (dos colectores miden lo mismo y se comparan): queda para
+  después. Complica alertas e historial y no hace falta para empezar.
+
+### Caído no es lo mismo que "no sé"
+
+Es el cambio funcional más importante. Si se pierde un colector sin respaldo,
+sus equipos pasan a **`unknown`**, no a `offline`, y sale **una** alerta
+"Colector X sin conexión" en lugar de cientos de equipos caídos. `unknown` ya
+existe en el modelo, pero hoy solo significa "nunca se midió".
+
+## 3. Encadenado (relay)
+
+Para un colector sin salida a internet que sí ve a otro que la tiene.
+
+**Requiere dos habilitaciones:**
+
+1. En la web: el admin marca el colector 1 como relay y autoriza al colector 2.
+2. En el equipo: la configuración local del colector 1 activa la escucha, en una
+   IP y puerto concretos.
+
+Si falta una, no funciona. Así nadie convierte un equipo de planta en puente
+solo desde la web.
+
+**Cómo funciona:** el colector 2 se conecta al 1 y demuestra su identidad. El 1
+abre un túnel hacia *su propia* salida. Dentro de ese túnel, el colector 2
+establece TLS directamente con el servidor.
+
+- El intermedio solo ve tráfico cifrado.
+- El colector 2 no elige el destino: siempre es el servidor. El relay no sirve
+  para saltar a otra máquina.
+- Con varios saltos (3 → 2 → 1 → servidor), cada uno conoce solo el siguiente.
+- Revocar el colector 2 no afecta al 1, y viceversa.
+
+**Reglas:** mismo tenant, sin ciclos, máximo 4 saltos. Se puede definir una
+salida alternativa por si el relay cae. Si cae sin alternativa, la alerta es del
+relay y los colectores de atrás figuran como "sin ruta".
+
+**Alta detrás de un relay:** el servidor le pasa al relay una autorización
+temporal ligada al código de alta, y vence con él.
+
+## 4. Multi-tenant
+
+### Usuarios
+
+- **Admin de plataforma:** crea tenants. No ve sus datos por defecto.
+- **Admin de tenant:** lo que hoy es `is_admin`, dentro de su tenant.
+- Un usuario puede pertenecer a varios tenants con distintos roles, y elige el
+  activo. El token lleva el tenant y el backend verifica la pertenencia.
+
+### Qué cambia del código actual
+
+| Hoy | Problema | Cambio |
+|---|---|---|
+| Nombres únicos globales (ubicaciones, sectores, tipos, niveles, roles) | Dos clientes no podrían tener "Planta Norte" | Únicos por tenant |
+| `get_interface_by_ip` y el alta rápida buscan la IP en toda la base | Dos clientes no podrían usar `192.168.1.10` | IP única por **ámbito de red** (ver abajo) |
+| `is_admin` saltea todos los filtros | Vería todos los tenants | Limitarlo al tenant |
+| Sin ubicaciones asignadas = ve todo; recurso sin ubicación = visible a todos | Fuga entre clientes | Filtrar siempre primero por tenant |
+| `MonitoringConfig`, alertas globales y webhooks son únicos del sistema | Se pisarían entre clientes | Uno por tenant |
+| El WebSocket avisa a todos los suscriptos a un tema | Un cliente ve actividad de otro | Temas por tenant |
+| Una clave Fernet para todas las credenciales | Una filtración expone a todos | Una clave por tenant, cifrada con una maestra |
+| Los webhooks aceptan cualquier URL | Un tenant podría apuntar a la red interna del servidor | Bloquear destinos privados |
+| El backup copia el archivo SQLite | No sirve con PostgreSQL | `pg_dump` desde el servidor, fuera de la aplicación (ver `backend/README.md`) |
+
+**Ámbito de red:** incluso dentro de una empresa, dos plantas pueden repetir
+`192.168.1.0/24`. No es la norma, pero pasa: la IP es única por **ubicación**.
+Cada medición se guarda por interfaz, no por IP, así que no se mezclan.
+
+### Tablas nuevas
+
+- `tenants`, `tenant_memberships`
+- `collectors`: tenant, ubicación, clave pública, estado, versión, última
+  conexión, relay habilitado
+- `collector_enrollments`: hash del código, vencimiento, usado
+- `collector_routes`: colector, salida (otro colector o directo), prioridad
+- `collector_assignments`: colector, dispositivo / subred / ubicación, prioridad
+- `collector_jobs`: pings y escaneos a pedido, con estado y resultado
+- `device_status_history` suma `tenant_id`, `collector_id` y hora de recepción
+
+### Ping y escaneo a pedido
+
+Hoy los endpoints hacen el ping y esperan. Ahora crean un trabajo para el
+colector correspondiente:
+
+- **Ping:** el backend espera unos segundos y responde como hoy. Si el colector
+  no está, dice "colector sin conexión", no "equipo caído".
+- **Escaneo e IPAM:** pasan a segundo plano, con progreso en pantalla.
+
+Puntos a cambiar: `scheduler.py`, `devices.py` (2), `monitoring.py`,
+`network_scan.py` y `subnets.py`.
+
+### Frontend
+
+Se mantiene. Se agregan: selector de tenant, página **Colectores** (estado,
+alta, relay, asignaciones), el colector que midió en Monitoreo y el estado
+`unknown` visible.
+
+## 5. Carpeta
+
+```
+multitenant/
+  DISENO.md
+  backend/     copia adaptada
+  frontend/    copia adaptada
+  collector/   nuevo, en Rust
+```
+
+La versión actual no se toca. El costo de copiar es que un arreglo en una
+versión hay que llevarlo a mano a la otra.
+
+`.gitignore` y el CI ya contemplan las carpetas nuevas.
+
+## 6. Etapas
+
+1. **Base multi-tenant.** Copia, PostgreSQL, `tenant_id`, RLS y usuarios.
+   *Listo cuando:* los tests recorren todos los endpoints con dos tenants de
+   IPs y nombres repetidos, y ninguno ve datos del otro.
+   *Hecho (2026-12-25).* El aislamiento lo prueban
+   `backend/tests/test_tenant_isolation.py` (todas las operaciones de la API) y
+   `test_tenant_schema.py` (toda tabla y clave foránea nueva).
+2. **Un colector.** Primero, un ejecutable mínimo (ping + TLS) probado en
+   Server 2012. Después: alta, conexión, ping periódico y guardado sin conexión.
+   *Listo cuando:* se corta la red 10 minutos y no se pierde ninguna medición
+   ni aparecen alertas falsas.
+3. **Varios colectores.** Asignación, respaldo, `unknown`, ping y escaneo a
+   pedido.
+4. **Relay.** *Listo cuando:* funciona con 3 saltos y un test confirma que no se
+   puede llegar a otro destino.
+5. **Instalación.** Instalador del colector para Windows y Linux, y despliegue
+   del servidor.
+
+Multi-tenant va primero porque toca todas las tablas: agregarlo después
+obligaría a rehacer lo del colector.
+
+## 7. Definido y pendiente
+
+Definido (2026-12-24): servidor interno por empresa como caso principal, con
+opción de hosting para varias; colector en Rust; IP repetible entre plantas.
+
+Pendiente:
+
+1. **¿Server 2012 o 2012 R2?** Y si hay uno disponible para probar.
+2. **Servidor interno sin internet.** El instalador tendría que incluir
+   PostgreSQL, que hoy no va en el bundle.
