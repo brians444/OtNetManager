@@ -72,3 +72,47 @@ jobs:
       # generado por Tailwind; lint y tsc no los ven.
       - name: Build de produccion
         run: npm run build
+
+  collector:
+    name: Colector (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: multitenant/collector
+    steps:
+      - uses: actions/checkout@v4
+
+      # rustup instala solo la version fijada en rust-toolchain.toml
+      - name: Formato y clippy
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Permitir ping sin privilegios
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+
+      # --include-ignored suma el ping real, que necesita permisos
+      - name: Tests
+        run: cargo test --locked -- --include-ignored
+
+      # Con el rango vacio el colector tiene que caer al socket crudo
+      - name: Ejecutable de Linux con socket crudo
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          sh compilar.sh
+          sudo sysctl -w net.ipv4.ping_group_range="1 0"
+          sudo ./dist/collector-linux ping 127.0.0.1
+
+      - name: Ejecutables de Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call .\compilar.bat || exit /b 1
+          .\dist\collector.exe ping 127.0.0.1 || exit /b 1
+          .\dist\collector-server2012.exe ping 127.0.0.1
