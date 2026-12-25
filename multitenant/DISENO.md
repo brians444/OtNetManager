@@ -1,7 +1,8 @@
 # Versión multi-tenant con colectores remotos: diseño
 
-Estado: **en diseño**; existe un colector mínimo de prueba en `collector/`
-(2026-12-24).
+Estado (2026-12-25): **etapa 1 terminada** (base multi-tenant, en `backend/` y
+`frontend/`) y un colector mínimo de prueba en `collector/`, todavía sin
+conectar: por ahora los pings los sigue haciendo el servidor.
 
 ## La idea
 
@@ -199,7 +200,7 @@ temporal ligada al código de alta, y vence con él.
 | El WebSocket avisa a todos los suscriptos a un tema | Un cliente ve actividad de otro | Temas por tenant |
 | Una clave Fernet para todas las credenciales | Una filtración expone a todos | Una clave por tenant, cifrada con una maestra |
 | Los webhooks aceptan cualquier URL | Un tenant podría apuntar a la red interna del servidor | Bloquear destinos privados |
-| El backup copia el archivo SQLite | No sirve con PostgreSQL | `pg_dump` de plataforma y exportación por tenant |
+| El backup copia el archivo SQLite | No sirve con PostgreSQL | `pg_dump` desde el servidor, fuera de la aplicación (ver `backend/README.md`) |
 
 **Ámbito de red:** incluso dentro de una empresa, dos plantas pueden repetir
 `192.168.1.0/24`. No es la norma, pero pasa: la IP es única por **ubicación**.
@@ -247,16 +248,16 @@ multitenant/
 La versión actual no se toca. El costo de copiar es que un arreglo en una
 versión hay que llevarlo a mano a la otra.
 
-**Antes de copiar, corregir `.gitignore`:** las reglas de `backend/config.yaml`
-y `backend/ssl/` no cubren `multitenant/backend/`, así que se podrían subir
-secretos. Al revés, `lib/` ignoraría `multitenant/frontend/src/lib/`. El CI
-tampoco prueba la carpeta nueva hasta agregarla.
+`.gitignore` y el CI ya contemplan las carpetas nuevas.
 
 ## 6. Etapas
 
 1. **Base multi-tenant.** Copia, PostgreSQL, `tenant_id`, RLS y usuarios.
    *Listo cuando:* los tests recorren todos los endpoints con dos tenants de
    IPs y nombres repetidos, y ninguno ve datos del otro.
+   *Hecho (2026-12-25).* El aislamiento lo prueban
+   `backend/tests/test_tenant_isolation.py` (todas las operaciones de la API) y
+   `test_tenant_schema.py` (toda tabla y clave foránea nueva).
 2. **Un colector.** Primero, un ejecutable mínimo (ping + TLS) probado en
    Server 2012. Después: alta, conexión, ping periódico y guardado sin conexión.
    *Listo cuando:* se corta la red 10 minutos y no se pierde ninguna medición

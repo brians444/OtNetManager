@@ -73,6 +73,49 @@ jobs:
       - name: Build de produccion
         run: npm run build
 
+  multitenant-backend:
+    name: Multi-tenant backend (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: multitenant/backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.9"
+          cache: pip
+          cache-dependency-path: multitenant/backend/requirements.txt
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt -c constraints.txt
+
+      # Los tests levantan su propio PostgreSQL con los binarios de la imagen
+      - name: pytest
+        run: python -m pytest -q -p no:warnings
+
+  multitenant-frontend:
+    name: Multi-tenant frontend (lint, tsc, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: multitenant/frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20.11.1"
+          cache: npm
+          cache-dependency-path: multitenant/frontend/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Lint, tipos, tests y build
+        run: npm run check
+
   collector:
     name: Colector (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

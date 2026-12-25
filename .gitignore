@@ -12,6 +12,7 @@ eggs/
 .eggs/
 lib/
 !frontend/src/lib/
+!multitenant/frontend/src/lib/
 lib64/
 parts/
 sdist/
@@ -75,11 +76,15 @@ nul
 backend/config.yaml
 backend/config.yaml.local
 backend/config.demo.yaml
+multitenant/backend/config.yaml
+multitenant/backend/config.yaml.local
 
 # SSL certificates (generated locally, contain private keys)
 backend/ssl/
+multitenant/backend/ssl/
 
 # Locales: no se versionan
 cmd.exe.lnk
 frontend/next-env.d.ts
+multitenant/frontend/next-env.d.ts
 .claude/settings.local.json
