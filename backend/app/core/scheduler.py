@@ -202,8 +202,10 @@ def ping_all_devices():
 
       # Check for alerts
       if not is_online:
-        # Count recent offline statuses
-        recent_offline = db.query(DeviceStatusHistory).filter(
+        # Count recent offline statuses. El +1 es este chequeo: todavia no esta
+        # en la base (autoflush=False). No se hace flush aca porque en SQLite
+        # bloquearia las escrituras hasta el commit, al final de la ronda.
+        recent_offline = 1 + db.query(DeviceStatusHistory).filter(
           DeviceStatusHistory.interface_id == interface.id,
           DeviceStatusHistory.status == "offline",
           DeviceStatusHistory.checked_at >= datetime.utcnow() - timedelta(hours=1)
