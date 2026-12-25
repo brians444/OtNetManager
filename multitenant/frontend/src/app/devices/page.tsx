@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { errorDetail } from "@/lib/errors";
 import { deviceService, subnetService, assetTypeService, networkLevelService, locationService, sectorService, instalacionService, authService } from "@/lib/services";
 import { Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, Subnet, AssetType, NetworkLevel, Location as LocationType, Sector, Instalacion, FreeIP, DevicePingResult, DeviceBulkUpdateResponse, DeviceBulkUpdateRequest, DeviceBulkRenameResponse } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -358,18 +359,9 @@ export default function DevicesPage() {
     try {
       const result = await deviceService.pingDevice(device.id);
       setPingResults(prev => ({ ...prev, [device.id]: result }));
-    } catch {
-      setPingResults(prev => ({
-        ...prev,
-        [device.id]: {
-          device_id: device.id,
-          device_name: device.name,
-          ip_address: device.primary_ip || "",
-          online: false,
-          latency_ms: null,
-          error: t("common.error")
-        }
-      }));
+    } catch (error) {
+      // No se pudo medir: no dice nada sobre el equipo, no es "offline"
+      alert(errorDetail(error, t("common.error")));
     } finally {
       setPingLoading(prev => ({ ...prev, [device.id]: false }));
     }

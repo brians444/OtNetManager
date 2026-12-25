@@ -23,7 +23,8 @@
     "appName": "OT Network Manager",
     "appShortName": "OT NetMan",
     "security": "Security",
-    "platform": "Companies"
+    "platform": "Companies",
+    "collectors": "Collectors"
   },
   "common": {
     "save": "Save",
@@ -354,7 +355,8 @@
       "location": "Location",
       "sector": "Sector",
       "config": "Configuration",
-      "network_scan": "Network Scan"
+      "network_scan": "Network Scan",
+      "collector": "Collector"
     }
   },
   "config": {
@@ -672,5 +674,31 @@
     "error": "The operation could not be completed",
     "select": "Company",
     "denied": "This section is only for platform administrators."
+  },
+  "collectors": {
+    "title": "Collectors",
+    "subtitle": "Machines installed at each plant that run the pings and send the results.",
+    "add": "New collector",
+    "name": "Name",
+    "location": "Location",
+    "noLocation": "No location: measures nothing",
+    "lastSeen": "Last seen",
+    "version": "Version",
+    "empty": "No collectors: the server runs every ping.",
+    "connected": "Connected",
+    "disconnected": "Disconnected",
+    "pending": "Not enrolled",
+    "newCode": "New code",
+    "save": "Save",
+    "cancel": "Cancel",
+    "copy": "Copy",
+    "error": "The operation could not be completed",
+    "denied": "{count} devices outside its allowed networks",
+    "confirmDelete": "Delete {name}? It stops measuring immediately and the server takes over the pings for its location. History is kept.",
+    "enrollTitle": "Enroll {name}",
+    "enrollHelp": "Run on the plant machine, as administrator. The code works once, expires in 1 hour and is not shown again. If this collector already runs on another machine, that one stays active until the code is used.",
+    "networks": "Networks it may measure",
+    "networksHelp": "Comma separated. Stored on the collector: the server cannot extend them.",
+    "enrolled": "Enrolled."
   }
 }

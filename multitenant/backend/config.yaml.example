@@ -36,3 +36,11 @@ webhooks:
   # true solo si todos los usuarios son de confianza (servidor propio de una
   # empresa): permite webhooks hacia equipos de la red interna.
   allow_private_networks: false
+
+collectors:
+  # Los colectores exigen HTTPS. Certificado que ven: vacio = server.ssl_certfile.
+  # Solo cambiarlo si un proxy (nginx) termina el TLS con otro.
+  certificate: ""
+  # El servidor mide por su cuenta las ubicaciones sin colector. Poner false si
+  # no llega a las redes de los clientes (servidor en internet).
+  server_ping: true

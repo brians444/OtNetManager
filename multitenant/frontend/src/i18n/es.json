@@ -23,7 +23,8 @@
     "appName": "OT Network Manager",
     "appShortName": "OT NetMan",
     "security": "Seguridad",
-    "platform": "Empresas"
+    "platform": "Empresas",
+    "collectors": "Colectores"
   },
   "common": {
     "save": "Guardar",
@@ -354,7 +355,8 @@
       "location": "Ubicación",
       "sector": "Sector",
       "config": "Configuración",
-      "network_scan": "Escaneo de Red"
+      "network_scan": "Escaneo de Red",
+      "collector": "Colector"
     }
   },
   "config": {
@@ -672,5 +674,31 @@
     "error": "No se pudo completar la operación",
     "select": "Empresa",
     "denied": "Esta sección es solo para administradores de la plataforma."
+  },
+  "collectors": {
+    "title": "Colectores",
+    "subtitle": "Equipos instalados en cada planta que hacen los pings y mandan los resultados.",
+    "add": "Nuevo colector",
+    "name": "Nombre",
+    "location": "Ubicación",
+    "noLocation": "Sin ubicación: no mide nada",
+    "lastSeen": "Última señal",
+    "version": "Versión",
+    "empty": "No hay colectores: el servidor hace todos los pings.",
+    "connected": "Conectado",
+    "disconnected": "Sin conexión",
+    "pending": "Falta el alta",
+    "newCode": "Código nuevo",
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "copy": "Copiar",
+    "error": "No se pudo completar la operación",
+    "denied": "{count} equipos fuera de sus redes permitidas",
+    "confirmDelete": "¿Eliminar {name}? Deja de medir en el acto y el servidor pasa a hacer los pings de su ubicación. El historial se conserva.",
+    "enrollTitle": "Alta de {name}",
+    "enrollHelp": "Ejecutar en el equipo de la planta, como administrador. El código sirve una sola vez, vence en 1 hora y no se vuelve a mostrar. Si este colector ya funciona en otro equipo, sigue activo hasta que se use el código.",
+    "networks": "Redes que puede medir",
+    "networksHelp": "Separadas por comas. Se guardan en el colector: no se pueden ampliar desde el servidor.",
+    "enrolled": "Alta completa."
   }
 }

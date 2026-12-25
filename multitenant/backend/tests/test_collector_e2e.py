@@ -1,0 +1,187 @@
+"""El colector real contra un servidor real, por TLS, con la red cortada en el
+medio. Necesita el ejecutable: COLLECTOR_BIN=../collector/target/release/collector
+
+E2E_CUT_SECONDS alarga el corte (por defecto 14 s)."""
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import httpx
+import pytest
+
+from app.core.config import settings
+from app.models.collector import Collector
+from app.models.monitoring import Alert, AlertConfig, DeviceStatusHistory, MonitoringConfig
+from tests.conftest import BACKEND
+
+BINARY = os.environ.get("COLLECTOR_BIN")
+CUT_SECONDS = int(os.environ.get("E2E_CUT_SECONDS", "14"))
+
+pytestmark = pytest.mark.skipif(not BINARY, reason="falta COLLECTOR_BIN")
+
+
+class Network:
+  """Proxy TCP entre el colector y el servidor, que se puede cortar."""
+
+  def __init__(self, target_port: int) -> None:
+    self._target = ("127.0.0.1", target_port)
+    self._listener = socket.create_server(("127.0.0.1", 0))
+    self.port = self._listener.getsockname()[1]
+    self._sockets: list[socket.socket] = []
+    self.frozen = self.down = False
+    threading.Thread(target=self._accept, daemon=True).start()
+
+  def _accept(self) -> None:
+    while True:
+      try:
+        incoming, _ = self._listener.accept()
+      except OSError:
+        return
+      if self.down:
+        incoming.close()
+        continue
+      outgoing = socket.create_connection(self._target)
+      self._sockets += [incoming, outgoing]
+      for pair in ((incoming, outgoing), (outgoing, incoming)):
+        threading.Thread(target=self._forward, args=pair, daemon=True).start()
+
+  def _forward(self, source: socket.socket, destination: socket.socket) -> None:
+    try:
+      while data := source.recv(65536):
+        if not self.frozen:  # congelada: lo enviado se pierde sin aviso
+          destination.sendall(data)
+    except OSError:
+      pass
+    source.close()
+    destination.close()
+
+  def cut(self) -> None:
+    self.down = True
+    for s in self._sockets:
+      try:
+        s.shutdown(socket.SHUT_RDWR)
+      except OSError:
+        pass
+    self._sockets.clear()
+
+  def restore(self) -> None:
+    self.frozen = self.down = False
+
+  def close(self) -> None:
+    self.cut()
+    self._listener.close()
+
+
+def wait_for(condition, timeout: float, what: str) -> None:
+  deadline = time.monotonic() + timeout
+  while not condition():
+    assert time.monotonic() < deadline, f"no llego a: {what}"
+    time.sleep(0.2)
+
+
+@pytest.fixture()
+def network(tmp_path):
+  certificate = Path(settings.collectors.certificate)
+  with socket.socket() as probe:
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+  with open(tmp_path / "server.log", "w") as log:
+    server = subprocess.Popen(
+      [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port),
+       "--ssl-certfile", str(certificate), "--ssl-keyfile", str(certificate.with_suffix(".key"))],
+      cwd=BACKEND, stdout=log, stderr=log,
+    )
+  proxy = Network(port)
+
+  def healthy() -> bool:
+    assert server.poll() is None, (tmp_path / "server.log").read_text(errors="replace")
+    try:
+      return httpx.get(f"https://127.0.0.1:{port}/api/health", verify=False).is_success
+    except httpx.TransportError:
+      return False
+  try:
+    wait_for(healthy, 40, "servidor iniciado")
+    yield proxy
+  finally:
+    proxy.close()
+    server.kill()
+    server.wait()
+    print((tmp_path / "server.log").read_text(errors="replace")[-4000:])
+
+
+def test_nothing_is_lost_when_the_network_goes_down(
+  client, admin_headers, db_session, location_factory, device_factory, interface_factory,
+  network, tmp_path,
+):
+  db_session.add(MonitoringConfig(
+    enabled=True, ping_interval_seconds=1, ping_timeout_seconds=1, ping_count=1))
+  db_session.add(AlertConfig(name="Global", is_default=True, offline_threshold=2))
+  db_session.commit()
+  location = location_factory(name="Planta").id
+  device = device_factory(name="PLC", location_id=location).id
+  measured = interface_factory(device, name="a", ip_address="127.0.0.1").id
+  interface_factory(device, name="b", ip_address="198.51.100.1")  # fuera de --redes
+  code = client.post(
+    "/api/collectors", headers=admin_headers, json={"name": "Norte", "location_id": location},
+  ).json()["enrollment_code"]
+
+  folder = tmp_path / "colector"
+  enroll = [BINARY, "alta", f"127.0.0.1:{network.port}", "--codigo", code,
+            "--redes", "127.0.0.0/8", "--dir", str(folder)]
+  result = subprocess.run(enroll, capture_output=True, timeout=30)
+  assert result.returncode == 0, result.stdout
+  assert subprocess.run(enroll, capture_output=True, timeout=30).returncode != 0  # ya usado
+
+  def pending() -> list[Path]:
+    return sorted((folder / "pendientes").glob("*.json"))
+
+  def rows() -> list[DeviceStatusHistory]:
+    db_session.rollback()
+    return db_session.query(DeviceStatusHistory).order_by(DeviceStatusHistory.checked_at).all()
+
+  log = open(tmp_path / "collector.log", "w")
+  start = lambda: subprocess.Popen([BINARY, "correr", "--dir", str(folder)], stdout=log, stderr=log)  # noqa: E731
+  collector = start()
+  try:
+    wait_for(lambda: len(rows()) >= 3, 20, "primeras mediciones")
+
+    # Primero lo enviado desaparece sin aviso, despues se cae la conexion
+    network.frozen = True
+    time.sleep(3)
+    network.cut()
+    before = len(rows())
+    time.sleep(CUT_SECONDS / 2)
+    collector.kill()  # corte de luz: arranca de nuevo, todavia sin red
+    collector.wait()
+    collector = start()
+    time.sleep(CUT_SECONDS / 2)
+    assert len(rows()) == before
+    saved = [json.loads(p.read_text()) for p in pending()]
+    assert len(saved) >= CUT_SECONDS * 0.8
+
+    network.restore()
+    last = datetime.fromtimestamp(saved[-1]["measured_at"] / 1000, timezone.utc).replace(tzinfo=None)
+    # La espera entre reintentos llega a 90 s en un corte largo
+    wait_for(lambda: rows()[-1].checked_at > last and len(pending()) <= 1, 120, "ponerse al dia")
+  finally:
+    collector.kill()
+    collector.wait()
+    log.close()
+    print((tmp_path / "collector.log").read_text(encoding="utf-8", errors="replace")[-4000:])
+
+  history = rows()
+  stored = [round(h.checked_at.replace(tzinfo=timezone.utc).timestamp() * 1000) for h in history]
+  assert {b["measured_at"] for b in saved} <= set(stored)
+  assert len(stored) == len(set(stored))
+  gaps = [b.checked_at - a.checked_at for a, b in zip(history, history[1:])]
+  print(f"{len(history)} mediciones, {len(saved)} guardadas durante el corte, hueco maximo {max(gaps)}")
+  assert max(gaps) < timedelta(seconds=5)  # el reinicio
+  assert {(h.interface_id, h.status) for h in history} == {(measured, "online")}
+  assert db_session.query(Alert).count() == 0
+  assert db_session.query(Collector).one().denied_count == 1

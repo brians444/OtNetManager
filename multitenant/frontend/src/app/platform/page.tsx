@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { isAxiosError } from "axios";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
+import { errorDetail } from "@/lib/errors";
 import { authService, platformService } from "@/lib/services";
 import { TenantDetail } from "@/types";
 import { Badge } from "@/components/ui/badge";
@@ -37,10 +37,7 @@ function Tenants() {
     queryFn: () => platformService.getTenants(),
   });
 
-  const onError = (error: unknown) => {
-    const detail = isAxiosError(error) ? error.response?.data?.detail : null;
-    alert(typeof detail === "string" ? detail : t("platform.error"));
-  };
+  const onError = (error: unknown) => alert(errorDetail(error, t("platform.error")));
   const onSuccess = () => {
     setForm(null);
     queryClient.invalidateQueries({ queryKey: ["platform-tenants"] });

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Globe, Home, Server, Network, Layers, Users, LogOut, Settings, Upload, MapPin, User, ChevronDown, Shield, ShieldCheck, Radar, KeyRound, Cable, LayoutDashboard, Activity, Bell, Grid3X3, Building2 } from "lucide-react";
+import { Globe, Home, Server, Network, Layers, Users, LogOut, Settings, Upload, MapPin, User, ChevronDown, Shield, ShieldCheck, Radar, RadioTower, KeyRound, Cable, LayoutDashboard, Activity, Bell, Grid3X3, Building2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { authService } from "@/lib/services";
 import { GlobalSearch } from "@/components/global-search";
@@ -116,6 +116,14 @@ export function Navbar() {
                     <Button variant={pathname === "/network-scan" ? "default" : "ghost"} size="sm">
                       <Radar className="h-4 w-4 mr-2" />
                       {t("nav.scan")}
+                    </Button>
+                  </Link>
+                )}
+                {currentUser?.is_admin && (
+                  <Link href="/collectors">
+                    <Button variant={pathname === "/collectors" ? "default" : "ghost"} size="sm">
+                      <RadioTower className="h-4 w-4 mr-2" />
+                      {t("nav.collectors")}
                     </Button>
                   </Link>
                 )}

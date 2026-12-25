@@ -15,6 +15,7 @@ from app.core.provisioning import create_tenant, create_user
 from app.core.security import create_access_token, get_password_hash
 from app.core.tenancy import encrypt_for_tenant, set_context
 from app.models.audit_log import AuditLog
+from app.models.collector import Collector
 from app.models.device_note import DeviceNote
 from app.models.instalacion_template import InstalacionTemplate, InstalacionTemplateItem
 from app.models.monitoring import Alert, AlertConfig, DeviceStatusHistory
@@ -123,6 +124,12 @@ BODIES = {
     "subnet_id": r["subnet_id"]},
 }
 
+BODIES.update({
+  ("POST", "/api/collectors"): lambda r: {"name": "N", "location_id": r["location_id"]},
+  ("PUT", "/api/collectors/{collector_id}"): lambda r: {
+    "name": "Pisado", "location_id": r["location_id"]},
+})
+
 SECTORS_CSV = "name;location_id\nImportado;{location_id}\n"
 FORMS = {
   ("POST", "/api/import-export/import/preview"): lambda r: {
@@ -195,6 +202,8 @@ def build_tenant(name: str) -> dict:
       device_id=r["device_id"], user_id=admin, username=mark, content=mark))
     r["webhook_id"] = _add(db, WebhookConfig(
       name=mark, url=f"http://{mark}", events=["device.created", "device.updated"], enabled=True))
+    # Sin ubicacion y sin alta: con ellas el servidor no haria los pings
+    r["collector_id"] = _add(db, Collector(name=mark, last_error=mark))
     template = InstalacionTemplate(
       name="Tablero", description=mark,
       items=[InstalacionTemplateItem(name="PLC", brand=mark, asset_type_id=r["asset_type_id"])])
@@ -325,6 +334,7 @@ def test_operations_reject_missing_token(client):
     "user_id", "device_id", "interface_id", "credential_id", "asset_type_id", "network_level_id",
     "location_id", "sector_id", "instalacion_id", "subnet_id", "filename", "role_id", "switch_id",
     "port_id", "vlan_id", "alert_id", "config_id", "note_id", "webhook_id", "template_id",
+    "collector_id",
   )}
   opened = [
     operation for operation in OPERATIONS if operation not in OUTSIDE_TENANT

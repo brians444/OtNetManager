@@ -3,11 +3,12 @@ Generate a self-signed TLS certificate for OT Network Manager.
 Uses the `cryptography` library (already in requirements.txt).
 
 Outputs:
-  backend/ssl/server.key  — RSA-2048 private key
+  backend/ssl/server.key  — RSA-2048 private key (kept if it already exists)
   backend/ssl/server.crt  — Self-signed certificate (10 years)
 
 SAN entries: localhost, 127.0.0.1, and the detected server IP.
 """
+import hashlib
 import ipaddress
 import os
 import socket
@@ -35,11 +36,12 @@ def generate_cert(output_dir: Path) -> None:
   key_path = output_dir / "server.key"
   crt_path = output_dir / "server.crt"
 
-  # Generate RSA-2048 key
-  key = rsa.generate_private_key(
-    public_exponent=65537,
-    key_size=2048,
-  )
+  # Los colectores reconocen al servidor por esta clave: si cambiara al renovar
+  # el certificado habria que dar de alta a todos de nuevo
+  if key_path.exists():
+    key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+  else:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
   # Build subject / issuer
   name = x509.Name([
@@ -86,13 +88,15 @@ def generate_cert(output_dir: Path) -> None:
   # Write certificate
   crt_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
 
-  # Fingerprint
-  fingerprint = cert.fingerprint(hashes.SHA256()).hex(":")
+  # Huella que usan los colectores: de la clave publica, no del certificado
+  public_key = key.public_key().public_bytes(
+    serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+  fingerprint = hashlib.sha256(public_key).hexdigest()
   print(f"Certificate generated:")
   print(f"  Key:  {key_path}")
   print(f"  Cert: {crt_path}")
   print(f"  SAN:  localhost, 127.0.0.1{', ' + server_ip if server_ip != '127.0.0.1' else ''}")
-  print(f"  SHA-256 fingerprint: {fingerprint.upper()}")
+  print(f"  Collector fingerprint: {fingerprint}")
   print()
   print("To enable HTTPS, set in config.yaml:")
   print(f"  ssl_keyfile: \"{key_path.resolve()}\"")

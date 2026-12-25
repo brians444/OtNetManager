@@ -1,18 +1,38 @@
-//! Colector mínimo: comprueba en un equipo real que funcionan el ping y la
-//! conexión TLS 1.3 con el certificado del servidor fijado. El mismo código
-//! corre en Windows y en Linux.
+//! Colector: mide los equipos de una planta con ping y manda los resultados al
+//! servidor, por una conexión que abre él. El mismo código corre en Windows y
+//! en Linux.
 
 #![forbid(unsafe_code)]
 
+mod carpeta;
+mod codigo;
+mod cola;
+mod conexion;
+mod correr;
+mod medidor;
 mod ping;
+mod protocolo;
+mod redes;
+mod reloj;
 mod tls;
 
 use std::net::Ipv4Addr;
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use carpeta::Carpeta;
+use conexion::separar_destino;
+
 const AYUDA: &str = "\
 Uso:
+  collector alta HOST:PUERTO --codigo CODIGO --redes RED[,RED...] [--dir CARPETA]
+  collector correr [--dir CARPETA]
+
+El código lo da la página Colectores de la web y se usa una sola vez. Solo se
+miden equipos de las redes indicadas (ej. 10.20.0.0/16,192.168.1.0/24).
+
+Diagnóstico:
   collector ping IP [IP...]
   collector tls HOST:PUERTO [--huella SHA256]
 
@@ -26,7 +46,17 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
 
-    let resultado = match args.as_slice() {
+    let por_defecto = Carpeta::por_defecto();
+    let (args, dir) = match args.as_slice() {
+        [resto @ .., "--dir", dir] => (resto, Path::new(dir)),
+        todos => (todos, por_defecto.as_path()),
+    };
+
+    let resultado = match args {
+        ["alta", servidor, "--codigo", codigo, "--redes", redes] => {
+            comando_alta(servidor, codigo, redes, dir)
+        }
+        ["correr"] => comando_correr(dir),
         ["ping", ips @ ..] if !ips.is_empty() => comando_ping(ips),
         ["tls", destino] => comando_tls(destino, None),
         ["tls", destino, "--huella", huella] => comando_tls(destino, Some(huella)),
@@ -87,7 +117,7 @@ fn comando_tls(destino: &str, huella: Option<&str>) -> Result<bool, String> {
     let esperada = huella.map(tls::leer_huella).transpose()?;
 
     encabezado();
-    match tls::probar(&host, puerto, esperada, TIMEOUT_TLS) {
+    match tls::probar(&host, puerto, esperada.as_ref(), TIMEOUT_TLS) {
         Ok(info) => {
             println!("TLS: {} | {}", info.version, info.cifrado);
             println!("Huella verificada");
@@ -113,27 +143,34 @@ fn comando_tls(destino: &str, huella: Option<&str>) -> Result<bool, String> {
     }
 }
 
-fn separar_destino(destino: &str) -> Result<(String, u16), String> {
-    let error = || format!("Se esperaba HOST:PUERTO, no '{destino}'");
-    let (host, puerto) = destino.rsplit_once(':').ok_or_else(error)?;
-    if host.is_empty() || host.contains(['/', ':']) {
-        return Err(error());
-    }
-    Ok((host.to_string(), puerto.parse().map_err(|_| error())?))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn destino() {
-        assert_eq!(
-            separar_destino("srv.local:8006"),
-            Ok(("srv.local".into(), 8006))
-        );
-        for malo in ["srv", "srv:", ":443", "srv:99999", "https://srv:443"] {
-            assert!(separar_destino(malo).is_err(), "{malo}");
+fn comando_alta(servidor: &str, texto: &str, redes: &str, ruta: &Path) -> Result<bool, String> {
+    let codigo = codigo::leer(texto)?;
+    separar_destino(servidor)?;
+    redes::Redes::leer(redes)?;
+    encabezado();
+    // Antes de gastar el código, comprobar que se va a poder guardar.
+    let resultado = Carpeta::crear(ruta).and_then(|carpeta| {
+        carpeta.guardar_redes(redes)?;
+        let (identidad, nombre) = conexion::alta(servidor, &codigo).map_err(|e| e.to_string())?;
+        carpeta.guardar_identidad(&identidad)?;
+        Ok(nombre)
+    });
+    match resultado {
+        Ok(nombre) => {
+            println!("Alta completa: este equipo es el colector '{nombre}'");
+            println!("Datos en {}", ruta.display());
+            Ok(true)
+        }
+        Err(e) => {
+            println!("No se pudo dar de alta: {e}");
+            Ok(false)
         }
     }
+}
+
+fn comando_correr(ruta: &Path) -> Result<bool, String> {
+    if let Err(e) = correr::correr(ruta) {
+        eprintln!("{e}");
+    }
+    Ok(false)
 }

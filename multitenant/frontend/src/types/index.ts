@@ -919,6 +919,30 @@ export interface IPAMResponse {
   entries: IPAMEntry[];
 }
 
+// Colectores: equipos en cada planta que hacen los pings
+export interface Collector {
+  id: number;
+  name: string;
+  location_id: number | null;
+  location_name: string | null;
+  status: "pending" | "connected" | "disconnected";
+  last_seen_at: string | null;
+  version: string | null;
+  platform: string | null;
+  denied_count: number; // equipos fuera de las redes que tiene permitidas
+  last_error: string | null;
+}
+
+export interface CollectorInput {
+  name: string;
+  location_id: number;
+}
+
+export interface CollectorWithCode extends Collector {
+  enrollment_code: string; // se muestra una sola vez
+  enrollment_expires_at: string;
+}
+
 // Webhook Types
 export type WebhookEvent = "device.created" | "device.updated" | "device.deleted";
 

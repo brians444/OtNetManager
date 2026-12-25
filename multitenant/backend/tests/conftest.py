@@ -3,6 +3,7 @@ con el esquema de las migraciones y un usuario comun: igual que en produccion,
 quien aisla los tenants es la base."""
 import atexit
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -19,6 +20,7 @@ from sqlalchemy.pool import NullPool
 BACKEND = Path(__file__).parent.parent
 sys.path.insert(0, str(BACKEND))
 
+from generate_cert import generate_cert  # noqa: E402
 from tests.postgres import APP_USER, DB_NAME, TemporaryPostgres  # noqa: E402
 
 postgres = TemporaryPostgres()
@@ -35,6 +37,10 @@ _config = yaml.safe_load((BACKEND / "config.yaml.example").read_text(encoding="u
 _config["database"] = {
   "host": "127.0.0.1", "port": postgres.port, "user": APP_USER, "password": "", "name": DB_NAME,
 }
+_cert_dir = Path(tempfile.mkdtemp(prefix="ipcontroller-cert-"))
+generate_cert(_cert_dir)
+atexit.register(shutil.rmtree, _cert_dir, ignore_errors=True)
+_config["collectors"] = {"certificate": str(_cert_dir / "server.crt")}
 _config["webhooks"] = {"allow_private_networks": True}
 _config_file = Path(tempfile.mkdtemp(prefix="ipcontroller-cfg-")) / "config.yaml"
 _config_file.write_text(yaml.safe_dump(_config), encoding="utf-8")

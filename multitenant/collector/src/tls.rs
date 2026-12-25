@@ -10,34 +10,47 @@ use aws_lc_rs::digest;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{CryptoProvider, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::server::ParsedCertificate;
 use rustls::{
     CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct, PeerIncompatible,
     SignatureScheme, StreamOwned,
 };
 
-/// SHA-256 del certificado completo (DER), igual que
-/// `openssl x509 -fingerprint -sha256`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Huella([u8; 32]);
+use crate::protocolo::{a_hex, de_hex};
+
+/// SHA-256 de la clave pública del certificado (SubjectPublicKeyInfo). Es de la
+/// clave y no del certificado para poder renovarlo sin tocar los colectores.
+/// El código de alta trae solo los primeros 16 bytes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Huella(Vec<u8>);
+
+impl Huella {
+    pub fn parcial(bytes: &[u8]) -> Self {
+        assert!(bytes.len() >= 16, "menos de 128 bits no identifica a nadie");
+        Huella(bytes.to_vec())
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    fn corresponde_a(&self, completa: &Huella) -> bool {
+        completa.0.starts_with(&self.0)
+    }
+}
 
 impl fmt::Display for Huella {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().try_for_each(|b| write!(f, "{b:02x}"))
+        f.write_str(&a_hex(&self.0))
     }
 }
 
 /// Acepta mayúsculas y los `:` que agrega openssl.
 pub fn leer_huella(texto: &str) -> Result<Huella, String> {
-    let hex: Vec<u8> = texto.bytes().filter(|b| *b != b':').collect();
-    let mut bytes = [0u8; 32];
-    if hex.len() != 64 || !hex.iter().all(u8::is_ascii_hexdigit) {
-        return Err("La huella debe ser un SHA-256: 64 dígitos hexadecimales".into());
-    }
-    for (byte, par) in bytes.iter_mut().zip(hex.as_chunks::<2>().0) {
-        let par = std::str::from_utf8(par).expect("ya se validó que es ASCII");
-        *byte = u8::from_str_radix(par, 16).expect("ya se validó que es hexadecimal");
-    }
-    Ok(Huella(bytes))
+    de_hex(&texto.replace(':', ""))
+        .filter(|bytes| bytes.len() == 32)
+        .map(Huella)
+        .ok_or_else(|| "La huella debe ser un SHA-256: 64 dígitos hexadecimales".into())
 }
 
 #[derive(Debug)]
@@ -74,10 +87,14 @@ impl ServerCertVerifier for Verificador {
         _ocsp: &[u8],
         _ahora: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        let hash = digest::digest(&digest::SHA256, certificado);
-        let huella = Huella(hash.as_ref().try_into().expect("SHA-256 son 32 bytes"));
+        let clave = ParsedCertificate::try_from(certificado)?.subject_public_key_info();
+        let huella = Huella(digest::digest(&digest::SHA256, &clave).as_ref().to_vec());
+        let coincide = self
+            .esperada
+            .as_ref()
+            .is_some_and(|e| e.corresponde_a(&huella));
         *self.recibida.lock().unwrap() = Some(huella);
-        if self.esperada == Some(huella) {
+        if coincide {
             Ok(ServerCertVerified::assertion())
         } else {
             Err(CertificateError::ApplicationVerificationFailure.into())
@@ -114,19 +131,20 @@ impl ServerCertVerifier for Verificador {
     }
 }
 
-/// Conecta, verifica la huella y hace un pedido HTTP para comprobar que los
-/// datos van y vuelven por el túnel.
-pub fn probar(
+pub type Canal = StreamOwned<ClientConnection, TcpStream>;
+
+/// Conecta y verifica la huella. Devuelve también la huella completa.
+pub fn conectar(
     host: &str,
     puerto: u16,
-    esperada: Option<Huella>,
+    esperada: Option<&Huella>,
     timeout: Duration,
-) -> Result<Info, Error> {
+) -> Result<(Canal, Huella), Error> {
     let otro = |e: &dyn fmt::Display| Error::Otro(e.to_string());
 
     let proveedor = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let verificador = Arc::new(Verificador {
-        esperada,
+        esperada: esperada.cloned(),
         recibida: Mutex::new(None),
         proveedor: proveedor.clone(),
     });
@@ -139,21 +157,39 @@ pub fn probar(
 
     let nombre = ServerName::try_from(host.to_string()).map_err(|e| otro(&e))?;
     let mut conexion = ClientConnection::new(Arc::new(config), nombre).map_err(|e| otro(&e))?;
-    let mut tcp = conectar(host, puerto, timeout).map_err(|e| otro(&e))?;
+    let mut tcp = conectar_tcp(host, puerto, timeout)
+        .map_err(|e| Error::Otro(format!("no se pudo conectar a {host}:{puerto}: {e}")))?;
 
     while conexion.is_handshaking() {
         if let Err(e) = conexion.complete_io(&mut tcp) {
-            return Err(match *verificador.recibida.lock().unwrap() {
-                Some(recibida) if esperada != Some(recibida) => Error::Huella { recibida },
+            return Err(match verificador.recibida.lock().unwrap().take() {
+                Some(recibida) if !esperada.is_some_and(|e| e.corresponde_a(&recibida)) => {
+                    Error::Huella { recibida }
+                }
                 _ => otro(&e),
             });
         }
     }
-    let version = format!("{:?}", conexion.protocol_version().expect("ya negociada"));
-    let cifrado = conexion.negotiated_cipher_suite().expect("ya negociado");
+    let recibida = verificador.recibida.lock().unwrap().take();
+    let huella = recibida.expect("el handshake verificó el certificado");
+    Ok((StreamOwned::new(conexion, tcp), huella))
+}
+
+/// Conecta y hace un pedido HTTP para comprobar que los datos van y vuelven por
+/// el túnel.
+pub fn probar(
+    host: &str,
+    puerto: u16,
+    esperada: Option<&Huella>,
+    timeout: Duration,
+) -> Result<Info, Error> {
+    let otro = |e: &dyn fmt::Display| Error::Otro(e.to_string());
+
+    let (mut canal, _) = conectar(host, puerto, esperada, timeout)?;
+    let version = format!("{:?}", canal.conn.protocol_version().expect("ya negociada"));
+    let cifrado = canal.conn.negotiated_cipher_suite().expect("ya negociado");
     let cifrado = format!("{:?}", cifrado.suite());
 
-    let mut canal = StreamOwned::new(conexion, tcp);
     write!(
         canal,
         "GET / HTTP/1.1\r\nHost: {host}:{puerto}\r\nConnection: close\r\n\r\n"
@@ -176,11 +212,12 @@ pub fn probar(
 }
 
 /// Prueba cada dirección del nombre: `localhost` suele dar primero la IPv6.
-fn conectar(host: &str, puerto: u16, timeout: Duration) -> std::io::Result<TcpStream> {
+fn conectar_tcp(host: &str, puerto: u16, timeout: Duration) -> std::io::Result<TcpStream> {
     let mut ultimo = std::io::Error::other("el nombre no tiene direcciones");
     for direccion in (host, puerto).to_socket_addrs()? {
         match TcpStream::connect_timeout(&direccion, timeout) {
             Ok(tcp) => {
+                tcp.set_nodelay(true)?;
                 tcp.set_read_timeout(Some(timeout))?;
                 tcp.set_write_timeout(Some(timeout))?;
                 return Ok(tcp);

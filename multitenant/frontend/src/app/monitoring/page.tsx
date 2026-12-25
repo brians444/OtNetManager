@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { errorDetail } from "@/lib/errors";
 import { monitoringService } from "@/lib/services";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -56,6 +57,7 @@ export default function MonitoringPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["monitoring"] });
     },
+    onError: (error) => alert(errorDetail(error, t("common.error"))),
   });
 
   const updateConfigMutation = useMutation({

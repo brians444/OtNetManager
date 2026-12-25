@@ -12,6 +12,7 @@ from ..crud.crud import (
   get_subnets, get_subnet, create_subnet, update_subnet, delete_subnet,
   get_subnets_by_location, get_location, get_network_level
 )
+from ..core.collectors import ensure_server_can_ping
 from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access, require_permission
 from ..models.user import DeviceInterface, Device
 from ..utils.network import (
@@ -328,6 +329,8 @@ def ping_subnet_ipam(
   db_subnet = get_subnet(db, subnet_id=subnet_id)
   if db_subnet is None:
     raise HTTPException(status_code=404, detail="Subnet not found")
+
+  ensure_server_can_ping(db, db_subnet.location_id)
 
   cidr = db_subnet.subnet
   try:

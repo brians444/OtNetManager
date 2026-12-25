@@ -52,12 +52,21 @@ class WebhookSettings(BaseSettings):
   # usar los webhooks para alcanzar la red interna del servidor.
   allow_private_networks: bool = False
 
+class CollectorSettings(BaseSettings):
+  # Certificado (PEM) que ven los colectores. Vacio: server.ssl_certfile. Solo
+  # hace falta si un proxy termina el TLS con otro certificado.
+  certificate: str = ""
+  # El servidor mide las ubicaciones sin colector. False si no tiene acceso a
+  # las redes de los clientes (servidor en internet).
+  server_ping: bool = True
+
 class Settings(BaseSettings):
   database: DatabaseSettings
   security: SecuritySettings
   server: ServerSettings
   rate_limit: RateLimitSettings
   webhooks: WebhookSettings = WebhookSettings()
+  collectors: CollectorSettings = CollectorSettings()
 
 CONFIG_ENV_VAR = "IPCONTROL_CONFIG"
 
