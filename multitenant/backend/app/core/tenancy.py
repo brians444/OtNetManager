@@ -16,6 +16,7 @@ from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from .database import SessionLocal
 from .security import decrypt_sensitive_data, encrypt_sensitive_data
 
 _APPLY = text(
@@ -54,6 +55,14 @@ def set_context(
     db.execute(_APPLY, _params(db))
   # Lo ya cargado se vuelve a leer con los permisos nuevos
   db.expire_all()
+
+
+def tenant_session(tenant_id: Optional[int]) -> Session:
+  """Sesion propia limitada a un tenant, para lo que corre fuera de un pedido:
+  no hay ninguna que vea los datos de todos."""
+  db = SessionLocal()
+  set_context(db, tenant_id=tenant_id)
+  return db
 
 
 @contextmanager

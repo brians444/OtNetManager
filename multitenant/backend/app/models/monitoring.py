@@ -2,7 +2,7 @@
 
 Tables for device monitoring (ping) and alerting system.
 """
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean, Float, UniqueConstraint, func
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean, Float, UniqueConstraint, Index, func, text
 from sqlalchemy.orm import relationship, backref
 from ..core.database import Base
 from .tenant import TenantMixin
@@ -30,12 +30,23 @@ class AlertStatus(str, enum.Enum):
 class DeviceStatusHistory(TenantMixin, Base):
   """Historial de estados de dispositivos (ping)"""
   __tablename__ = "device_status_history"
+  # Un colector que no recibio la confirmacion reenvia la ronda: no se duplica
+  __table_args__ = (
+    Index(
+      "uq_history_collector_check", "interface_id", "checked_at", unique=True,
+      postgresql_where=text("collector_id IS NOT NULL"),
+    ),
+  )
 
   id = Column(Integer, primary_key=True, index=True)
   interface_id = Column(Integer, ForeignKey("device_interfaces.id", ondelete="CASCADE"), nullable=False, index=True)
   status = Column(String(20), nullable=False)  # online, offline, unknown
   latency_ms = Column(Float, nullable=True)
   checked_at = Column(DateTime, server_default=func.now(), index=True)
+  # NULL: lo midio el servidor
+  collector_id = Column(Integer, ForeignKey("collectors.id", ondelete="SET NULL"), index=True)
+  # Cuando llego al servidor; despues de un corte, mucho mas tarde que checked_at
+  received_at = Column(DateTime)
 
   # Relationships
   interface = relationship("DeviceInterface", backref=backref("status_history", cascade="all, delete-orphan"))

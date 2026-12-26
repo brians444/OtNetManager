@@ -1,8 +1,8 @@
 # Versión multi-tenant con colectores remotos: diseño
 
-Estado (2026-12-25): **etapa 1 terminada** (base multi-tenant, en `backend/` y
-`frontend/`) y un colector mínimo de prueba en `collector/`, todavía sin
-conectar: por ahora los pings los sigue haciendo el servidor.
+Estado (2026-12-25): **etapas 1 y 2 terminadas**, salvo la prueba en un Server
+2012 real: base multi-tenant y un colector por ubicación, que se da de alta, mide
+y guarda sin conexión. Las ubicaciones sin colector las mide el servidor.
 
 ## La idea
 
@@ -60,13 +60,16 @@ por ahí el servidor manda configuración y pedidos ("hacé ping ahora").
 
 1. Un admin del tenant crea el colector en la web y elige su ubicación. Obtiene
    un código de un solo uso que vence (ej. 1 hora).
-2. En la planta: `collector enroll --server https://... --code XXXX`.
+2. En la planta: `collector alta SERVIDOR:8006 --codigo XXXX --redes "10.20.0.0/16"`.
 3. El colector genera su par de claves Ed25519. La privada nunca sale del equipo.
 4. El servidor guarda la clave pública e invalida el código.
 
 En cada conexión el servidor manda un número aleatorio y el colector lo firma.
-El colector siempre valida el certificado del servidor; si es autofirmado, el
-alta incluye la huella esperada. No existe la opción "ignorar certificado".
+El código de alta incluye la huella de la clave del servidor, así que el colector
+lo verifica desde la primera conexión, sin CA ni internet. La huella es de la
+clave pública y no del certificado: se puede renovar con la misma clave sin tocar
+las plantas. No existe la opción "ignorar certificado". El alta y las mediciones
+usan el mismo WebSocket, `/collector/ws`.
 
 ### Funcionamiento
 
@@ -96,8 +99,8 @@ la clave del servidor**. Diferencias:
 - La salida por 443 suele estar permitida; la de SSH suele estar bloqueada.
 - Exige cuentas y claves en un `sshd` aparte del backend.
 
-Condiciones: TLS 1.3, el colector acepta solo la CA o clave fijada en el alta
-(no cualquier certificado válido), y la firma incluye la identidad del servidor
+Condiciones: TLS 1.3, el colector acepta solo la clave fijada en el alta (no
+cualquier certificado válido), y la firma incluye la identidad del servidor
 para que no se pueda reutilizar en otro. Si un proxy corporativo inspecciona
 TLS, la conexión falla en lugar de aceptarlo: hay que pedir una excepción.
 
@@ -262,6 +265,11 @@ versión hay que llevarlo a mano a la otra.
    Server 2012. Después: alta, conexión, ping periódico y guardado sin conexión.
    *Listo cuando:* se corta la red 10 minutos y no se pierde ninguna medición
    ni aparecen alertas falsas.
+   *Hecho (2026-12-25)* con `backend/tests/test_collector_e2e.py`, que además
+   reinicia el colector durante el corte. **Falta el Server 2012 real.** Hasta la
+   etapa 3: si un colector se desconecta solo se ve en la página Colectores (sus
+   equipos conservan el último estado), y en su ubicación no hay ping ni escaneo
+   a pedido.
 3. **Varios colectores.** Asignación, respaldo, `unknown`, ping y escaneo a
    pedido.
 4. **Relay.** *Listo cuando:* funciona con 3 saltos y un test confirma que no se
@@ -277,8 +285,10 @@ obligaría a rehacer lo del colector.
 Definido (2026-12-24): servidor interno por empresa como caso principal, con
 opción de hosting para varias; colector en Rust; IP repetible entre plantas.
 
+Definido (2026-12-25): los servidores suelen estar **sin internet**. Nada puede
+depender de un servicio externo, y el instalador (etapa 5) tiene que incluir
+PostgreSQL, que hoy no va en el bundle.
+
 Pendiente:
 
 1. **¿Server 2012 o 2012 R2?** Y si hay uno disponible para probar.
-2. **Servidor interno sin internet.** El instalador tendría que incluir
-   PostgreSQL, que hoy no va en el bundle.

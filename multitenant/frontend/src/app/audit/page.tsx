@@ -31,6 +31,7 @@ const RESOURCE_LABEL_KEYS: Record<string, string> = {
   sector: "audit.resourceLabels.sector",
   config: "audit.resourceLabels.config",
   network_scan: "audit.resourceLabels.network_scan",
+  collector: "audit.resourceLabels.collector",
 };
 
 export default function AuditPage() {

@@ -1,5 +1,5 @@
 import api from "./api";
-import { User, CurrentUser, Tenant, TenantCreate, TenantDetail, Token, LoginResponse, TwoFactorSetup, Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, DeviceInterfaceUpdate, CredentialCreate, CredentialUpdate, Credential, AssetType, NetworkLevel, Subnet, SubnetCreate, SubnetUpdate, Location, LocationCreate, LocationUpdate, Sector, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate, ImportPreview, ImportResponse, ExportResponse, AuditLog, SubnetIPInfo, FreeIP, IPValidationResponse, DevicePingResult, NetworkScanResponse, QuickAddDeviceRequest, Permission, Role, RoleCreate, RoleUpdate, UserWithRoles, UserPermissions, MyPermissions, Switch, SwitchCreate, SwitchUpdate, Vlan, VlanCreate, VlanUpdate, SwitchPort, SwitchPortCreate, SwitchPortUpdate, DashboardStats, DevicesByLocation, DevicesByType, SubnetUsage, DeviceStatusSummary, RecentActivity, AlertSummary, AvailabilityHistory, SearchResponse, MonitoringStatusResponse, InterfaceHistoryResponse, MonitoringConfig, MonitoringConfigUpdate, AlertResponse, AlertConfigResponse, AlertConfigCreate, AlertConfigUpdate, IPAMResponse, DeviceNote, DeviceNoteCreate, DeviceHistory, UserWithLocations, WebhookConfig, WebhookConfigCreate, WebhookConfigUpdate, WebhookBulkResult, InstalacionTemplate, InstalacionTemplateCreate, InstalacionTemplateUpdate, ApplyInstalacionTemplateRequest, ApplyInstalacionTemplateResponse, DeviceBulkUpdateRequest, DeviceBulkUpdateResponse, DeviceBulkRenameRequest, DeviceBulkRenameResponse, SectorBulkUpdateRequest, InstalacionBulkUpdateRequest } from "@/types";
+import { User, CurrentUser, Tenant, TenantCreate, TenantDetail, Token, LoginResponse, TwoFactorSetup, Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, DeviceInterfaceUpdate, CredentialCreate, CredentialUpdate, Credential, AssetType, NetworkLevel, Subnet, SubnetCreate, SubnetUpdate, Location, LocationCreate, LocationUpdate, Sector, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate, ImportPreview, ImportResponse, ExportResponse, AuditLog, SubnetIPInfo, FreeIP, IPValidationResponse, DevicePingResult, NetworkScanResponse, QuickAddDeviceRequest, Permission, Role, RoleCreate, RoleUpdate, UserWithRoles, UserPermissions, MyPermissions, Switch, SwitchCreate, SwitchUpdate, Vlan, VlanCreate, VlanUpdate, SwitchPort, SwitchPortCreate, SwitchPortUpdate, DashboardStats, DevicesByLocation, DevicesByType, SubnetUsage, DeviceStatusSummary, RecentActivity, AlertSummary, AvailabilityHistory, SearchResponse, MonitoringStatusResponse, InterfaceHistoryResponse, MonitoringConfig, MonitoringConfigUpdate, AlertResponse, AlertConfigResponse, AlertConfigCreate, AlertConfigUpdate, IPAMResponse, DeviceNote, DeviceNoteCreate, DeviceHistory, UserWithLocations, WebhookConfig, WebhookConfigCreate, WebhookConfigUpdate, WebhookBulkResult, Collector, CollectorInput, CollectorWithCode, InstalacionTemplate, InstalacionTemplateCreate, InstalacionTemplateUpdate, ApplyInstalacionTemplateRequest, ApplyInstalacionTemplateResponse, DeviceBulkUpdateRequest, DeviceBulkUpdateResponse, DeviceBulkRenameRequest, DeviceBulkRenameResponse, SectorBulkUpdateRequest, InstalacionBulkUpdateRequest } from "@/types";
 
 export const authService = {
   register: async (username: string, email: string, password: string, is_admin: boolean = false) => {
@@ -849,6 +849,32 @@ export const deviceHistoryService = {
       params: { skip, limit },
     });
     return response.data;
+  },
+};
+
+export const collectorService = {
+  list: async () => {
+    const response = await api.get<Collector[]>("/api/collectors");
+    return response.data;
+  },
+
+  create: async (data: CollectorInput) => {
+    const response = await api.post<CollectorWithCode>("/api/collectors", data);
+    return response.data;
+  },
+
+  renewCode: async (id: number) => {
+    const response = await api.post<CollectorWithCode>(`/api/collectors/${id}/enrollment-code`);
+    return response.data;
+  },
+
+  update: async (id: number, data: CollectorInput) => {
+    const response = await api.put<Collector>(`/api/collectors/${id}`, data);
+    return response.data;
+  },
+
+  delete: async (id: number) => {
+    await api.delete(`/api/collectors/${id}`);
   },
 };
 

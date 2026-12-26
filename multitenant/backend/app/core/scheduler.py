@@ -8,7 +8,6 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.executors.pool import ThreadPoolExecutor
 from apscheduler.triggers.interval import IntervalTrigger
 from apscheduler.triggers.cron import CronTrigger
-from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
 import logging
 import platform
@@ -17,7 +16,9 @@ import threading
 import time
 
 from .database import SessionLocal
-from .tenancy import set_context
+from .alerting import update_alerts
+from .config import settings
+from .tenancy import tenant_session
 
 logger = logging.getLogger(__name__)
 
@@ -138,32 +139,11 @@ def ping_host(ip_address: str, timeout: int = 5, count: int = 3) -> tuple[bool, 
     return False, None
 
 
-def select_alert_config(db, interface_id: int):
-  """Config de alerta que aplica a una interfaz: la especifica si existe, si
-  no la global (interface_id NULL). Se ordena por "IS NULL" y no por
-  interface_id DESC porque PostgreSQL pone los NULL primero en orden
-  descendente: con DESC ganaria siempre la global."""
-  from ..models.monitoring import AlertConfig
-
-  return db.query(AlertConfig).filter(
-    (AlertConfig.interface_id == interface_id) | (AlertConfig.interface_id.is_(None)),
-    AlertConfig.enabled.is_(True),
-  ).order_by(AlertConfig.interface_id.is_(None), AlertConfig.id).first()
-
-
 def active_tenant_ids() -> list[int]:
   from ..models.tenant import Tenant
 
   with SessionLocal() as db:
     return [row[0] for row in db.query(Tenant.id).filter(Tenant.is_active.is_(True)).order_by(Tenant.id)]
-
-
-def tenant_session(tenant_id: int) -> Session:
-  """Los jobs recorren los tenants de a uno, con el mismo aislamiento que la
-  API: no hay ninguna sesion que vea los datos de todos."""
-  db = SessionLocal()
-  set_context(db, tenant_id=tenant_id)
-  return db
 
 
 # Inicio de la ultima ronda de ping por tenant (time.monotonic)
@@ -174,6 +154,8 @@ def ping_due_tenants():
   """Job: mide los tenants cuyo intervalo de ping ya paso"""
   from ..models.monitoring import MonitoringConfig
 
+  if not settings.collectors.server_ping:
+    return
   for tenant_id in active_tenant_ids():
     if _stop_event.is_set():
       return
@@ -190,11 +172,10 @@ def ping_due_tenants():
 
 
 def ping_tenant_devices(tenant_id: int):
-  """Ping all device interfaces of a tenant and update its alerts"""
+  """Mide las interfaces del tenant que no le tocan a ningun colector"""
   from ..models.user import Device, DeviceInterface
-  from ..models.monitoring import DeviceStatusHistory, MonitoringConfig, Alert, AlertStatus
-
-  OPEN_ALERT_STATUSES = (AlertStatus.ACTIVE.value, AlertStatus.ACKNOWLEDGED.value)
+  from ..models.monitoring import DeviceStatusHistory, MonitoringConfig
+  from .collectors import measured_by_server
 
   db = tenant_session(tenant_id)
   try:
@@ -209,7 +190,8 @@ def ping_tenant_devices(tenant_id: int):
     interfaces = db.query(DeviceInterface).join(Device).filter(
       DeviceInterface.ip_address.isnot(None),
       DeviceInterface.ip_address != "",
-      Device.monitoring_enabled.is_(True)
+      Device.monitoring_enabled.is_(True),
+      measured_by_server(),
     ).all()
 
     logger.info(f"Pinging {len(interfaces)} interfaces...")
@@ -237,51 +219,8 @@ def ping_tenant_devices(tenant_id: int):
       db.add(history)
       db.flush()  # la sesion no hace autoflush: sin esto no se contaria este chequeo
 
-      # Check for alerts
-      if not is_online:
-        # Count recent offline statuses
-        recent_offline = db.query(DeviceStatusHistory).filter(
-          DeviceStatusHistory.interface_id == interface.id,
-          DeviceStatusHistory.status == "offline",
-          DeviceStatusHistory.checked_at >= datetime.utcnow() - timedelta(hours=1)
-        ).count()
-
-        # Get alert config (interface-specific or global)
-        alert_config = select_alert_config(db, interface.id)
-
-        if alert_config and recent_offline >= alert_config.offline_threshold:
-          # Una alerta reconocida sigue abierta (el equipo sigue caido): no se
-          # crea otra hasta que se resuelva.
-          existing_alert = db.query(Alert).filter(
-            Alert.interface_id == interface.id,
-            Alert.status.in_(OPEN_ALERT_STATUSES)
-          ).first()
-
-          if not existing_alert:
-            # Create new alert
-            device = interface.device
-            alert = Alert(
-              interface_id=interface.id,
-              alert_config_id=alert_config.id,
-              title=f"Device Offline: {device.name}",
-              message=f"Interface {interface.name} ({interface.ip_address}) has been offline for {recent_offline} consecutive checks.",
-              severity=alert_config.severity
-            )
-            db.add(alert)
-            logger.warning(f"Alert created for interface {interface.id}: {interface.ip_address}")
-            _broadcast_sync(tenant_id, "alerts", {"type": "alert_created"})
-
-      else:
-        # Device came back online - resolve any open alerts (active or acknowledged)
-        active_alerts = db.query(Alert).filter(
-          Alert.interface_id == interface.id,
-          Alert.status.in_(OPEN_ALERT_STATUSES)
-        ).all()
-
-        for alert in active_alerts:
-          alert.status = AlertStatus.RESOLVED.value
-          alert.resolved_at = datetime.utcnow()
-          logger.info(f"Auto-resolved alert for interface {interface.id}")
+      if update_alerts(db, {interface.id: is_online}):
+        _broadcast_sync(tenant_id, "alerts", {"type": "alert_created"})
 
     # Si se interrumpio, se guarda lo ya medido (cada interfaz es independiente)
     db.commit()

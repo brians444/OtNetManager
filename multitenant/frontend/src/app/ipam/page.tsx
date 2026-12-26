@@ -3,6 +3,7 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { subnetService, deviceService, assetTypeService, locationService, sectorService, instalacionService } from "@/lib/services";
+import { errorDetail } from "@/lib/errors";
 import { IPAMEntry, IPAMResponse, Subnet } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,6 +58,7 @@ export default function IPAMPage() {
     onSuccess: (data) => {
       setPingData(data);
     },
+    onError: (error) => alert(errorDetail(error, t("common.error"))),
   });
 
   const handleSubnetChange = (value: string) => {

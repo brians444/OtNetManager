@@ -11,6 +11,7 @@ from ..core.deps import (
   get_current_user, get_current_admin_user, get_allowed_location_ids,
   scope_interfaces_query, ensure_location_access
 )
+from ..core.collectors import ensure_server_can_ping
 from ..core.scheduler import ping_host, MIN_PING_INTERVAL_SECONDS
 from ..models.user import User, Device, DeviceInterface
 from ..models.monitoring import DeviceStatusHistory, MonitoringConfig
@@ -136,6 +137,8 @@ def ping_interface(
 
   if not iface.ip_address:
     raise HTTPException(status_code=400, detail="Interface has no IP address")
+
+  ensure_server_can_ping(db, iface.device.location_id)
 
   # Get monitoring config for timeout/count
   config = db.query(MonitoringConfig).first()

@@ -22,7 +22,7 @@ from .core.security import is_weak_encryption_key
 from .core.tenancy import ensure_role_is_isolated
 # Import models first to ensure proper relationship loading
 from . import models  # noqa: F401
-from .api import auth, platform, devices, asset_types, network_levels, subnets, import_export, locations, audit, network_scan, roles, switches, vlans, dashboard, search, monitoring, alerts, device_notes, device_history, ws, webhooks, instalacion_templates
+from .api import auth, platform, devices, asset_types, network_levels, subnets, import_export, locations, audit, network_scan, roles, switches, vlans, dashboard, search, monitoring, alerts, device_notes, device_history, ws, collectors, collector_ws, webhooks, instalacion_templates
 from .middleware.audit import AuditMiddleware
 
 logger = logging.getLogger(__name__)
@@ -150,6 +150,8 @@ app.include_router(alerts.router, prefix="/api/alerts", tags=["alerts"])
 app.include_router(device_notes.router, prefix="/api", tags=["device-notes"])
 app.include_router(device_history.router, prefix="/api", tags=["device-history"])
 app.include_router(ws.router, tags=["websocket"])
+app.include_router(collectors.router, prefix="/api/collectors", tags=["collectors"])
+app.include_router(collector_ws.router, tags=["collectors"])
 app.include_router(webhooks.router, prefix="/api/webhooks", tags=["webhooks"])
 app.include_router(instalacion_templates.router, prefix="/api/instalacion-templates", tags=["instalacion-templates"])
 

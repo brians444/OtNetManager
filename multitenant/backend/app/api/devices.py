@@ -15,6 +15,7 @@ from ..schemas.schemas import (
 from ..crud.crud import get_devices, get_device, create_device, update_device, delete_device
 from ..crud import crud
 from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access, require_permission
+from ..core.collectors import ensure_server_can_ping, server_can_ping
 from ..core.tenancy import encrypt_for_tenant, decrypt_for_tenant
 from ..models.user import Credential, DeviceInterface
 from ..models.audit_log import AuditLog
@@ -585,6 +586,7 @@ def ping_device(
   if not db_interface or not db_interface.ip_address:
     raise HTTPException(status_code=400, detail="Device has no IP address")
 
+  ensure_server_can_ping(db, db_device.location_id)
   result = ping_host(db_interface.ip_address, timeout=2)
 
   return DevicePingResult(
@@ -612,7 +614,8 @@ def ping_multiple_devices(
       if not primary:
         interfaces = crud.get_device_interfaces(db, device_id)
         primary = interfaces[0] if interfaces else None
-      if primary and primary.ip_address:
+      # Si la mide un colector, el servidor no llega: se omite
+      if primary and primary.ip_address and server_can_ping(db, db_device.location_id):
         devices_to_ping.append((db_device, primary))
 
   if not devices_to_ping:

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { errorDetail } from "@/lib/errors";
 import { subnetService, networkScanService, assetTypeService } from "@/lib/services";
 import { Subnet, NetworkScanResponse, NetworkScanResult, AssetType } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -48,6 +49,7 @@ function NetworkScanPageContent() {
     onSuccess: (data) => {
       setScanResult(data);
     },
+    onError: (error) => alert(errorDetail(error, t("common.error"))),
   });
 
   const quickAddMutation = useMutation({

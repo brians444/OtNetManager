@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import {
   Globe, Home, Server, Network, Layers, Users, LogOut, Settings, Upload,
   MapPin, User, Shield, ShieldCheck, Radar, KeyRound, Cable, LayoutDashboard, Activity,
-  Bell, Building2, ChevronLeft, ChevronRight, Grid3X3,
+  Bell, Building2, ChevronLeft, ChevronRight, Grid3X3, RadioTower,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { authService } from "@/lib/services";
@@ -34,6 +34,7 @@ const navItems = [
 
 const adminNavItems = [
   { href: "/network-scan", tKey: "nav.scan", icon: Radar },
+  { href: "/collectors", tKey: "nav.collectors", icon: RadioTower },
 ];
 
 const menuItems = [

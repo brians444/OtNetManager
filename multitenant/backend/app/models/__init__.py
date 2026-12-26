@@ -9,6 +9,7 @@ from .audit_log import AuditLog
 from .monitoring import (
   DeviceStatusHistory, MonitoringConfig, AlertConfig, Alert
 )
+from .collector import Collector
 from .device_note import DeviceNote
 from .webhook import WebhookConfig
 from .instalacion_template import InstalacionTemplate, InstalacionTemplateItem
@@ -20,6 +21,7 @@ __all__ = [
   "Permission", "Role", "role_permissions", "user_roles",
   "AuditLog",
   "DeviceStatusHistory", "MonitoringConfig", "AlertConfig", "Alert",
+  "Collector",
   "DeviceNote",
   "WebhookConfig",
   "InstalacionTemplate", "InstalacionTemplateItem",

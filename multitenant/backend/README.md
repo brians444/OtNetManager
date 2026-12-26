@@ -34,6 +34,29 @@ página **Empresas** crea otras y suma usuarios existentes a varias.
 
 No hay migración desde una base de la versión de una sola empresa.
 
+## Colectores
+
+Hacen los pings desde cada planta (ver `../collector/README.md`) y se dan de alta
+en la página **Colectores**. Exigen HTTPS:
+
+```bash
+python generate_cert.py     # ssl/server.key y ssl/server.crt
+uvicorn app.main:app --host 0.0.0.0 --port 8006 \
+  --ssl-keyfile ssl/server.key --ssl-certfile ssl/server.crt
+```
+
+Completar también `ssl_keyfile` y `ssl_certfile` en `config.yaml`: de ahí sale la
+huella que va en el código de alta. **Conservar `server.key`**: los colectores
+reconocen al servidor por esa clave. Renovar el certificado con la misma clave
+no los afecta; con otra, hay que darlos de alta de nuevo. Las conexiones van a
+`/collector/ws`, en el mismo puerto; usar un solo proceso de uvicorn.
+
+- Una ubicación con colector dado de alta deja de medirse desde el servidor,
+  aunque el colector esté desconectado. Las demás las mide el servidor, salvo
+  con `collectors.server_ping: false`.
+- En esas ubicaciones el ping y el escaneo a pedido responden 409: todavía no
+  pasan por el colector.
+
 ## Cómo se aísla
 
 - Cada tabla con datos de una empresa tiene `tenant_id` y una política de Row
@@ -69,3 +92,10 @@ python -m pytest
 
 Levantan un PostgreSQL temporal y lo borran al terminar. Usan los binarios
 instalados; si no los encuentran, indicar la carpeta en `PG_BIN`.
+
+`test_collector_e2e.py` prueba un corte de red con el colector real y se saltea si
+no se indica el ejecutable. Con `E2E_CUT_SECONDS=600` el corte dura 10 minutos:
+
+```bash
+COLLECTOR_BIN=../collector/target/release/collector python -m pytest -s tests/test_collector_e2e.py
+```

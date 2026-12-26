@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
 
+from ..core.collectors import ensure_server_can_ping
 from ..core.database import get_db
 from ..core.deps import get_current_admin_user, get_current_active_user
 from ..crud.crud import get_interface_by_ip, get_subnet
@@ -26,6 +27,8 @@ def scan_subnet(
   db_subnet = get_subnet(db, subnet_id=subnet_id)
   if db_subnet is None:
     raise HTTPException(status_code=404, detail="Subnet not found")
+
+  ensure_server_can_ping(db, db_subnet.location_id)
 
   all_ips = get_all_ips_in_subnet(db_subnet.subnet)
   used_ips = get_used_ips_in_subnet(db, subnet_id)

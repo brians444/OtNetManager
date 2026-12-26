@@ -1,0 +1,136 @@
+//! Mensajes con el servidor (JSON sobre WebSocket). La otra punta está en
+//! `backend/app/api/collector_ws.py`.
+
+use serde::{Deserialize, Serialize};
+
+pub const RUTA: &str = "/collector/ws";
+const CONTEXTO_ALTA: &[u8] = b"ipcontroller-collector-enroll-v1\0";
+const CONTEXTO_INGRESO: &[u8] = b"ipcontroller-collector-auth-v1\0";
+
+/// Códigos de cierre del servidor.
+pub const CIERRE_MENSAJE_INVALIDO: u16 = 4000;
+pub const CIERRE_NO_AUTORIZADO: u16 = 4001;
+pub const CIERRE_REEMPLAZADO: u16 = 4009;
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum DelServidor {
+    Challenge { nonce: String },
+    Enrolled { collector_id: u32, name: String },
+    Welcome { server_time: i64 },
+    Config(Config),
+    Alive { server_time: i64 },
+    Ack { batch: String },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Config {
+    pub interval_seconds: u32,
+    pub timeout_seconds: u32,
+    pub attempts: u32,
+    pub targets: Vec<Destino>,
+}
+
+/// Interfaz a medir.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Destino {
+    pub id: u32,
+    pub ip: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum DelColector<'a> {
+    Enroll {
+        tenant_id: u32,
+        secret: String,
+        public_key: String,
+        signature: String,
+        version: &'a str,
+        platform: &'a str,
+    },
+    Auth {
+        tenant_id: u32,
+        collector_id: u32,
+        signature: String,
+        version: &'a str,
+        platform: &'a str,
+    },
+    Alive,
+    Results {
+        batch: &'a str,
+        /// Milisegundos desde 1970 (UTC), según el reloj del servidor.
+        measured_at: i64,
+        /// Interfaz y latencia en ms; `None` si no contestó.
+        results: &'a [(u32, Option<f64>)],
+        denied: usize,
+        error: Option<&'a str>,
+    },
+}
+
+impl DelColector<'_> {
+    pub fn a_json(&self) -> String {
+        serde_json::to_string(self).expect("los mensajes siempre se pueden serializar")
+    }
+}
+
+/// Lo que se firma. Incluye la huella del servidor: la firma no sirve en otro.
+pub fn firma_alta(huella: &[u8], nonce: &[u8], secreto: &[u8]) -> Vec<u8> {
+    [CONTEXTO_ALTA, huella, nonce, secreto].concat()
+}
+
+pub fn firma_ingreso(huella: &[u8], nonce: &[u8]) -> Vec<u8> {
+    [CONTEXTO_INGRESO, huella, nonce].concat()
+}
+
+pub fn a_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn de_hex(texto: &str) -> Option<Vec<u8>> {
+    if !texto.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let (pares, resto) = texto.as_bytes().as_chunks::<2>();
+    if !resto.is_empty() {
+        return None;
+    }
+    pares
+        .iter()
+        .map(|par| u8::from_str_radix(std::str::from_utf8(par).ok()?, 16).ok())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_ida_y_vuelta() {
+        assert_eq!(de_hex(&a_hex(&[0, 10, 255])), Some(vec![0, 10, 255]));
+        for malo in ["0", "0g", "ñ1", "+1"] {
+            assert_eq!(de_hex(malo), None, "{malo}");
+        }
+    }
+
+    #[test]
+    fn formato_de_los_mensajes() {
+        let resultados = DelColector::Results {
+            batch: "b",
+            measured_at: 5,
+            results: &[(1, Some(1.5)), (2, None)],
+            denied: 0,
+            error: None,
+        };
+        assert_eq!(
+            resultados.a_json(),
+            r#"{"type":"results","batch":"b","measured_at":5,"results":[[1,1.5],[2,null]],"denied":0,"error":null}"#
+        );
+        assert_eq!(DelColector::Alive.a_json(), r#"{"type":"alive"}"#);
+        let config = r#"{"type":"config","interval_seconds":60,"timeout_seconds":5,"attempts":3,"targets":[{"id":1,"ip":"10.0.0.5"}]}"#;
+        assert!(matches!(
+            serde_json::from_str(config),
+            Ok(DelServidor::Config(Config { targets, .. })) if targets[0].id == 1
+        ));
+    }
+}

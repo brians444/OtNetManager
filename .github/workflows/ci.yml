@@ -91,8 +91,17 @@ jobs:
       - name: Instalar dependencias
         run: pip install -r requirements.txt -c constraints.txt
 
+      # Para la prueba de punta a punta, que corta la red entre los dos
+      - name: Compilar el colector
+        working-directory: multitenant/collector
+        run: |
+          cargo build --locked
+          sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+
       # Los tests levantan su propio PostgreSQL con los binarios de la imagen
       - name: pytest
+        env:
+          COLLECTOR_BIN: ${{ github.workspace }}/multitenant/collector/target/debug/collector
         run: python -m pytest -q -p no:warnings
 
   multitenant-frontend:

@@ -1,14 +1,12 @@
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
-from sqlalchemy.orm import Session
 import json
 import re
 from typing import Optional, Tuple
 
-from ..core.database import SessionLocal
 from ..core.security import decode_token
-from ..core.tenancy import set_context
+from ..core.tenancy import tenant_session
 from ..models.audit_log import AuditLog
 from ..models.user import User, Device
 
@@ -22,6 +20,8 @@ RESOURCE_PATTERNS = [
   (r"/api/auth/register", "user"),
   (r"/api/platform/tenants/(\d+)", "tenant"),
   (r"/api/platform/tenants", "tenant"),
+  (r"/api/collectors/(\d+)", "collector"),
+  (r"/api/collectors", "collector"),
   (r"/api/asset-types/(\d+)", "asset_type"),
   (r"/api/asset-types", "asset_type"),
   (r"/api/network-levels/(\d+)", "network_level"),
@@ -50,11 +50,6 @@ def get_resource_info(path: str, method: str) -> Tuple[Optional[str], Optional[i
       resource_id = int(match.group(1)) if match.groups() else None
       return resource_type, resource_id
   return None, None
-
-def tenant_session(tenant_id: Optional[int]) -> Session:
-  db = SessionLocal()
-  set_context(db, tenant_id=tenant_id)
-  return db
 
 def extract_user_from_token(
   auth_header: Optional[str]

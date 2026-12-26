@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 import app.core.scheduler as scheduler_module
+from app.core import alerting
 from tests.conftest import TENANT
 from app.models.monitoring import (
   Alert, AlertConfig, DeviceStatusHistory, MonitoringConfig,
@@ -270,12 +271,12 @@ def test_select_alert_config_prefers_interface_specific(
     db_session.add(cfg)
     db_session.commit()
 
-  assert scheduler_module.select_alert_config(db_session, plc.id).name == "Especifica"
-  assert scheduler_module.select_alert_config(db_session, other.id).name == "Global"
+  assert alerting.select_alert_config(db_session, plc.id).name == "Especifica"
+  assert alerting.select_alert_config(db_session, other.id).name == "Global"
 
   specific.enabled = False
   db_session.commit()
-  assert scheduler_module.select_alert_config(db_session, plc.id).name == "Global"
+  assert alerting.select_alert_config(db_session, plc.id).name == "Global"
 
 
 def test_select_alert_config_does_not_depend_on_null_ordering(db_session):
@@ -299,7 +300,7 @@ def test_select_alert_config_does_not_depend_on_null_ordering(db_session):
   original_query = db_session.query
   db_session.query = lambda *a: Capture(original_query(*a))
   try:
-    scheduler_module.select_alert_config(db_session, 1)
+    alerting.select_alert_config(db_session, 1)
   finally:
     db_session.query = original_query
 
