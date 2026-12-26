@@ -5,6 +5,7 @@ hilos: ask_ping es el puente entre los dos."""
 import asyncio
 import itertools
 import math
+from datetime import timedelta
 from typing import Optional
 
 from fastapi import WebSocket
@@ -24,8 +25,17 @@ class Link:
   def __init__(self, websocket: WebSocket) -> None:
     self.websocket = websocket
     self.loop = asyncio.get_running_loop()
+    self._last_heard = self.loop.time()
     self._ids = itertools.count(1)
     self._pending: dict[int, asyncio.Future] = {}
+
+  def heard(self) -> None:
+    self._last_heard = self.loop.time()
+
+  def silent_for(self) -> timedelta:
+    """Desde lo ultimo recibido. Que se le pueda enviar no prueba que este: con
+    un cable cortado la conexion sigue abierta un rato."""
+    return timedelta(seconds=self.loop.time() - self._last_heard)
 
   async def ping(self, ips: list[str], timeout: int, attempts: int):
     request_id = next(self._ids)

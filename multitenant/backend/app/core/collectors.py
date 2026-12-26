@@ -252,8 +252,10 @@ def targets_of(db: Session, coverage: Coverage, collector: Collector) -> list[De
   ]
 
 
-def heartbeat_and_config(identity: Identity) -> Optional[str]:
-  """Anota que el colector esta conectado y devuelve su configuracion en JSON.
+def heartbeat_and_config(
+  identity: Identity, silent_for: timedelta = timedelta(0)
+) -> Optional[str]:
+  """Anota cuando dio su ultima senal el colector y devuelve su configuracion en JSON.
   None si fue eliminado, cambio su clave o se desactivo el tenant."""
   db = _active_tenant_session(identity.tenant_id)
   if db is None:
@@ -262,7 +264,7 @@ def heartbeat_and_config(identity: Identity) -> Optional[str]:
     collector = db.get(Collector, identity.collector_id)
     if collector is None or collector.public_key is None:
       return None
-    collector.last_seen_at = datetime.utcnow()
+    collector.last_seen_at = datetime.utcnow() - silent_for
     db.flush()
     config = db.query(MonitoringConfig).first()
     targets = []

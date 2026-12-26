@@ -157,10 +157,11 @@ async def _serve(link: Link, identity: collectors.Identity) -> None:
   logger.info("Colector %s conectado", identity.name)
 
   await websocket.send_json({"type": "welcome", "server_time": _now_ms()})
-  heartbeat = asyncio.create_task(_heartbeat(websocket, identity))
+  heartbeat = asyncio.create_task(_heartbeat(link, identity))
   try:
     while True:
       text = await asyncio.wait_for(_receive(websocket), SILENCE_TIMEOUT)
+      link.heard()
       message = json.loads(text)
       kind = message.get("type") if isinstance(message, dict) else None
       if kind == "alive":
@@ -181,14 +182,16 @@ async def _receive(websocket: WebSocket) -> str:
   return text
 
 
-async def _heartbeat(websocket: WebSocket, identity: collectors.Identity) -> None:
+async def _heartbeat(link: Link, identity: collectors.Identity) -> None:
   """Manda la configuracion cuando cambia. Se consulta en cada latido en lugar
   de avisar desde cada endpoint que toca dispositivos: no hay forma de que uno
   se olvide."""
+  websocket = link.websocket
   sent = None
   while True:
     try:
-      config = await run_in_threadpool(collectors.heartbeat_and_config, identity)
+      config = await run_in_threadpool(
+        collectors.heartbeat_and_config, identity, link.silent_for())
     except Exception:
       logger.exception("Colector %s: no se pudo leer su configuracion", identity.name)
       config = sent  # la base no responde: se reintenta en el proximo latido

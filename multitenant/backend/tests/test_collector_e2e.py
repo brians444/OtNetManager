@@ -58,16 +58,21 @@ class Network:
           destination.sendall(data)
     except OSError:
       pass
-    source.close()
-    destination.close()
+    # Con close() solo, en Linux la otra punta no se entera mientras el otro
+    # hilo siga leyendo del mismo socket
+    self._shut(source, destination)
 
-  def cut(self) -> None:
-    self.down = True
-    for s in self._sockets:
+  @staticmethod
+  def _shut(*sockets: socket.socket) -> None:
+    for s in sockets:
       try:
         s.shutdown(socket.SHUT_RDWR)
       except OSError:
         pass
+
+  def cut(self) -> None:
+    self.down = True
+    self._shut(*self._sockets)
     self._sockets.clear()
 
   def restore(self) -> None:

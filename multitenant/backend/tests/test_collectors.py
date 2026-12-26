@@ -10,7 +10,7 @@ from starlette.websockets import WebSocketDisconnect
 
 import app.core.scheduler as scheduler_module
 from app.api import collector_ws
-from app.core import collectors
+from app.core import collectors, coverage
 from app.core.alerting import update_alerts
 from app.core.config import settings
 from app.core.provisioning import create_tenant
@@ -261,6 +261,24 @@ def test_config_has_only_its_location_and_follows_changes(
       while True:
         ws.receive_json()
     assert exc.value.code == 4001
+
+
+def test_silent_collector_is_not_seen_as_connected(client, admin_headers, collector, monkeypatch):
+  """Cable cortado: la conexion sigue abierta, pero ya no contesta."""
+  monkeypatch.setattr(collector_ws, "HEARTBEAT", 0.05)
+  monkeypatch.setattr(coverage, "CONNECTED_WITHIN", timedelta(seconds=0.6))
+
+  def status():
+    return client.get("/api/collectors", headers=admin_headers).json()[0]["status"]
+  with client.websocket_connect("/collector/ws") as ws:
+    collector.auth(ws)
+    for _ in range(20):  # contesta por mas tiempo que el limite
+      ws.receive_json()
+      ws.send_json({"type": "alive"})
+    assert status() == "connected"
+    for _ in range(20):
+      ws.receive_json()
+    assert status() == "disconnected"
 
 
 def test_new_connection_replaces_previous(client, collector):
