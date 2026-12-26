@@ -1,6 +1,8 @@
 //! Conexión con el servidor: alta, ingreso y envío de mediciones.
 
 use std::io::ErrorKind;
+use std::sync::mpsc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
@@ -8,13 +10,16 @@ use tungstenite::{Error as WsError, Message, WebSocket};
 
 use crate::carpeta::Identidad;
 use crate::codigo::Codigo;
-use crate::protocolo::{self, Config, DelColector, DelServidor, a_hex, de_hex};
+use crate::medidor;
+use crate::ping;
+use crate::protocolo::{self, Config, DelColector, DelServidor, Destino, a_hex, de_hex};
+use crate::redes::Redes;
 use crate::tls::{self, Canal, Huella};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Cada cuánto se mira si hay algo nuevo para enviar.
-const PAUSA: Duration = Duration::from_millis(500);
+const PAUSA: Duration = Duration::from_millis(200);
 /// El servidor manda algo cada 15 s: pasado esto, la conexión está muerta.
 const SILENCIO: Duration = Duration::from_secs(60);
 
@@ -188,10 +193,30 @@ pub trait Colector {
     fn rechazada(&self, id: &str);
 }
 
+/// Pings a pedido a la vez. Cada uno corre en su hilo para no frenar la conexión.
+const PEDIDOS_A_LA_VEZ: usize = 8;
+
+/// Hace el ping pedido y devuelve la respuesta a enviar. Valen las mismas redes
+/// permitidas que para la medición periódica.
+fn responder_ping(id: u64, config: &Config, redes: &Redes) -> String {
+    let ronda = medidor::medir(config, redes, &ping::ping);
+    DelColector::PingResult {
+        id,
+        results: &ronda.resultados,
+        error: ronda.error.as_deref(),
+    }
+    .a_json()
+}
+
 /// Conecta y atiende hasta que se corte. `conectado` se llama al ingresar.
-pub fn atender(identidad: &Identidad, colector: &impl Colector, conectado: impl FnOnce()) -> Fallo {
+pub fn atender(
+    identidad: &Identidad,
+    redes: &Redes,
+    colector: &impl Colector,
+    conectado: impl FnOnce(),
+) -> Fallo {
     let mut enviada = None;
-    let fallo = match atender_hasta_fallar(identidad, colector, conectado, &mut enviada) {
+    let fallo = match atender_hasta_fallar(identidad, redes, colector, conectado, &mut enviada) {
         Ok(nunca) => match nunca {},
         Err(fallo) => fallo,
     };
@@ -203,6 +228,7 @@ pub fn atender(identidad: &Identidad, colector: &impl Colector, conectado: impl 
 
 fn atender_hasta_fallar(
     identidad: &Identidad,
+    redes: &Redes,
     colector: &impl Colector,
     conectado: impl FnOnce(),
     enviada: &mut Option<String>,
@@ -233,7 +259,13 @@ fn atender_hasta_fallar(
     tcp.set_read_timeout(Some(PAUSA))
         .map_err(|e| e.to_string())?;
 
+    let (respuesta_lista, respuestas) = mpsc::channel();
+    let mut en_curso = 0;
     loop {
+        for respuesta in respuestas.try_iter() {
+            en_curso -= 1;
+            socket.enviar(respuesta)?;
+        }
         // De a una: la siguiente sale cuando el servidor confirma que la guardó.
         if enviada.is_none()
             && let Some((id, mensaje)) = colector.pendiente()
@@ -242,7 +274,36 @@ fn atender_hasta_fallar(
             socket.enviar(mensaje)?;
         }
         match socket.recibir()? {
-            None => {}
+            None | Some(DelServidor::Desconocido) => {}
+            Some(DelServidor::Ping { id, .. }) if en_curso == PEDIDOS_A_LA_VEZ => {
+                socket.enviar(
+                    DelColector::PingResult {
+                        id,
+                        results: &[],
+                        error: Some("está ocupado con otros pedidos, probar en un rato"),
+                    }
+                    .a_json(),
+                )?;
+            }
+            Some(DelServidor::Ping {
+                id,
+                ips,
+                timeout_seconds,
+                attempts,
+            }) => {
+                en_curso += 1;
+                let config = Config {
+                    interval_seconds: 0,
+                    timeout_seconds,
+                    attempts,
+                    targets: (0..).zip(ips).map(|(id, ip)| Destino { id, ip }).collect(),
+                };
+                let (redes, respuesta_lista) = (redes.clone(), respuesta_lista.clone());
+                thread::spawn(move || {
+                    // Falla solo si mientras tanto se cortó la conexión.
+                    let _ = respuesta_lista.send(responder_ping(id, &config, &redes));
+                });
+            }
             Some(DelServidor::Config(config)) => {
                 colector.nueva_config(config);
                 socket.enviar(DelColector::Alive.a_json())?;

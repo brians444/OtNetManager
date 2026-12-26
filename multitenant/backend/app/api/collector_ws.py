@@ -6,6 +6,7 @@
   servidor -> config {...}  al empezar y cuando cambia
   servidor -> alive {server_time}  cada HEARTBEAT; el colector contesta igual
   colector -> results {...} y el servidor contesta ack {batch}
+  servidor -> ping {id, ips} a pedido; el colector contesta ping_result {id, results}
 """
 import asyncio
 import json
@@ -19,6 +20,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
 
 from ..core import collectors
+from ..core.collector_link import Link, links
 from ..core.scheduler import _broadcast_sync
 
 router = APIRouter()
@@ -69,18 +71,24 @@ class Results(BaseModel):
   error: Optional[str] = None
 
 
-# Conexion vigente de cada colector: una nueva reemplaza a la anterior
-_connections: dict[int, WebSocket] = {}
+class PingAnswer(BaseModel):
+  type: Literal["ping_result"]
+  id: int
+  # Posicion en la lista pedida y latencia, null si no contesto. Lo que no se
+  # pudo medir no viene
+  results: list[tuple[int, Optional[Annotated[float, Field(ge=0, allow_inf_nan=False)]]]]
+  error: Optional[str] = None
 
 
 @router.websocket("/collector/ws")
 async def collector_endpoint(websocket: WebSocket) -> None:
   await websocket.accept()
   identity = None
+  link = Link(websocket)
   try:
     identity = await asyncio.wait_for(_handshake(websocket), HANDSHAKE_TIMEOUT)
     if identity is not None:
-      await _serve(websocket, identity)
+      await _serve(link, identity)
   except (asyncio.TimeoutError, WebSocketDisconnect):
     pass
   except (ValidationError, ValueError) as e:
@@ -93,8 +101,9 @@ async def collector_endpoint(websocket: WebSocket) -> None:
     # Sin confirmar la ronda: el colector se reconecta y la vuelve a mandar
     logger.exception("Colector %s: conexion interrumpida", identity and identity.name)
   finally:
-    if identity is not None and _connections.get(identity.collector_id) is websocket:
-      del _connections[identity.collector_id]
+    link.closed()
+    if identity is not None and links.get(identity.collector_id) is link:
+      del links[identity.collector_id]
       logger.info("Colector %s desconectado", identity.name)
     await _close(websocket, 1000, "")
 
@@ -139,20 +148,27 @@ async def _handshake(websocket: WebSocket) -> Optional[collectors.Identity]:
   return identity
 
 
-async def _serve(websocket: WebSocket, identity: collectors.Identity) -> None:
-  previous = _connections.get(identity.collector_id)
-  _connections[identity.collector_id] = websocket
+async def _serve(link: Link, identity: collectors.Identity) -> None:
+  websocket = link.websocket
+  previous = links.get(identity.collector_id)
+  links[identity.collector_id] = link
   if previous is not None:
-    await _close(previous, CLOSE_REPLACED, "Se conecto otro equipo con la misma identidad")
+    await _close(previous.websocket, CLOSE_REPLACED, "Se conecto otro equipo con la misma identidad")
   logger.info("Colector %s conectado", identity.name)
 
   await websocket.send_json({"type": "welcome", "server_time": _now_ms()})
-  heartbeat = asyncio.create_task(_heartbeat(websocket, identity))
+  heartbeat = asyncio.create_task(_heartbeat(link, identity))
   try:
     while True:
       text = await asyncio.wait_for(_receive(websocket), SILENCE_TIMEOUT)
+      link.heard()
       message = json.loads(text)
-      if isinstance(message, dict) and message.get("type") == "alive":
+      kind = message.get("type") if isinstance(message, dict) else None
+      if kind == "alive":
+        continue
+      if kind == "ping_result":
+        answer = PingAnswer.model_validate(message)
+        link.answered(answer.id, answer)
         continue
       await _store(websocket, identity, Results.model_validate(message))
   finally:
@@ -166,14 +182,16 @@ async def _receive(websocket: WebSocket) -> str:
   return text
 
 
-async def _heartbeat(websocket: WebSocket, identity: collectors.Identity) -> None:
+async def _heartbeat(link: Link, identity: collectors.Identity) -> None:
   """Manda la configuracion cuando cambia. Se consulta en cada latido en lugar
   de avisar desde cada endpoint que toca dispositivos: no hay forma de que uno
   se olvide."""
+  websocket = link.websocket
   sent = None
   while True:
     try:
-      config = await run_in_threadpool(collectors.heartbeat_and_config, identity)
+      config = await run_in_threadpool(
+        collectors.heartbeat_and_config, identity, link.silent_for())
     except Exception:
       logger.exception("Colector %s: no se pudo leer su configuracion", identity.name)
       config = sent  # la base no responde: se reintenta en el proximo latido

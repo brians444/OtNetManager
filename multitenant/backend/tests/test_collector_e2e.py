@@ -58,16 +58,21 @@ class Network:
           destination.sendall(data)
     except OSError:
       pass
-    source.close()
-    destination.close()
+    # Con close() solo, en Linux la otra punta no se entera mientras el otro
+    # hilo siga leyendo del mismo socket
+    self._shut(source, destination)
 
-  def cut(self) -> None:
-    self.down = True
-    for s in self._sockets:
+  @staticmethod
+  def _shut(*sockets: socket.socket) -> None:
+    for s in sockets:
       try:
         s.shutdown(socket.SHUT_RDWR)
       except OSError:
         pass
+
+  def cut(self) -> None:
+    self.down = True
+    self._shut(*self._sockets)
     self._sockets.clear()
 
   def restore(self) -> None:
@@ -98,11 +103,12 @@ def network(tmp_path):
       cwd=BACKEND, stdout=log, stderr=log,
     )
   proxy = Network(port)
+  proxy.api = f"https://127.0.0.1:{port}"
 
   def healthy() -> bool:
     assert server.poll() is None, (tmp_path / "server.log").read_text(errors="replace")
     try:
-      return httpx.get(f"https://127.0.0.1:{port}/api/health", verify=False).is_success
+      return httpx.get(f"{proxy.api}/api/health", verify=False).is_success
     except httpx.TransportError:
       return False
   try:
@@ -185,3 +191,59 @@ def test_nothing_is_lost_when_the_network_goes_down(
   assert {(h.interface_id, h.status) for h in history} == {(measured, "online")}
   assert db_session.query(Alert).count() == 0
   assert db_session.query(Collector).one().denied_count == 1
+
+
+def test_backup_takes_over_and_answers_pings(
+  client, admin_headers, db_session, location_factory, device_factory, interface_factory,
+  subnet_factory, network, tmp_path,
+):
+  db_session.add(MonitoringConfig(
+    enabled=True, ping_interval_seconds=1, ping_timeout_seconds=1, ping_count=1))
+  db_session.commit()
+  location = location_factory(name="Planta").id
+  subnet = subnet_factory(name="Local", cidr="127.0.0.0/30", location_id=location).id
+  device = device_factory(name="PLC", location_id=location).id
+  measured = interface_factory(device, name="a", ip_address="127.0.0.1", subnet_id=subnet).id
+  outside = interface_factory(device, name="b", ip_address="198.51.100.1").id
+  running, ids = {}, {}
+
+  def newest() -> tuple:
+    db_session.rollback()
+    row = db_session.query(DeviceStatusHistory).filter_by(interface_id=measured).order_by(
+      DeviceStatusHistory.checked_at.desc()).first()
+    return row and row.collector_id
+
+  def post(url: str) -> httpx.Response:
+    return httpx.post(network.api + url, headers=admin_headers, verify=False, timeout=30)
+  try:
+    for name, coverage in (("principal", "location"), ("respaldo", "location_backup")):
+      created = client.post("/api/collectors", headers=admin_headers, json={
+        "name": name, "location_id": location, "coverage": coverage}).json()
+      ids[name], folder = created["id"], str(tmp_path / name)
+      subprocess.run(
+        [BINARY, "alta", f"127.0.0.1:{network.port}", "--codigo", created["enrollment_code"],
+         "--redes", "127.0.0.0/8", "--dir", folder], check=True, capture_output=True, timeout=30)
+      running[name] = subprocess.Popen(
+        [BINARY, "correr", "--dir", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+      wait_for(lambda: newest() == ids["principal"], 40, f"mide el principal ({name})")
+
+    # A pedido, con los dos conectados: contesta el principal
+    result = post(f"/api/monitoring/ping/{measured}")
+    assert result.status_code == 200 and result.json()["online"], result.text
+    response = post(f"/api/monitoring/ping/{outside}")
+    assert response.status_code == 409 and "redes permitidas" in response.json()["detail"]
+
+    running["principal"].kill()
+    running["principal"].wait()
+    time.sleep(1)
+    # Para no esperar los 90 s reales sin senales
+    db_session.rollback()
+    db_session.get(Collector, ids["principal"]).last_seen_at = datetime.utcnow() - timedelta(minutes=5)
+    db_session.commit()
+    wait_for(lambda: newest() == ids["respaldo"], 40, "mide el respaldo")
+    scan = post(f"/api/network/{subnet}/scan").json()
+    assert (scan["scanned_ips"], scan["results"][0]["online"]) == (2, True)
+  finally:
+    for process in running.values():
+      process.kill()
+      process.wait()

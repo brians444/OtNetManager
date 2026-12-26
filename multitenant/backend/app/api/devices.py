@@ -15,7 +15,7 @@ from ..schemas.schemas import (
 from ..crud.crud import get_devices, get_device, create_device, update_device, delete_device
 from ..crud import crud
 from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access, require_permission
-from ..core.collectors import ensure_server_can_ping, server_can_ping
+from ..core.collectors import ping_from, responsible_or_error
 from ..core.tenancy import encrypt_for_tenant, decrypt_for_tenant
 from ..models.user import Credential, DeviceInterface
 from ..models.audit_log import AuditLog
@@ -586,8 +586,12 @@ def ping_device(
   if not db_interface or not db_interface.ip_address:
     raise HTTPException(status_code=400, detail="Device has no IP address")
 
-  ensure_server_can_ping(db, db_device.location_id)
-  result = ping_host(db_interface.ip_address, timeout=2)
+  collector = responsible_or_error(
+    db, db_device.location_id, db_interface.subnet_id, db_interface.ip_address)
+  if collector is not None:
+    [result] = ping_from(db, collector, [db_interface.ip_address])
+  else:
+    result = ping_host(db_interface.ip_address, timeout=2)
 
   return DevicePingResult(
     device_id=db_device.id,
@@ -614,28 +618,41 @@ def ping_multiple_devices(
       if not primary:
         interfaces = crud.get_device_interfaces(db, device_id)
         primary = interfaces[0] if interfaces else None
-      # Si la mide un colector, el servidor no llega: se omite
-      if primary and primary.ip_address and server_can_ping(db, db_device.location_id):
+      if primary and primary.ip_address:
         devices_to_ping.append((db_device, primary))
 
-  if not devices_to_ping:
-    return []
-
-  ips = [iface.ip_address for _, iface in devices_to_ping]
-  ping_results = ping_multiple_hosts(ips, max_workers=20, timeout=2)
-
-  # Map ping results back to devices
-  ip_to_result = {r["ip"]: r for r in ping_results}
-  results = []
+  # Por quien los mide: dos plantas pueden repetir la misma IP
+  groups = {}
   for device, interface in devices_to_ping:
-    pr = ip_to_result.get(interface.ip_address, {})
-    results.append(DevicePingResult(
-      device_id=device.id,
-      device_name=device.name,
-      ip_address=interface.ip_address,
-      online=pr.get("online", False),
-      latency_ms=pr.get("latency_ms"),
-      error=pr.get("error")
-    ))
+    try:
+      collector = responsible_or_error(
+        db, device.location_id, interface.subnet_id, interface.ip_address)
+    except HTTPException:
+      continue  # nadie lo puede medir: se omite, no es lo mismo que caido
+    groups.setdefault(collector and collector.id, (collector, []))[1].append((device, interface))
+
+  results = []
+  for collector, members in groups.values():
+    ips = list(dict.fromkeys(interface.ip_address for _, interface in members))
+    if collector is None:
+      ping_results = ping_multiple_hosts(ips, max_workers=20, timeout=2)
+    else:
+      try:
+        ping_results = ping_from(db, collector, ips)
+      except HTTPException:
+        continue
+    ip_to_result = {r["ip"]: r for r in ping_results}
+    for device, interface in members:
+      pr = ip_to_result.get(interface.ip_address)
+      if pr is None:
+        continue
+      results.append(DevicePingResult(
+        device_id=device.id,
+        device_name=device.name,
+        ip_address=interface.ip_address,
+        online=pr["online"],
+        latency_ms=pr["latency_ms"],
+        error=pr["error"]
+      ))
 
   return results

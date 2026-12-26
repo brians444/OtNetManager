@@ -455,7 +455,9 @@
     "historyTitle": "Historial de Estado",
     "loadingHistory": "Cargando historial...",
     "uptime": "Uptime (últimas 24h)",
-    "noHistory": "No hay historial disponible"
+    "noHistory": "No hay historial disponible",
+    "measuredBy": "Medido por",
+    "server": "Servidor"
   },
   "alerts": {
     "title": "Alertas",
@@ -694,11 +696,24 @@
     "copy": "Copiar",
     "error": "No se pudo completar la operación",
     "denied": "{count} equipos fuera de sus redes permitidas",
-    "confirmDelete": "¿Eliminar {name}? Deja de medir en el acto y el servidor pasa a hacer los pings de su ubicación. El historial se conserva.",
+    "confirmDelete": "¿Eliminar {name}? Deja de medir en el acto. Sus equipos pasan a otro colector de la ubicación o, si era el único, al servidor. El historial se conserva.",
     "enrollTitle": "Alta de {name}",
     "enrollHelp": "Ejecutar en el equipo de la planta, como administrador. El código sirve una sola vez, vence en 1 hora y no se vuelve a mostrar. Si este colector ya funciona en otro equipo, sigue activo hasta que se use el código.",
     "networks": "Redes que puede medir",
     "networksHelp": "Separadas por comas. Se guardan en el colector: no se pueden ampliar desde el servidor.",
-    "enrolled": "Alta completa."
+    "enrolled": "Alta completa.",
+    "measures": "Mide",
+    "coverage_location": "Toda la ubicación",
+    "coverage_location_backup": "Respaldo de toda la ubicación",
+    "coverage_subnets": "Solo algunas subredes",
+    "help_location": "Mide todos los equipos que no tenga asignados otro colector.",
+    "help_location_backup": "Mide solo si el colector que corresponde lleva 90 segundos sin conexión. Tiene que llegar a las mismas redes.",
+    "help_subnets": "Para repartir el trabajo o cuando no llega a todas las redes. Como respaldo, mide una subred solo si su principal no está conectado.",
+    "main": "Principal",
+    "backup": "Respaldo",
+    "notMeasured": "No la mide",
+    "noSubnets": "Sin subredes: no mide nada",
+    "locationWithoutSubnets": "Elegir una ubicación con subredes cargadas.",
+    "targets": "{count} equipos ahora"
   }
 }

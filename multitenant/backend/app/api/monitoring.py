@@ -1,6 +1,6 @@
 """Monitoring API endpoints"""
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, desc
 from datetime import datetime, timedelta
 from typing import List
@@ -11,7 +11,8 @@ from ..core.deps import (
   get_current_user, get_current_admin_user, get_allowed_location_ids,
   scope_interfaces_query, ensure_location_access
 )
-from ..core.collectors import ensure_server_can_ping
+from ..core.collectors import ping_from, responsible_or_error
+from ..core.coverage import current_statuses
 from ..core.scheduler import ping_host, MIN_PING_INTERVAL_SECONDS
 from ..models.user import User, Device, DeviceInterface
 from ..models.monitoring import DeviceStatusHistory, MonitoringConfig
@@ -43,20 +44,17 @@ def get_monitoring_status(
   interfaces = query.filter(
     DeviceInterface.ip_address.isnot(None),
     DeviceInterface.ip_address != ""
-  ).all()
+  ).options(joinedload(DeviceInterface.device)).all()
 
+  current_by_id = current_statuses(db, interfaces)
   statuses = []
   online = 0
   offline = 0
   unknown = 0
 
   for iface in interfaces:
-    # Get latest status
-    latest = db.query(DeviceStatusHistory).filter(
-      DeviceStatusHistory.interface_id == iface.id
-    ).order_by(desc(DeviceStatusHistory.checked_at)).first()
-
-    status = latest.status if latest else "unknown"
+    current = current_by_id[iface.id]
+    status = current.status
     if status == "online":
       online += 1
     elif status == "offline":
@@ -72,8 +70,9 @@ def get_monitoring_status(
       interface_name=iface.name,
       ip_address=iface.ip_address,
       status=status,
-      last_check=latest.checked_at if latest else None,
-      latency_ms=latest.latency_ms if latest else None
+      last_check=current.last_check,
+      latency_ms=current.latency_ms,
+      measured_by=current.measured_by,
     ))
 
   return MonitoringStatusResponse(
@@ -138,21 +137,29 @@ def ping_interface(
   if not iface.ip_address:
     raise HTTPException(status_code=400, detail="Interface has no IP address")
 
-  ensure_server_can_ping(db, iface.device.location_id)
+  collector = responsible_or_error(
+    db, iface.device.location_id, iface.subnet_id, iface.ip_address)
 
   # Get monitoring config for timeout/count
   config = db.query(MonitoringConfig).first()
   timeout = config.ping_timeout_seconds if config else 5
   count = config.ping_count if config else 3
 
-  is_online, latency = ping_host(iface.ip_address, timeout=timeout, count=count)
+  if collector is not None:
+    collector_id = collector.id
+    [result] = ping_from(db, collector, [iface.ip_address], timeout=timeout, attempts=count)
+    is_online, latency = result["online"], result["latency_ms"]
+  else:
+    collector_id = None
+    is_online, latency = ping_host(iface.ip_address, timeout=timeout, count=count)
 
   # Record the result
   status = "online" if is_online else "offline"
   history = DeviceStatusHistory(
     interface_id=iface.id,
     status=status,
-    latency_ms=latency
+    latency_ms=latency,
+    collector_id=collector_id,
   )
   db.add(history)
   db.commit()

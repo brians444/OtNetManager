@@ -10,7 +10,7 @@ from starlette.websockets import WebSocketDisconnect
 
 import app.core.scheduler as scheduler_module
 from app.api import collector_ws
-from app.core import collectors
+from app.core import collectors, coverage
 from app.core.alerting import update_alerts
 from app.core.config import settings
 from app.core.provisioning import create_tenant
@@ -160,7 +160,6 @@ def test_management_is_admin_only_and_validates(client, admin_headers, regular_h
   assert client.delete(f"{url}/{created['id']}", headers=regular_headers).status_code == 403
   same = {"name": "Norte", "location_id": plant["location"]}
   assert client.post(url, headers=admin_headers, json=same).status_code == 400
-  assert client.post(url, headers=admin_headers, json={**same, "name": "Otro"}).status_code == 400
   assert client.post(
     url, headers=admin_headers, json={"name": "Otro", "location_id": 999}).status_code == 400
 
@@ -262,6 +261,24 @@ def test_config_has_only_its_location_and_follows_changes(
       while True:
         ws.receive_json()
     assert exc.value.code == 4001
+
+
+def test_silent_collector_is_not_seen_as_connected(client, admin_headers, collector, monkeypatch):
+  """Cable cortado: la conexion sigue abierta, pero ya no contesta."""
+  monkeypatch.setattr(collector_ws, "HEARTBEAT", 0.05)
+  monkeypatch.setattr(coverage, "CONNECTED_WITHIN", timedelta(seconds=0.6))
+
+  def status():
+    return client.get("/api/collectors", headers=admin_headers).json()[0]["status"]
+  with client.websocket_connect("/collector/ws") as ws:
+    collector.auth(ws)
+    for _ in range(20):  # contesta por mas tiempo que el limite
+      ws.receive_json()
+      ws.send_json({"type": "alive"})
+    assert status() == "connected"
+    for _ in range(20):
+      ws.receive_json()
+    assert status() == "disconnected"
 
 
 def test_new_connection_replaces_previous(client, collector):
@@ -396,17 +413,6 @@ def test_server_leaves_covered_locations_to_the_collector(
   scheduler_module.ping_tenant_devices(TENANT)
   assert pinged == ["10.0.0.6"]
 
-  for method, url in (
-    ("POST", f"/api/monitoring/ping/{plant['interface']}"), ("GET", f"/api/devices/{plant['device']}/ping"),
-  ):
-    response = client.request(method, url, headers=admin_headers)
-    assert response.status_code == 409 and "Norte" in response.json()["detail"]
-
-
-def test_scan_of_covered_location_is_rejected(client, admin_headers, collector, plant, subnet_factory):
-  subnet = subnet_factory(name="OT", cidr="10.0.0.0/30", location_id=plant["location"]).id
-  for url in (f"/api/network/{subnet}/scan", f"/api/subnets/{subnet}/ipam/ping"):
-    assert client.post(url, headers=admin_headers).status_code == 409
 
 
 def test_server_ping_can_be_disabled(monkeypatch):

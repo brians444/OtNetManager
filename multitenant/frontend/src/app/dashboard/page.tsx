@@ -389,7 +389,7 @@ export default function DashboardPage() {
                     <div className="flex-1 min-w-0">
                       <p className="font-medium truncate">{alert.title}</p>
                       <p className="text-muted-foreground text-xs">
-                        {alert.device_name} - {alert.ip_address}
+                        {[alert.device_name, alert.ip_address].filter(Boolean).join(" - ")}
                       </p>
                     </div>
                     <Badge variant={alert.status === "active" ? "destructive" : alert.status === "acknowledged" ? "default" : "secondary"}>

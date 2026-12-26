@@ -394,17 +394,23 @@ export default function AlertsPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <Label className="text-muted-foreground">Dispositivo</Label>
+                  <Label className="text-muted-foreground">
+                    {selectedAlert.collector_id ? t("audit.resourceLabels.collector") : "Dispositivo"}
+                  </Label>
                   <p>{selectedAlert.device_name}</p>
                 </div>
-                <div>
-                  <Label className="text-muted-foreground">Interfaz</Label>
-                  <p>{selectedAlert.interface_name}</p>
-                </div>
-                <div>
-                  <Label className="text-muted-foreground">IP</Label>
-                  <p className="font-mono">{selectedAlert.ip_address}</p>
-                </div>
+                {!selectedAlert.collector_id && (
+                  <>
+                    <div>
+                      <Label className="text-muted-foreground">Interfaz</Label>
+                      <p>{selectedAlert.interface_name}</p>
+                    </div>
+                    <div>
+                      <Label className="text-muted-foreground">IP</Label>
+                      <p className="font-mono">{selectedAlert.ip_address}</p>
+                    </div>
+                  </>
+                )}
                 <div>
                   <Label className="text-muted-foreground">Creada</Label>
                   <p>{format(new Date(selectedAlert.created_at), "dd/MM/yyyy HH:mm:ss")}</p>

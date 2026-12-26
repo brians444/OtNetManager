@@ -102,7 +102,11 @@ jobs:
       - name: pytest
         env:
           COLLECTOR_BIN: ${{ github.workspace }}/multitenant/collector/target/debug/collector
-        run: python -m pytest -q -p no:warnings
+        run: python -m pytest -q -p no:warnings --tb=short --junitxml=reporte.xml
+
+      - name: Mostrar los tests fallidos en el PR
+        if: failure() && hashFiles('multitenant/backend/reporte.xml') != ''
+        run: python ../../.github/anotar_fallas.py reporte.xml
 
   multitenant-frontend:
     name: Multi-tenant frontend (lint, tsc, build)

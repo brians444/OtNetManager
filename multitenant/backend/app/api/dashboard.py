@@ -1,7 +1,8 @@
 """Dashboard API endpoints"""
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, desc, or_, and_
+from collections import Counter
 from datetime import datetime, timedelta
 from typing import List
 
@@ -9,7 +10,8 @@ from ..core.database import get_db
 from ..core.deps import (
   get_current_user, get_allowed_location_ids, location_scope, scope_interfaces_query
 )
-from .alerts import scope_alerts_query
+from ..core.coverage import current_statuses
+from .alerts import alert_subject, scope_alerts_query
 from ..models.user import User, Device, Subnet, Location, DeviceInterface, AssetType
 from ..models.audit_log import AuditLog
 from ..utils.network import get_used_ips_by_subnet
@@ -65,30 +67,11 @@ def get_dashboard_stats(
   ).scalar() or 0
   total_vlans = db.query(func.count(Vlan.id)).scalar() or 0
 
-  # Get device status from latest status history
-  # Subquery to get the latest status for each interface
-  latest_status_subq = db.query(
-    DeviceStatusHistory.interface_id,
-    func.max(DeviceStatusHistory.checked_at).label('max_checked')
-  ).group_by(DeviceStatusHistory.interface_id).subquery()
-
-  latest_statuses = _scope_status_history(db.query(DeviceStatusHistory).join(
-    latest_status_subq,
-    (DeviceStatusHistory.interface_id == latest_status_subq.c.interface_id) &
-    (DeviceStatusHistory.checked_at == latest_status_subq.c.max_checked)
-  ), allowed_ids).all()
-
-  devices_online = sum(1 for s in latest_statuses if s.status == "online")
-  devices_offline = sum(1 for s in latest_statuses if s.status == "offline")
-
-  # Interfaces without status history are "unknown"
-  interfaces_with_ip = scope_interfaces_query(
-    db.query(func.count(DeviceInterface.id)), allowed_ids
-  ).filter(
+  interfaces = scope_interfaces_query(db.query(DeviceInterface), allowed_ids).filter(
     DeviceInterface.ip_address.isnot(None),
     DeviceInterface.ip_address != ""
-  ).scalar() or 0
-  devices_unknown = interfaces_with_ip - len(latest_statuses)
+  ).options(joinedload(DeviceInterface.device)).all()
+  by_status = Counter(s.status for s in current_statuses(db, interfaces).values())
 
   active_alerts = scope_alerts_query(db.query(func.count(Alert.id)), allowed_ids).filter(
     Alert.status == AlertStatus.ACTIVE.value
@@ -101,9 +84,9 @@ def get_dashboard_stats(
     total_users=total_users,
     total_switches=total_switches,
     total_vlans=total_vlans,
-    devices_online=devices_online,
-    devices_offline=devices_offline,
-    devices_unknown=devices_unknown,
+    devices_online=by_status["online"],
+    devices_offline=by_status["offline"],
+    devices_unknown=by_status["unknown"],
     active_alerts=active_alerts
   )
 
@@ -193,23 +176,20 @@ def get_device_status_summary(
     DeviceInterface.ip_address.isnot(None),
     DeviceInterface.ip_address != ""
   ).limit(limit).all()
+  current_by_id = current_statuses(db, interfaces)
 
   results = []
   for iface in interfaces:
-    # Get latest status
-    latest_status = db.query(DeviceStatusHistory).filter(
-      DeviceStatusHistory.interface_id == iface.id
-    ).order_by(desc(DeviceStatusHistory.checked_at)).first()
-
+    current = current_by_id[iface.id]
     results.append(DeviceStatusSummary(
       device_id=iface.device.id,
       device_name=iface.device.name,
       interface_id=iface.id,
       interface_name=iface.name,
       ip_address=iface.ip_address,
-      status=latest_status.status if latest_status else "unknown",
-      last_check=latest_status.checked_at if latest_status else None,
-      latency_ms=latest_status.latency_ms if latest_status else None
+      status=current.status,
+      last_check=current.last_check,
+      latency_ms=current.latency_ms
     ))
 
   return results
@@ -259,16 +239,12 @@ def get_alerts_summary(
 
   results = []
   for alert in alerts:
-    iface = alert.interface
-    device = iface.device if iface else None
     results.append(AlertSummary(
       id=alert.id,
       title=alert.title,
       severity=alert.severity,
       status=alert.status,
-      device_name=device.name if device else "Unknown",
-      interface_name=iface.name if iface else "Unknown",
-      ip_address=iface.ip_address if iface else "Unknown",
+      **alert_subject(alert),
       created_at=alert.created_at
     ))
 

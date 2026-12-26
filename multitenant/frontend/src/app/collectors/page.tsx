@@ -19,7 +19,7 @@ import { collectorServer, enrollCommand, locationNetworks } from "@/lib/collecto
 import { getApiUrl } from "@/lib/config";
 import { errorDetail } from "@/lib/errors";
 import { collectorService, locationService, subnetService } from "@/lib/services";
-import { Collector, CollectorWithCode } from "@/types";
+import { Collector, CollectorCoverage, CollectorWithCode } from "@/types";
 
 const STATUS_VARIANT = {
   connected: "default",
@@ -31,7 +31,16 @@ interface CollectorForm {
   id: number | null; // null: nuevo
   name: string;
   locationId: string;
+  coverage: CollectorCoverage;
+  subnets: Record<number, SubnetRole>;
 }
+
+type SubnetRole = "main" | "backup";
+
+const COVERAGES: CollectorCoverage[] = ["location", "location_backup", "subnets"];
+const EMPTY_FORM: CollectorForm = {
+  id: null, name: "", locationId: "", coverage: "location", subnets: {},
+};
 
 export default function CollectorsPage() {
   return (
@@ -57,12 +66,28 @@ function Collectors() {
     queryFn: () => locationService.getLocations(),
   });
 
+  const { data: subnets } = useQuery({
+    queryKey: ["subnets"],
+    queryFn: () => subnetService.getSubnets(),
+  });
+  const locationSubnets = (subnets ?? []).filter(
+    (s) => form?.locationId && s.location_id === Number(form.locationId),
+  );
+
   const onError = (error: unknown) => alert(errorDetail(error, t("collectors.error")));
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["collectors"] });
 
   const saveMutation = useMutation({
-    mutationFn: async ({ id, name, locationId }: CollectorForm) => {
-      const data = { name: name.trim(), location_id: Number(locationId) };
+    mutationFn: async ({ id, name, locationId, coverage, subnets: roles }: CollectorForm) => {
+      const data = {
+        name: name.trim(),
+        location_id: Number(locationId),
+        coverage,
+        subnets: Object.entries(roles).map(([subnetId, role]) => ({
+          subnet_id: Number(subnetId),
+          is_backup: role === "backup",
+        })),
+      };
       if (id === null) return collectorService.create(data);
       await collectorService.update(id, data);
       return null;
@@ -85,6 +110,21 @@ function Collectors() {
     onError,
   });
 
+  const setSubnetRole = (subnetId: number, role: SubnetRole | "") => {
+    if (!form) return;
+    const roles = { ...form.subnets };
+    if (role) roles[subnetId] = role;
+    else delete roles[subnetId];
+    setForm({ ...form, subnets: roles });
+  };
+
+  const coverageText = (collector: Collector) =>
+    collector.coverage === "subnets"
+      ? collector.subnets
+          .map((s) => (s.is_backup ? `${s.name} (${t("collectors.backup")})` : s.name))
+          .join(", ") || t("collectors.noSubnets")
+      : t(`collectors.coverage_${collector.coverage}`);
+
   const handleDelete = (collector: Collector) => {
     if (confirm(t("collectors.confirmDelete").replace("{name}", collector.name))) {
       deleteMutation.mutate(collector.id);
@@ -106,7 +146,7 @@ function Collectors() {
           <h1 className="text-3xl font-bold">{t("collectors.title")}</h1>
           <p className="text-muted-foreground">{t("collectors.subtitle")}</p>
         </div>
-        <Button onClick={() => setForm({ id: null, name: "", locationId: "" })}>
+        <Button onClick={() => setForm(EMPTY_FORM)}>
           <Plus className="mr-2 h-4 w-4" /> {t("collectors.add")}
         </Button>
       </div>
@@ -136,11 +176,54 @@ function Collectors() {
                 <Combobox
                   options={(locations ?? []).map((l) => ({ value: String(l.id), label: l.name }))}
                   value={form.locationId}
-                  onValueChange={(locationId) => setForm({ ...form, locationId })}
+                  onValueChange={(locationId) => setForm({ ...form, locationId, subnets: {} })}
                 />
               </div>
+              <div className="space-y-1 sm:col-span-2">
+                <Label htmlFor="coverage">{t("collectors.measures")}</Label>
+                <select
+                  id="coverage"
+                  className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                  value={form.coverage}
+                  onChange={(e) =>
+                    setForm({ ...form, coverage: e.target.value as CollectorCoverage, subnets: {} })
+                  }
+                >
+                  {COVERAGES.map((c) => (
+                    <option key={c} value={c}>{t(`collectors.coverage_${c}`)}</option>
+                  ))}
+                </select>
+                <p className="text-xs text-muted-foreground">{t(`collectors.help_${form.coverage}`)}</p>
+              </div>
+              {form.coverage === "subnets" && (
+                <div className="space-y-2 sm:col-span-2">
+                  {locationSubnets.length === 0 && (
+                    <p className="text-sm text-muted-foreground">{t("collectors.locationWithoutSubnets")}</p>
+                  )}
+                  {locationSubnets.map((subnet) => (
+                    <label key={subnet.id} className="flex items-center justify-between gap-4 text-sm">
+                      <span>{subnet.name} <span className="font-mono text-muted-foreground">{subnet.subnet}</span></span>
+                      <select
+                        className="h-9 rounded-md border bg-background px-2 text-sm"
+                        value={form.subnets[subnet.id] ?? ""}
+                        onChange={(e) => setSubnetRole(subnet.id, e.target.value as SubnetRole | "")}
+                      >
+                        <option value="">{t("collectors.notMeasured")}</option>
+                        <option value="main">{t("collectors.main")}</option>
+                        <option value="backup">{t("collectors.backup")}</option>
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              )}
               <div className="flex gap-2 sm:col-span-2">
-                <Button type="submit" disabled={saveMutation.isPending || !form.name.trim() || !form.locationId}>
+                <Button
+                  type="submit"
+                  disabled={
+                    saveMutation.isPending || !form.name.trim() || !form.locationId ||
+                    (form.coverage === "subnets" && Object.keys(form.subnets).length === 0)
+                  }
+                >
                   {t("collectors.save")}
                 </Button>
                 <Button type="button" variant="outline" onClick={() => setForm(null)}>
@@ -158,6 +241,7 @@ function Collectors() {
             <TableRow>
               <TableHead>{t("collectors.name")}</TableHead>
               <TableHead>{t("collectors.location")}</TableHead>
+              <TableHead>{t("collectors.measures")}</TableHead>
               <TableHead>{t("common.status")}</TableHead>
               <TableHead>{t("collectors.lastSeen")}</TableHead>
               <TableHead>{t("collectors.version")}</TableHead>
@@ -167,7 +251,7 @@ function Collectors() {
           <TableBody>
             {collectors?.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="text-center text-muted-foreground">
+                <TableCell colSpan={7} className="text-center text-muted-foreground">
                   {t("collectors.empty")}
                 </TableCell>
               </TableRow>
@@ -186,6 +270,12 @@ function Collectors() {
                   )}
                 </TableCell>
                 <TableCell>{collector.location_name ?? t("collectors.noLocation")}</TableCell>
+                <TableCell>
+                  {coverageText(collector)}
+                  <p className="text-xs text-muted-foreground">
+                    {t("collectors.targets").replace("{count}", String(collector.target_count))}
+                  </p>
+                </TableCell>
                 <TableCell>
                   <Badge variant={STATUS_VARIANT[collector.status]}>
                     {t(`collectors.${collector.status}`)}
@@ -212,6 +302,10 @@ function Collectors() {
                         id: collector.id,
                         name: collector.name,
                         locationId: String(collector.location_id ?? ""),
+                        coverage: collector.coverage,
+                        subnets: Object.fromEntries(
+                          collector.subnets.map((s) => [s.subnet_id, s.is_backup ? "backup" : "main"]),
+                        ),
                       })
                     }
                   >
@@ -252,7 +346,8 @@ function EnrollDialog({ collector, enrolled, onClose }: {
     queryKey: ["subnets"],
     queryFn: () => subnetService.getSubnets(),
   });
-  const networks = edited ?? locationNetworks(subnets ?? [], collector.location_id);
+  const assigned = collector.subnets.map((s) => s.cidr).join(",");
+  const networks = edited ?? (assigned || locationNetworks(subnets ?? [], collector.location_id));
   const server = collectorServer(getApiUrl(), window.location.hostname);
   const command = enrollCommand(server, collector.enrollment_code, networks);
 

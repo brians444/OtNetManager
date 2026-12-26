@@ -1,11 +1,14 @@
-"""Alertas de equipo caido, a partir de los chequeos ya guardados."""
+"""Alertas de equipo caido, a partir de los chequeos ya guardados, y de colector
+sin conexion."""
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from ..models.monitoring import Alert, AlertConfig, AlertStatus, DeviceStatusHistory
-from ..models.user import DeviceInterface
+from ..models.collector import Collector
+from ..models.monitoring import Alert, AlertConfig, AlertSeverity, AlertStatus, DeviceStatusHistory
+from ..models.user import Device, DeviceInterface
+from .coverage import Coverage, is_connected
 
 logger = logging.getLogger(__name__)
 
@@ -71,3 +74,52 @@ def _open_alert(db: Session, interface_id: int) -> bool:
   ))
   logger.warning("Alerta: interfaz %s sin respuesta", interface_id)
   return True
+
+
+NEVER_CONNECTED_AFTER = timedelta(minutes=10)
+
+
+def update_collector_alerts(db: Session) -> bool:
+  """Una alerta por colector sin conexion, en lugar de una por equipo: de los
+  equipos no se sabe nada. Se resuelve sola al volver. Devuelve si algo cambio."""
+  coverage = Coverage(db)
+  open_alerts: dict[int, list[Alert]] = {}
+  for alert in db.query(Alert).filter(
+    Alert.collector_id.isnot(None), Alert.status.in_(OPEN_ALERT_STATUSES)
+  ):
+    open_alerts.setdefault(alert.collector_id, []).append(alert)
+
+  changed = False
+  for collector in db.query(Collector).filter(
+    Collector.public_key.isnot(None), Collector.location_id.isnot(None)
+  ):
+    if is_connected(collector):
+      for alert in open_alerts.get(collector.id, []):
+        alert.status = AlertStatus.RESOLVED.value
+        alert.resolved_at = datetime.utcnow()
+        changed = True
+      continue
+    # Entre el alta y el primer arranque se le da un rato
+    just_enrolled = collector.last_seen_at is None and (
+      datetime.utcnow() - collector.enrolled_at < NEVER_CONNECTED_AFTER)
+    if collector.id in open_alerts or just_enrolled:
+      continue
+    unmeasured = 0
+    for interface in db.query(DeviceInterface).join(DeviceInterface.device).filter(
+      Device.location_id == collector.location_id, Device.monitoring_enabled.is_(True),
+      DeviceInterface.ip_address.isnot(None), DeviceInterface.ip_address != "",
+    ):
+      candidates = coverage.candidates_for(interface)
+      unmeasured += collector in candidates and not any(map(is_connected, candidates))
+    db.add(Alert(
+      collector_id=collector.id,
+      title=f"Collector Offline: {collector.name}",
+      message=(
+        f"{unmeasured} interfaces are not being measured." if unmeasured
+        else "Its interfaces are being measured by another collector."
+      ),
+      severity=(AlertSeverity.CRITICAL if unmeasured else AlertSeverity.WARNING).value,
+    ))
+    logger.warning("Alerta: colector %s sin conexion", collector.name)
+    changed = True
+  return changed

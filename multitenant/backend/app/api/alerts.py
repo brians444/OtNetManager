@@ -1,7 +1,7 @@
 """Alerts API endpoints"""
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import desc
+from sqlalchemy import and_, desc, or_
 from datetime import datetime
 from typing import List, Optional
 
@@ -9,9 +9,10 @@ from ..core.database import get_db
 from ..core.deps import (
   require_permission,
   get_current_user, get_current_admin_user, get_allowed_location_ids,
-  check_location_access, scope_interfaces_query, ensure_location_access
+  check_location_access, location_scope, ensure_location_access
 )
-from ..models.user import User, DeviceInterface
+from ..models.collector import Collector
+from ..models.user import User, Device, DeviceInterface
 from ..models.monitoring import Alert, AlertConfig, AlertStatus
 from ..schemas.monitoring import (
   AlertResponse, AlertConfigResponse, AlertConfigCreate, AlertConfigUpdate
@@ -24,14 +25,30 @@ def scope_alerts_query(query, allowed_ids):
   """Limita un query de Alert a las ubicaciones permitidas (None = todas)."""
   if allowed_ids is None:
     return query
-  return scope_interfaces_query(
-    query.join(DeviceInterface, Alert.interface_id == DeviceInterface.id), allowed_ids
-  )
+  return query.outerjoin(Alert.interface).outerjoin(DeviceInterface.device).outerjoin(
+    Alert.collector
+  ).filter(or_(
+    and_(Alert.interface_id.isnot(None), location_scope(Device.location_id, allowed_ids)),
+    and_(Alert.collector_id.isnot(None), location_scope(Collector.location_id, allowed_ids)),
+  ))
 
 
 def _alert_location_id(alert: Alert):
+  if alert.collector:
+    return alert.collector.location_id
   iface = alert.interface
   return iface.device.location_id if iface and iface.device else None
+
+
+def alert_subject(alert: Alert) -> dict:
+  """De que es la alerta: un equipo o un colector."""
+  if alert.collector:
+    return {"device_name": alert.collector.name, "interface_name": "", "ip_address": ""}
+  iface = alert.interface
+  return {
+    "device_name": iface.device.name, "interface_name": iface.name,
+    "ip_address": iface.ip_address or "",
+  }
 
 
 def _get_accessible_alert(db: Session, alert_id: int, current_user) -> Alert:
@@ -44,9 +61,6 @@ def _get_accessible_alert(db: Session, alert_id: int, current_user) -> Alert:
 
 def enrich_alert(alert: Alert, db: Session) -> AlertResponse:
   """Enrich alert with related entity names"""
-  iface = alert.interface
-  device = iface.device if iface else None
-
   acknowledger = None
   resolver = None
   if alert.acknowledged_by:
@@ -59,10 +73,9 @@ def enrich_alert(alert: Alert, db: Session) -> AlertResponse:
   return AlertResponse(
     id=alert.id,
     interface_id=alert.interface_id,
-    device_id=device.id if device else 0,
-    device_name=device.name if device else "Unknown",
-    interface_name=iface.name if iface else "Unknown",
-    ip_address=iface.ip_address if iface else "Unknown",
+    collector_id=alert.collector_id,
+    device_id=alert.interface.device_id if alert.interface else None,
+    **alert_subject(alert),
     title=alert.title,
     message=alert.message,
     severity=alert.severity,

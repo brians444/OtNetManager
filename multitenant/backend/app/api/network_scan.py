@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
 
-from ..core.collectors import ensure_server_can_ping
+from ..core.collectors import ping_from, responsible_or_error
 from ..core.database import get_db
 from ..core.deps import get_current_admin_user, get_current_active_user
 from ..crud.crud import get_interface_by_ip, get_subnet
@@ -28,7 +28,7 @@ def scan_subnet(
   if db_subnet is None:
     raise HTTPException(status_code=404, detail="Subnet not found")
 
-  ensure_server_can_ping(db, db_subnet.location_id)
+  collector = responsible_or_error(db, db_subnet.location_id, subnet_id)
 
   all_ips = get_all_ips_in_subnet(db_subnet.subnet)
   used_ips = get_used_ips_in_subnet(db, subnet_id)
@@ -43,7 +43,10 @@ def scan_subnet(
   ip_to_device = {iface.ip_address: device for iface, device in used_interfaces}
 
   # Ping all IPs
-  ping_results = ping_multiple_hosts(all_ips, max_workers=20, timeout=2)
+  if collector is not None:
+    ping_results = ping_from(db, collector, all_ips)
+  else:
+    ping_results = ping_multiple_hosts(all_ips, max_workers=20, timeout=2)
 
   results = []
   online_count = 0
@@ -78,7 +81,7 @@ def scan_subnet(
   return NetworkScanResponse(
     subnet_id=subnet_id,
     subnet_cidr=db_subnet.subnet,
-    scanned_ips=len(all_ips),
+    scanned_ips=len(ping_results),
     online_count=online_count,
     offline_count=offline_count,
     registered_count=registered_count,

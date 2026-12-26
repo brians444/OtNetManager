@@ -773,6 +773,7 @@ export interface InterfaceStatus {
   status: string;
   last_check: string | null;
   latency_ms: number | null;
+  measured_by: string | null; // colector; null: el servidor
 }
 
 export interface MonitoringStatusResponse {
@@ -819,8 +820,9 @@ export interface MonitoringConfigUpdate {
 // Alert Types
 export interface AlertResponse {
   id: number;
-  interface_id: number;
-  device_id: number;
+  interface_id: number | null; // null en las alertas de colector
+  collector_id: number | null;
+  device_id: number | null;
   device_name: string;
   interface_name: string;
   ip_address: string;
@@ -920,6 +922,13 @@ export interface IPAMResponse {
 }
 
 // Colectores: equipos en cada planta que hacen los pings
+export type CollectorCoverage = "location" | "location_backup" | "subnets";
+
+export interface AssignedSubnet {
+  subnet_id: number;
+  is_backup: boolean;
+}
+
 export interface Collector {
   id: number;
   name: string;
@@ -931,11 +940,16 @@ export interface Collector {
   platform: string | null;
   denied_count: number; // equipos fuera de las redes que tiene permitidas
   last_error: string | null;
+  coverage: CollectorCoverage;
+  subnets: (AssignedSubnet & { name: string; cidr: string })[];
+  target_count: number; // equipos que mide ahora
 }
 
 export interface CollectorInput {
   name: string;
   location_id: number;
+  coverage: CollectorCoverage;
+  subnets: AssignedSubnet[]; // solo con coverage "subnets"
 }
 
 export interface CollectorWithCode extends Collector {

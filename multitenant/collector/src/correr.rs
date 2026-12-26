@@ -64,7 +64,7 @@ pub fn correr(ruta: &Path) -> Result<(), String> {
             let mut espera = Duration::ZERO;
             loop {
                 let mut conecto = false;
-                let fallo = conexion::atender(&identidad, &&compartido, || {
+                let fallo = conexion::atender(&identidad, &redes, &&compartido, || {
                     registrar("Conectado");
                     conecto = true;
                 });

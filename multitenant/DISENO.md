@@ -1,8 +1,8 @@
 # Versión multi-tenant con colectores remotos: diseño
 
-Estado (2026-12-25): **etapas 1 y 2 terminadas**, salvo la prueba en un Server
-2012 real: base multi-tenant y un colector por ubicación, que se da de alta, mide
-y guarda sin conexión. Las ubicaciones sin colector las mide el servidor.
+Estado (2026-12-25): **etapas 1 a 3 terminadas**, salvo la prueba en un Server
+2012 real: base multi-tenant y varios colectores por ubicación, con reparto,
+respaldo y ping a pedido. Las ubicaciones sin colector las mide el servidor.
 
 ## La idea
 
@@ -136,12 +136,20 @@ quedarse en la 1.20, sin parches.
 
 ## 2. Varios colectores por ubicación
 
-Cada interfaz tiene un colector responsable. Se resuelve de lo más específico a
-lo más general: dispositivo → subred → ubicación.
+Cada interfaz tiene una lista de candidatos y la mide el primero conectado
+(`backend/app/core/coverage.py`). De lo más específico a lo más general:
+
+1. Los que tienen asignada su subred, y después los que son respaldo de ella.
+2. Los que cubren toda la ubicación, y después los que son respaldo de toda ella.
 
 - **Reparto:** colector 1 mide la subred A y colector 2 la B.
-- **Respaldo:** si el responsable deja de responder (ej. 90 s), mide el
-  siguiente por prioridad. Solo sirve si ese también llega a la red.
+- **Respaldo:** si el responsable no da señales por 90 s, mide el siguiente. Un
+  colector asignado a subredes no reemplaza a nadie fuera de ellas: podría no
+  llegar a esa red y daría todo por caído.
+- Al volver, lo que midió el principal mientras estuvo desconectado solo completa
+  los huecos: donde midió el respaldo, vale lo del respaldo.
+- No se asigna por dispositivo, como decía la primera versión de este diseño: con
+  subredes alcanza, y se puede agregar si hace falta.
 - **Doble medición** (dos colectores miden lo mismo y se comparan): queda para
   después. Complica alertas e historial y no hace falta para empezar.
 
@@ -149,8 +157,9 @@ lo más general: dispositivo → subred → ubicación.
 
 Es el cambio funcional más importante. Si se pierde un colector sin respaldo,
 sus equipos pasan a **`unknown`**, no a `offline`, y sale **una** alerta
-"Colector X sin conexión" en lugar de cientos de equipos caídos. `unknown` ya
-existe en el modelo, pero hoy solo significa "nunca se midió".
+"Colector X sin conexión" en lugar de cientos de equipos caídos. También es `unknown`
+una medición más vieja que dos intervalos (más 3 minutos). La alerta es crítica si
+quedaron equipos sin medir y de advertencia si hay respaldo; se resuelve sola.
 
 ## 3. Encadenado (relay)
 
@@ -214,23 +223,18 @@ Cada medición se guarda por interfaz, no por IP, así que no se mezclan.
 - `tenants`, `tenant_memberships`
 - `collectors`: tenant, ubicación, clave pública, estado, versión, última
   conexión, relay habilitado
-- `collector_enrollments`: hash del código, vencimiento, usado
-- `collector_routes`: colector, salida (otro colector o directo), prioridad
-- `collector_assignments`: colector, dispositivo / subred / ubicación, prioridad
-- `collector_jobs`: pings y escaneos a pedido, con estado y resultado
+- `collector_subnets`: colector, subred, principal o respaldo
+- `collector_routes` (etapa 4): colector, salida (otro colector o directo), prioridad
 - `device_status_history` suma `tenant_id`, `collector_id` y hora de recepción
 
 ### Ping y escaneo a pedido
 
-Hoy los endpoints hacen el ping y esperan. Ahora crean un trabajo para el
-colector correspondiente:
+El backend se lo pide al colector responsable por su conexión abierta y espera la
+respuesta. Si no está, dice "colector sin conexión", no "equipo caído".
 
-- **Ping:** el backend espera unos segundos y responde como hoy. Si el colector
-  no está, dice "colector sin conexión", no "equipo caído".
-- **Escaneo e IPAM:** pasan a segundo plano, con progreso en pantalla.
-
-Puntos a cambiar: `scheduler.py`, `devices.py` (2), `monitoring.py`,
-`network_scan.py` y `subnets.py`.
+El escaneo y el IPAM funcionan igual. No hizo falta pasarlos a segundo plano ni
+guardar trabajos en la base: el colector mide 64 direcciones a la vez y una /24
+tarda unos 8 segundos. El máximo por pedido es una /22.
 
 ### Frontend
 
@@ -266,12 +270,11 @@ versión hay que llevarlo a mano a la otra.
    *Listo cuando:* se corta la red 10 minutos y no se pierde ninguna medición
    ni aparecen alertas falsas.
    *Hecho (2026-12-25)* con `backend/tests/test_collector_e2e.py`, que además
-   reinicia el colector durante el corte. **Falta el Server 2012 real.** Hasta la
-   etapa 3: si un colector se desconecta solo se ve en la página Colectores (sus
-   equipos conservan el último estado), y en su ubicación no hay ping ni escaneo
-   a pedido.
+   reinicia el colector durante el corte. **Falta el Server 2012 real.**
 3. **Varios colectores.** Asignación, respaldo, `unknown`, ping y escaneo a
    pedido.
+   *Hecho (2026-12-25)*: `backend/tests/test_coverage.py`, y con dos colectores
+   reales en `test_collector_e2e.py`.
 4. **Relay.** *Listo cuando:* funciona con 3 saltos y un test confirma que no se
    puede llegar a otro destino.
 5. **Instalación.** Instalador del colector para Windows y Linux, y despliegue

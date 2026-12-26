@@ -216,13 +216,14 @@ export default function MonitoringPage() {
                 <TableHead>IP</TableHead>
                 <TableHead>Latencia</TableHead>
                 <TableHead>Último Check</TableHead>
+                <TableHead>{t("monitoring.measuredBy")}</TableHead>
                 <TableHead>Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filteredInterfaces.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
+                  <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
                     No hay interfaces para mostrar
                   </TableCell>
                 </TableRow>
@@ -250,6 +251,9 @@ export default function MonitoringPage() {
                       ) : (
                         <span className="text-muted-foreground">Nunca</span>
                       )}
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {iface.measured_by ?? (iface.last_check ? t("monitoring.server") : "-")}
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
