@@ -2,6 +2,7 @@
 
 Jobs:
 - ping_devices: Periodic ping of all device interfaces
+- check_collectors: Alert on disconnected collectors
 - cleanup_history: Clean old status history
 """
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -16,7 +17,7 @@ import threading
 import time
 
 from .database import SessionLocal
-from .alerting import update_alerts
+from .alerting import update_alerts, update_collector_alerts
 from .config import settings
 from .tenancy import tenant_session
 
@@ -240,6 +241,22 @@ def ping_tenant_devices(tenant_id: int):
     db.close()
 
 
+def check_collectors():
+  """Job: alerta por los colectores que dejaron de dar senales"""
+  for tenant_id in active_tenant_ids():
+    try:
+      with tenant_session(tenant_id) as db:
+        changed = update_collector_alerts(db)
+        db.commit()
+    except Exception:
+      logger.exception(f"Tenant {tenant_id}: error checking collectors")
+      continue
+    if changed:
+      _broadcast_sync(tenant_id, "alerts", {"type": "alert_created"})
+      _broadcast_sync(tenant_id, "monitoring", {"type": "device_status_update"})
+      _broadcast_sync(tenant_id, "dashboard", {"type": "stats_update"})
+
+
 def cleanup_old_status_history():
   """Job: Clean up old device status history"""
   from ..models.monitoring import DeviceStatusHistory, MonitoringConfig
@@ -262,6 +279,7 @@ def cleanup_old_status_history():
 
 DEFAULT_PING_INTERVAL_SECONDS = 300
 MIN_PING_INTERVAL_SECONDS = 30
+COLLECTORS_GRACE = timedelta(minutes=3)
 
 
 def init_scheduler():
@@ -289,6 +307,16 @@ def init_scheduler():
     trigger=IntervalTrigger(seconds=MIN_PING_INTERVAL_SECONDS),
     id='ping_devices',
     name='Ping all device interfaces',
+    replace_existing=True
+  )
+
+  # Tras reiniciar el servidor, los colectores tardan hasta 90 s en volver: sin
+  # esta espera cada reinicio daria una alerta por colector
+  scheduler.add_job(
+    check_collectors,
+    trigger=IntervalTrigger(seconds=30, start_date=datetime.now() + COLLECTORS_GRACE),
+    id='check_collectors',
+    name='Check collectors',
     replace_existing=True
   )
 

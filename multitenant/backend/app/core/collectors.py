@@ -23,7 +23,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, contains_eager
 
 from ..models.audit_log import AuditLog
 from ..models.collector import Collector
@@ -31,7 +31,9 @@ from ..models.monitoring import DeviceStatusHistory, MonitoringConfig
 from ..models.tenant import Tenant
 from ..models.user import Device, DeviceInterface
 from .alerting import update_alerts
+from .collector_link import CollectorUnreachable, ask_ping
 from .config import get_config_path, settings
+from .coverage import Coverage, is_connected
 from .tenancy import tenant_session
 
 logger = logging.getLogger(__name__)
@@ -41,8 +43,7 @@ AUTH_CONTEXT = b"ipcontroller-collector-auth-v1\0"
 ENROLL_VALID_FOR = timedelta(hours=1)
 SECRET_BYTES = 10
 CODE_FINGERPRINT_BYTES = 16
-# Un colector conectado da senales cada 15 s
-CONNECTED_WITHIN = timedelta(seconds=60)
+MAX_ON_DEMAND = 1024
 MAX_CLOCK_AHEAD = timedelta(minutes=2)
 
 
@@ -174,38 +175,81 @@ def measured_by_server():
   return or_(Device.location_id.is_(None), Device.location_id.not_in(covered_locations()))
 
 
-def collector_name_for(db: Session, location_id: Optional[int]) -> Optional[str]:
-  if location_id is None:
+def responsible_or_error(
+  db: Session, location_id: Optional[int], subnet_id: Optional[int], ip: Optional[str] = None
+) -> Optional[Collector]:
+  """Colector al que pedirle un ping. None: lo hace el servidor. El servidor no
+  llega a la red de una ubicacion con colector: desde aca todo parece caido."""
+  coverage = Coverage(db)
+  if not coverage.collectors_in(location_id):
+    if not settings.collectors.server_ping:
+      raise HTTPException(status_code=409, detail="Esta ubicación no tiene un colector asignado")
     return None
-  return db.query(Collector.name).filter(
-    Collector.location_id == location_id, Collector.public_key.isnot(None)
-  ).scalar()
+  candidates = coverage.candidates(location_id, subnet_id, ip)
+  if not candidates:
+    raise HTTPException(status_code=409, detail="Ningún colector tiene asignada esta subred")
+  for collector in candidates:
+    if is_connected(collector):
+      return collector
+  names = ", ".join(c.name for c in candidates)
+  raise HTTPException(status_code=503, detail=f"Colector sin conexión: {names}")
 
 
-def server_can_ping(db: Session, location_id: Optional[int]) -> bool:
-  return settings.collectors.server_ping and collector_name_for(db, location_id) is None
+def supports_on_demand(collector: Collector) -> bool:
+  try:
+    return tuple(map(int, (collector.version or "").split(".")[:2])) >= (0, 3)
+  except ValueError:
+    return False
 
 
-def ensure_server_can_ping(db: Session, location_id: Optional[int]) -> None:
-  """El servidor no llega a la red de una ubicacion con colector: un ping desde
-  aca diria que todo esta caido."""
-  name = collector_name_for(db, location_id)
-  if name is not None:
+def ping_from(
+  db: Session, collector: Collector, ips: list[str], timeout: int = 2, attempts: int = 1
+) -> list[dict]:
+  """Ping desde un colector, con el formato de ping_multiple_hosts. Lo que no se
+  pudo medir no viene; si no se pudo medir nada, es un error."""
+  if len(ips) > MAX_ON_DEMAND:
     raise HTTPException(
-      status_code=409,
-      detail=f"Esta ubicación la mide el colector '{name}': el ping a pedido todavía no está disponible",
+      status_code=400,
+      detail=f"Un colector escanea hasta {MAX_ON_DEMAND} direcciones por vez (subred /22)",
     )
-  if not settings.collectors.server_ping:
-    raise HTTPException(status_code=409, detail="Esta ubicación no tiene un colector asignado")
+  if not supports_on_demand(collector):
+    raise HTTPException(
+      status_code=409, detail=f"Actualizar el colector '{collector.name}' a la versión 0.3 o superior")
+  collector_id, name = collector.id, collector.name
+  db.commit()  # no retener una conexion a la base mientras se espera
+  try:
+    answer = ask_ping(collector_id, ips, timeout, attempts)
+  except CollectorUnreachable as e:
+    raise HTTPException(status_code=503, detail=f"El colector '{name}' no respondió") from e
+  measured = dict(answer.results)
+  if ips and not measured:
+    reason = answer.error or "la dirección está fuera de sus redes permitidas"
+    raise HTTPException(status_code=409, detail=f"El colector '{name}' no pudo medir: {reason}")
+  return [
+    {"ip": ip, "online": measured[i] is not None, "latency_ms": measured[i], "error": None}
+    for i, ip in enumerate(ips) if i in measured
+  ]
 
 
 def _interfaces_of(db: Session, collector: Collector):
-  return db.query(DeviceInterface.id, DeviceInterface.ip_address).join(
-    Device, DeviceInterface.device_id == Device.id
+  """Interfaces de su ubicacion, sean suyas o no."""
+  return db.query(DeviceInterface).join(DeviceInterface.device).options(
+    contains_eager(DeviceInterface.device)
   ).filter(
     # Sin ubicacion no mide nada (y no lo que tampoco tiene ubicacion)
     Device.location_id.isnot(None), Device.location_id == collector.location_id,
   )
+
+
+def targets_of(db: Session, coverage: Coverage, collector: Collector) -> list[DeviceInterface]:
+  """Las que le toca medir ahora."""
+  return [
+    interface for interface in _interfaces_of(db, collector).filter(
+      DeviceInterface.ip_address.isnot(None), DeviceInterface.ip_address != "",
+      Device.monitoring_enabled.is_(True),
+    ).order_by(DeviceInterface.id)
+    if coverage.responsible_for(interface) is collector
+  ]
 
 
 def heartbeat_and_config(identity: Identity) -> Optional[str]:
@@ -219,15 +263,13 @@ def heartbeat_and_config(identity: Identity) -> Optional[str]:
     if collector is None or collector.public_key is None:
       return None
     collector.last_seen_at = datetime.utcnow()
+    db.flush()
     config = db.query(MonitoringConfig).first()
     targets = []
     if config is not None and config.enabled:
       targets = [
-        {"id": row.id, "ip": row.ip_address}
-        for row in _interfaces_of(db, collector).filter(
-          DeviceInterface.ip_address.isnot(None), DeviceInterface.ip_address != "",
-          Device.monitoring_enabled.is_(True),
-        ).order_by(DeviceInterface.id)
+        {"id": interface.id, "ip": interface.ip_address}
+        for interface in targets_of(db, Coverage(db), collector)
       ]
     message = json.dumps({
       "type": "config",
@@ -275,8 +317,22 @@ def record_batch(identity: Identity, batch: Batch) -> tuple[int, bool]:
       db.commit()
       return 0, False
 
-    # Solo interfaces asignadas: un colector no puede informar sobre otras
-    allowed = {row.id for row in _interfaces_of(db, collector)} & batch.results.keys()
+    # Solo interfaces suyas (tambien como respaldo): no puede informar sobre otras
+    coverage = Coverage(db)
+    allowed = {
+      interface.id for interface in _interfaces_of(db, collector).filter(
+        DeviceInterface.id.in_(batch.results))
+      if collector in coverage.candidates_for(interface)
+    }
+    if not is_current and allowed:
+      # Mientras estuvo desconectado pudo medir otro, que si llegaba al
+      # servidor: vale lo de ese, y lo atrasado solo completa huecos
+      allowed -= set(db.execute(select(DeviceStatusHistory.interface_id).where(
+        DeviceStatusHistory.interface_id.in_(allowed),
+        DeviceStatusHistory.checked_at.between(
+          batch.measured_at - interval, batch.measured_at + interval),
+        DeviceStatusHistory.collector_id.is_distinct_from(collector.id),
+      )).scalars())
     if not allowed:
       db.commit()
       return 0, False

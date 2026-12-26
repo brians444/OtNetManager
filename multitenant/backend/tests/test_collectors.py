@@ -160,7 +160,6 @@ def test_management_is_admin_only_and_validates(client, admin_headers, regular_h
   assert client.delete(f"{url}/{created['id']}", headers=regular_headers).status_code == 403
   same = {"name": "Norte", "location_id": plant["location"]}
   assert client.post(url, headers=admin_headers, json=same).status_code == 400
-  assert client.post(url, headers=admin_headers, json={**same, "name": "Otro"}).status_code == 400
   assert client.post(
     url, headers=admin_headers, json={"name": "Otro", "location_id": 999}).status_code == 400
 
@@ -396,17 +395,6 @@ def test_server_leaves_covered_locations_to_the_collector(
   scheduler_module.ping_tenant_devices(TENANT)
   assert pinged == ["10.0.0.6"]
 
-  for method, url in (
-    ("POST", f"/api/monitoring/ping/{plant['interface']}"), ("GET", f"/api/devices/{plant['device']}/ping"),
-  ):
-    response = client.request(method, url, headers=admin_headers)
-    assert response.status_code == 409 and "Norte" in response.json()["detail"]
-
-
-def test_scan_of_covered_location_is_rejected(client, admin_headers, collector, plant, subnet_factory):
-  subnet = subnet_factory(name="OT", cidr="10.0.0.0/30", location_id=plant["location"]).id
-  for url in (f"/api/network/{subnet}/scan", f"/api/subnets/{subnet}/ipam/ping"):
-    assert client.post(url, headers=admin_headers).status_code == 409
 
 
 def test_server_ping_can_be_disabled(monkeypatch):

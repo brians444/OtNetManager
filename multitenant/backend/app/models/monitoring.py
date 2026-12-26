@@ -2,7 +2,7 @@
 
 Tables for device monitoring (ping) and alerting system.
 """
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean, Float, UniqueConstraint, Index, func, text
+from sqlalchemy import CheckConstraint, Column, Integer, String, DateTime, ForeignKey, Text, Boolean, Float, UniqueConstraint, Index, func, text
 from sqlalchemy.orm import relationship, backref
 from ..core.database import Base
 from .tenant import TenantMixin
@@ -91,9 +91,14 @@ class AlertConfig(TenantMixin, Base):
 class Alert(TenantMixin, Base):
   """Alertas activas y resueltas"""
   __tablename__ = "alerts"
+  # De un equipo caido o de un colector sin conexion
+  __table_args__ = (
+    CheckConstraint("num_nonnulls(interface_id, collector_id) = 1", name="ck_alerts_subject"),
+  )
 
   id = Column(Integer, primary_key=True, index=True)
-  interface_id = Column(Integer, ForeignKey("device_interfaces.id", ondelete="CASCADE"), nullable=False, index=True)
+  interface_id = Column(Integer, ForeignKey("device_interfaces.id", ondelete="CASCADE"), nullable=True, index=True)
+  collector_id = Column(Integer, ForeignKey("collectors.id", ondelete="CASCADE"), nullable=True, index=True)
   alert_config_id = Column(Integer, ForeignKey("alert_configs.id", ondelete="SET NULL"), nullable=True)
   title = Column(String(200), nullable=False)
   message = Column(Text)
@@ -107,6 +112,7 @@ class Alert(TenantMixin, Base):
 
   # Relationships
   interface = relationship("DeviceInterface", backref=backref("alerts", cascade="all, delete-orphan"))
+  collector = relationship("Collector", backref=backref("alerts", passive_deletes=True))
   alert_config = relationship("AlertConfig", backref="alerts")
   acknowledger = relationship("User", foreign_keys=[acknowledged_by])
   resolver = relationship("User", foreign_keys=[resolved_by])

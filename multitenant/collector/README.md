@@ -41,6 +41,18 @@ administradores y quien hizo el alta (en Linux, su dueño).
 | `memoria.json` | Última configuración, para medir aunque arranque sin conexión |
 | `pendientes\` | Mediciones que el servidor no confirmó |
 
+### Varios en una ubicación
+
+En la web se elige qué mide cada uno: toda la ubicación, ser respaldo de ella, o
+algunas subredes (como principal o respaldo). El respaldo empieza a medir cuando
+el principal lleva 90 segundos sin conexión, así que tiene que llegar a las mismas
+redes y tenerlas en `redes.txt`. Cada equipo se da de alta con su propio código.
+
+### Actualizar
+
+Cerrar `correr`, reemplazar el ejecutable y volver a abrirlo: el alta y las
+mediciones pendientes se conservan. Desde la 0.3 hace ping y escaneo a pedido.
+
 ### Sin conexión
 
 Sigue midiendo y guarda cada ronda en disco. Al volver las envía con su hora real:
@@ -112,6 +124,6 @@ Códigos de salida: 0 bien, 1 algo falló, 2 argumentos inválidos.
 
 ## Límites actuales
 
-- Un colector por ubicación. Solo IPv4, y solo x86_64 (no ARM).
+- Solo IPv4, y solo x86_64 (no ARM).
 - No distingue "inaccesible" de "sin respuesta": en los dos casos no contestó.
 - Con la huella fijada no se mira el vencimiento del certificado.

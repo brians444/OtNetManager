@@ -9,7 +9,7 @@ from .audit_log import AuditLog
 from .monitoring import (
   DeviceStatusHistory, MonitoringConfig, AlertConfig, Alert
 )
-from .collector import Collector
+from .collector import Collector, CollectorSubnet
 from .device_note import DeviceNote
 from .webhook import WebhookConfig
 from .instalacion_template import InstalacionTemplate, InstalacionTemplateItem
@@ -22,6 +22,7 @@ __all__ = [
   "AuditLog",
   "DeviceStatusHistory", "MonitoringConfig", "AlertConfig", "Alert",
   "Collector",
+  "CollectorSubnet",
   "DeviceNote",
   "WebhookConfig",
   "InstalacionTemplate", "InstalacionTemplateItem",

@@ -14,6 +14,7 @@ class InterfaceStatus(BaseModel):
   status: str  # online, offline, unknown
   last_check: Optional[UTCDatetime] = None
   latency_ms: Optional[float] = None
+  measured_by: Optional[str] = None  # colector; null si midio el servidor
 
 
 class MonitoringStatusResponse(BaseModel):
@@ -69,8 +70,10 @@ class MonitoringConfigUpdate(BaseModel):
 # Alerts
 class AlertResponse(BaseModel):
   id: int
-  interface_id: int
-  device_id: int
+  # Alerta de colector: interfaz y equipo en null, y su nombre en device_name
+  interface_id: Optional[int] = None
+  collector_id: Optional[int] = None
+  device_id: Optional[int] = None
   device_name: str
   interface_name: str
   ip_address: str

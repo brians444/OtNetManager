@@ -54,8 +54,10 @@ no los afecta; con otra, hay que darlos de alta de nuevo. Las conexiones van a
 - Una ubicación con colector dado de alta deja de medirse desde el servidor,
   aunque el colector esté desconectado. Las demás las mide el servidor, salvo
   con `collectors.server_ping: false`.
-- En esas ubicaciones el ping y el escaneo a pedido responden 409: todavía no
-  pasan por el colector.
+- Con varios en una ubicación, a cada equipo lo mide uno solo; el orden está en
+  `app/core/coverage.py`. Si no lo mide nadie, su estado es `unknown`.
+- El ping y el escaneo a pedido pasan por el colector (0.3 o superior). Si no se
+  pudo medir es un error (409 o 503), nunca "sin respuesta".
 
 ## Cómo se aísla
 

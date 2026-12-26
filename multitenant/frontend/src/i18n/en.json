@@ -455,7 +455,9 @@
     "historyTitle": "Status History",
     "loadingHistory": "Loading history...",
     "uptime": "Uptime (last 24h)",
-    "noHistory": "No history available"
+    "noHistory": "No history available",
+    "measuredBy": "Measured by",
+    "server": "Server"
   },
   "alerts": {
     "title": "Alerts",
@@ -694,11 +696,24 @@
     "copy": "Copy",
     "error": "The operation could not be completed",
     "denied": "{count} devices outside its allowed networks",
-    "confirmDelete": "Delete {name}? It stops measuring immediately and the server takes over the pings for its location. History is kept.",
+    "confirmDelete": "Delete {name}? It stops measuring immediately. Its devices move to another collector at the location or, if it was the only one, to the server. History is kept.",
     "enrollTitle": "Enroll {name}",
     "enrollHelp": "Run on the plant machine, as administrator. The code works once, expires in 1 hour and is not shown again. If this collector already runs on another machine, that one stays active until the code is used.",
     "networks": "Networks it may measure",
     "networksHelp": "Comma separated. Stored on the collector: the server cannot extend them.",
-    "enrolled": "Enrolled."
+    "enrolled": "Enrolled.",
+    "measures": "Measures",
+    "coverage_location": "The whole location",
+    "coverage_location_backup": "Backup for the whole location",
+    "coverage_subnets": "Only some subnets",
+    "help_location": "Measures every device not assigned to another collector.",
+    "help_location_backup": "Measures only when the collector in charge has been disconnected for 90 seconds. It must reach the same networks.",
+    "help_subnets": "To split the work, or when it cannot reach every network. As backup, it measures a subnet only while its main collector is disconnected.",
+    "main": "Main",
+    "backup": "Backup",
+    "notMeasured": "Not measured",
+    "noSubnets": "No subnets: measures nothing",
+    "locationWithoutSubnets": "Choose a location that has subnets.",
+    "targets": "{count} devices now"
   }
 }

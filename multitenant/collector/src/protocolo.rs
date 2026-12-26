@@ -15,12 +15,33 @@ pub const CIERRE_REEMPLAZADO: u16 = 4009;
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DelServidor {
-    Challenge { nonce: String },
-    Enrolled { collector_id: u32, name: String },
-    Welcome { server_time: i64 },
+    Challenge {
+        nonce: String,
+    },
+    Enrolled {
+        collector_id: u32,
+        name: String,
+    },
+    Welcome {
+        server_time: i64,
+    },
     Config(Config),
-    Alive { server_time: i64 },
-    Ack { batch: String },
+    Alive {
+        server_time: i64,
+    },
+    Ack {
+        batch: String,
+    },
+    /// Ping a pedido de un usuario.
+    Ping {
+        id: u64,
+        ips: Vec<String>,
+        timeout_seconds: u32,
+        attempts: u32,
+    },
+    /// De un servidor más nuevo: se ignora en lugar de cortar la conexión.
+    #[serde(other)]
+    Desconocido,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -64,6 +85,12 @@ pub enum DelColector<'a> {
         /// Interfaz y latencia en ms; `None` si no contestó.
         results: &'a [(u32, Option<f64>)],
         denied: usize,
+        error: Option<&'a str>,
+    },
+    PingResult {
+        id: u64,
+        /// Posición en la lista pedida y latencia. Lo que no se midió no va.
+        results: &'a [(u32, Option<f64>)],
         error: Option<&'a str>,
     },
 }
@@ -127,6 +154,10 @@ mod tests {
             r#"{"type":"results","batch":"b","measured_at":5,"results":[[1,1.5],[2,null]],"denied":0,"error":null}"#
         );
         assert_eq!(DelColector::Alive.a_json(), r#"{"type":"alive"}"#);
+        assert!(matches!(
+            serde_json::from_str(r#"{"type":"futuro","x":[1]}"#),
+            Ok(DelServidor::Desconocido)
+        ));
         let config = r#"{"type":"config","interval_seconds":60,"timeout_seconds":5,"attempts":3,"targets":[{"id":1,"ip":"10.0.0.5"}]}"#;
         assert!(matches!(
             serde_json::from_str(config),

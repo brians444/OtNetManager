@@ -1,29 +1,40 @@
 """Administracion de los colectores del tenant."""
-from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ..core.collectors import CONNECTED_WITHIN, CollectorsUnavailable, new_enrollment_code
+from ..core.collectors import CollectorsUnavailable, new_enrollment_code, targets_of
+from ..core.coverage import Coverage, is_connected
 from ..core.database import get_db
 from ..core.deps import get_current_admin_user
-from ..models.collector import Collector
-from ..models.user import Location
+from ..models.collector import COVERS_LOCATION, COVERS_SUBNETS, Collector, CollectorSubnet
+from ..models.user import Location, Subnet
 from ..schemas.types import UTCDatetime
 
 router = APIRouter()
 
 
-class CollectorCreate(BaseModel):
+class AssignedSubnet(BaseModel):
+  subnet_id: int
+  is_backup: bool = False
+
+
+CoverageKind = Literal["location", "location_backup", "subnets"]
+
+
+class CollectorInput(BaseModel):
   name: str = Field(..., min_length=1, max_length=100)
   location_id: int
+  coverage: CoverageKind = COVERS_LOCATION
+  # Solo con coverage "subnets": tienen que ser de la misma ubicacion
+  subnets: List[AssignedSubnet] = []
 
 
-class CollectorUpdate(BaseModel):
-  name: Optional[str] = Field(None, min_length=1, max_length=100)
-  location_id: Optional[int] = None
+class AssignedSubnetResponse(AssignedSubnet):
+  name: str
+  cidr: str
 
 
 class CollectorResponse(BaseModel):
@@ -37,6 +48,9 @@ class CollectorResponse(BaseModel):
   platform: Optional[str]
   denied_count: int
   last_error: Optional[str]
+  coverage: CoverageKind
+  subnets: List[AssignedSubnetResponse]
+  target_count: int  # interfaces que le toca medir ahora
 
 
 class CollectorWithCode(CollectorResponse):
@@ -45,10 +59,10 @@ class CollectorWithCode(CollectorResponse):
   enrollment_expires_at: UTCDatetime
 
 
-def _fields(collector: Collector) -> dict:
+def _fields(db: Session, collector: Collector, coverage: Coverage) -> dict:
   if collector.public_key is None:
     state = "pending"
-  elif collector.last_seen_at and datetime.utcnow() - collector.last_seen_at < CONNECTED_WITHIN:
+  elif is_connected(collector):
     state = "connected"
   else:
     state = "disconnected"
@@ -58,6 +72,13 @@ def _fields(collector: Collector) -> dict:
     "status": state, "last_seen_at": collector.last_seen_at,
     "version": collector.version, "platform": collector.platform,
     "denied_count": collector.denied_count, "last_error": collector.last_error,
+    "coverage": collector.coverage,
+    "subnets": [
+      {"subnet_id": a.subnet_id, "is_backup": a.is_backup,
+       "name": a.subnet.name, "cidr": a.subnet.subnet}
+      for a in collector.subnets
+    ],
+    "target_count": len(targets_of(db, coverage, collector)),
   }
 
 
@@ -68,15 +89,28 @@ def _get(db: Session, collector_id: int) -> Collector:
   return collector
 
 
-def _check(db: Session, name: Optional[str], location_id: Optional[int], exclude: int = 0) -> None:
-  others = db.query(Collector).filter(Collector.id != exclude)
-  if name is not None and others.filter(Collector.name == name).first():
+def _apply(db: Session, collector: Collector, body: CollectorInput) -> None:
+  if db.query(Collector).filter(Collector.id != collector.id, Collector.name == body.name).first():
     raise HTTPException(status_code=400, detail="Ya existe un colector con ese nombre")
-  if location_id is not None:
-    if db.get(Location, location_id) is None:
-      raise HTTPException(status_code=400, detail="La ubicación no existe")
-    if others.filter(Collector.location_id == location_id).first():
-      raise HTTPException(status_code=400, detail="Esa ubicación ya tiene un colector")
+  if db.get(Location, body.location_id) is None:
+    raise HTTPException(status_code=400, detail="La ubicación no existe")
+  wanted = {}
+  if body.coverage == COVERS_SUBNETS:
+    wanted = {s.subnet_id: s.is_backup for s in body.subnets}
+    valid = db.query(Subnet).filter(
+      Subnet.id.in_(wanted), Subnet.location_id == body.location_id).count()
+    if not wanted or valid != len(wanted):
+      raise HTTPException(status_code=400, detail="Elegir una o más subredes de esa ubicación")
+  collector.name, collector.location_id = body.name, body.location_id
+  collector.coverage = body.coverage
+  current = {a.subnet_id: a for a in collector.subnets}
+  for subnet_id, is_backup in wanted.items():
+    if subnet_id in current:
+      current[subnet_id].is_backup = is_backup
+    else:
+      collector.subnets.append(CollectorSubnet(subnet_id=subnet_id, is_backup=is_backup))
+  for subnet_id in current.keys() - wanted.keys():
+    collector.subnets.remove(current[subnet_id])
 
 
 def _with_code(db: Session, collector: Collector) -> CollectorWithCode:
@@ -86,22 +120,23 @@ def _with_code(db: Session, collector: Collector) -> CollectorWithCode:
     raise HTTPException(status_code=503, detail=str(e)) from e
   db.commit()
   return CollectorWithCode(
-    **_fields(collector), enrollment_code=code,
+    **_fields(db, collector, Coverage(db)), enrollment_code=code,
     enrollment_expires_at=collector.enroll_expires_at,
   )
 
 
 @router.get("", response_model=List[CollectorResponse])
 def list_collectors(db: Session = Depends(get_db), _admin=Depends(get_current_admin_user)):
-  return [_fields(c) for c in db.query(Collector).order_by(Collector.name)]
+  coverage = Coverage(db)
+  return [_fields(db, c, coverage) for c in db.query(Collector).order_by(Collector.name)]
 
 
 @router.post("", response_model=CollectorWithCode, status_code=status.HTTP_201_CREATED)
 def create_collector(
-  body: CollectorCreate, db: Session = Depends(get_db), _admin=Depends(get_current_admin_user)
+  body: CollectorInput, db: Session = Depends(get_db), _admin=Depends(get_current_admin_user)
 ):
-  _check(db, body.name, body.location_id)
-  collector = Collector(name=body.name, location_id=body.location_id)
+  collector = Collector()
+  _apply(db, collector, body)
   db.add(collector)
   db.flush()
   return _with_code(db, collector)
@@ -118,17 +153,13 @@ def renew_enrollment_code(
 
 @router.put("/{collector_id}", response_model=CollectorResponse)
 def update_collector(
-  collector_id: int, body: CollectorUpdate,
+  collector_id: int, body: CollectorInput,
   db: Session = Depends(get_db), _admin=Depends(get_current_admin_user),
 ):
   collector = _get(db, collector_id)
-  _check(db, body.name, body.location_id, exclude=collector_id)
-  if body.name is not None:
-    collector.name = body.name
-  if body.location_id is not None:
-    collector.location_id = body.location_id
+  _apply(db, collector, body)
   db.commit()
-  return _fields(collector)
+  return _fields(db, collector, Coverage(db))
 
 
 @router.delete("/{collector_id}", status_code=status.HTTP_204_NO_CONTENT)
