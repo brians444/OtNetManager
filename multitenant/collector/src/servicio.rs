@@ -21,6 +21,9 @@ pub use sistema::{comprobar_permisos, desinstalar};
 
 /// Lo que tarda en conectarse, con margen para una cadena de relays.
 const ESPERA_CONEXION: Duration = Duration::from_secs(30);
+/// Windows da el servicio por detenido un momento antes de que termine su proceso,
+/// que mientras tanto conserva el bloqueo de la carpeta y el ejecutable en uso.
+const ESPERA_CIERRE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Cuenta {
@@ -57,7 +60,7 @@ pub fn instalar(ruta: &Path, cuenta: Cuenta) -> Result<Option<Situacion>, String
     let carpeta = Carpeta::abrir(ruta);
     sistema::detener()?;
     // Con otro abierto en una consola, el servicio no podría arrancar
-    drop(carpeta.bloquear().map_err(|e| {
+    drop(insistir(ESPERA_CIERRE, || carpeta.bloquear()).map_err(|e| {
         format!("{e}. Cerrar la consola donde se ejecutó 'run' y repetir 'install'")
     })?);
     let ejecutable = copiar_ejecutable()?;
@@ -73,9 +76,22 @@ pub fn reiniciar(ruta: &Path) -> Result<bool, String> {
         return Ok(false);
     }
     sistema::detener()?;
-    Carpeta::abrir(ruta).borrar_situacion()?;
+    let carpeta = Carpeta::abrir(ruta);
+    drop(insistir(ESPERA_CIERRE, || carpeta.bloquear())?);
+    carpeta.borrar_situacion()?;
     sistema::arrancar()?;
     Ok(true)
+}
+
+/// Repite hasta que salga bien; pasado el plazo, devuelve el último error.
+fn insistir<T, E>(plazo: Duration, mut intento: impl FnMut() -> Result<T, E>) -> Result<T, E> {
+    let limite = Instant::now() + plazo;
+    loop {
+        match intento() {
+            Err(_) if Instant::now() < limite => thread::sleep(Duration::from_millis(200)),
+            resultado => return resultado,
+        }
+    }
 }
 
 fn esperar(carpeta: &Carpeta) -> Option<Situacion> {
@@ -107,7 +123,7 @@ fn copiar_ejecutable() -> Result<PathBuf, String> {
     // Al lado y después renombrar: un corte no deja un ejecutable a medias
     let nuevo = destino.with_extension("nuevo");
     std::fs::copy(&actual, &nuevo).map_err(error)?;
-    std::fs::rename(&nuevo, &destino).map_err(error)?;
+    insistir(ESPERA_CIERRE, || std::fs::rename(&nuevo, &destino)).map_err(error)?;
     Ok(destino)
 }
 
@@ -124,4 +140,21 @@ fn ejecutar(comando: &mut Command) -> Result<String, String> {
         "{programa}: {}",
         if detalle.is_empty() { texto } else { detalle }
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn insiste_hasta_que_sale_o_vence_el_plazo() {
+        let mut veces = 0;
+        let resultado = insistir(Duration::from_secs(5), || {
+            veces += 1;
+            if veces < 3 { Err("en uso") } else { Ok(veces) }
+        });
+        assert_eq!(resultado, Ok(3));
+        let vencido: Result<(), _> = insistir(Duration::ZERO, || Err("en uso"));
+        assert_eq!(vencido, Err("en uso"));
+    }
 }

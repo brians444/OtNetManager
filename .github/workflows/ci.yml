@@ -196,7 +196,7 @@ jobs:
         if: failure() && hashFiles('multitenant/collector/servicio.txt') != ''
         shell: bash
         run: |
-          detalle=$(tail -n 40 servicio.txt | tr -d '\r' | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          detalle=$(tail -n 80 servicio.txt | tr -d '\r' | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
           echo "::error title=Servicio del colector::$detalle"
 
       # Se bajan desde la pagina de la corrida, en Artifacts

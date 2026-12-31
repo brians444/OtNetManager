@@ -35,7 +35,13 @@ fn collector(args: &[&str]) -> String {
             sistema("tasklist", &["/FI", "IMAGENAME eq collector.exe"])
         );
         let registro = fs::read_to_string(carpeta().join("collector.log"));
-        println!("{}", registro.unwrap_or_default());
+        let registro = registro.unwrap_or_default();
+        let desde = registro.lines().count().saturating_sub(8);
+        for linea in registro.lines().skip(desde) {
+            println!("{linea}");
+        }
+        // Al final: el CI muestra solo las últimas líneas
+        println!("{texto}{}", String::from_utf8_lossy(&salida.stderr));
     }
     assert!(salida.status.success(), "falló {args:?}");
     texto
