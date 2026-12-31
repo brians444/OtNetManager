@@ -55,6 +55,8 @@ Actualizado: 2026-12-31. Para retomar el trabajo. El diseño y sus motivos está
 **Relay**
 - Un colector sin llegada al servidor sale a través de otro, hasta 4 en cadena, con
   salidas alternativas. Uso en `collector/README.md`.
+- El relay es un intermediario, no un túnel: repite solo mensajes conocidos, y lo que
+  manda cada colector va firmado. Motivos y límites en `DISENO.md`, sección 3.
 - Doble habilitación: en la web a quién, y en el equipo dónde escucha.
 - Si cae el relay hay una sola alerta, la suya; los de atrás figuran "Sin ruta".
 

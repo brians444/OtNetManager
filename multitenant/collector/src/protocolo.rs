@@ -1,13 +1,20 @@
 //! Mensajes con el servidor (JSON sobre WebSocket). La otra punta está en
 //! `backend/app/api/collector_ws.py`.
 
+use std::borrow::Cow;
+
+use aws_lc_rs::signature::Ed25519KeyPair;
+use aws_lc_rs::{digest, hmac};
 use serde::{Deserialize, Serialize};
 
 use crate::equipo::Equipo;
+use crate::tls::Huella;
 
 pub const RUTA: &str = "/collector/ws";
-const CONTEXTO_ALTA: &[u8] = b"ipcontroller-collector-enroll-v1\0";
-const CONTEXTO_INGRESO: &[u8] = b"ipcontroller-collector-auth-v1\0";
+const CONTEXTO_ALTA: &[u8] = b"ipcontroller-collector-enroll-v2\0";
+const CONTEXTO_CODIGO: &[u8] = b"ipcontroller-collector-code-v1\0";
+const CONTEXTO_CODIGO_RELAY: &[u8] = b"ipcontroller-collector-relay-code-v1\0";
+const CONTEXTO_FIRMADO: &[u8] = b"ipcontroller-collector-signed-v1\0";
 const CONTEXTO_RELAY: &[u8] = b"ipcontroller-collector-relay-v1\0";
 
 /// Códigos de cierre del servidor.
@@ -15,7 +22,7 @@ pub const CIERRE_MENSAJE_INVALIDO: u16 = 4000;
 pub const CIERRE_NO_AUTORIZADO: u16 = 4001;
 pub const CIERRE_REEMPLAZADO: u16 = 4009;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DelServidor {
     Challenge {
@@ -85,7 +92,7 @@ pub struct ClienteAutorizado {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct CodigoAutorizado {
     pub name: String,
-    /// SHA-256 del secreto: no alcanza para darse de alta.
+    /// Ver `codigo_para_relay`: no alcanza para darse de alta.
     pub hash: String,
 }
 
@@ -96,7 +103,7 @@ pub struct Destino {
     pub ip: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Puerto {
     Open,
@@ -105,50 +112,58 @@ pub enum Puerto {
     Filtered,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DelColector<'a> {
     Enroll {
         tenant_id: u32,
-        secret: String,
         public_key: String,
+        /// Prueba que tiene el código, para esta clave y esta conexión.
+        proof: String,
         signature: String,
-        version: &'a str,
-        platform: &'a str,
+        version: Cow<'a, str>,
+        platform: Cow<'a, str>,
+    },
+    /// Todo lo que sigue va adentro de uno de estos: un relay no lo puede
+    /// cambiar, repetir ni mandar sin firmar.
+    Signed {
+        /// Crece en cada mensaje de la conexión.
+        seq: u64,
+        body: Cow<'a, str>,
+        signature: String,
     },
     Auth {
         tenant_id: u32,
         collector_id: u32,
-        signature: String,
-        version: &'a str,
-        platform: &'a str,
-        host: &'a Equipo,
+        version: Cow<'a, str>,
+        platform: Cow<'a, str>,
+        host: Cow<'a, Equipo>,
         /// Colector por el que sale, si no es directo.
         via: Option<u32>,
         /// Dónde escucha, si es relay.
-        relay: Option<&'a str>,
+        relay: Option<Cow<'a, str>>,
     },
     Alive,
     Results {
-        batch: &'a str,
+        batch: Cow<'a, str>,
         /// Milisegundos desde 1970 (UTC), según el reloj del servidor.
         measured_at: i64,
         /// Interfaz y latencia en ms; `None` si no contestó.
-        results: &'a [(u32, Option<f64>)],
+        results: Cow<'a, [(u32, Option<f64>)]>,
         denied: usize,
-        error: Option<&'a str>,
+        error: Option<Cow<'a, str>>,
     },
     PingResult {
         id: u64,
         /// Posición en la lista pedida y latencia. Lo que no se midió no va.
-        results: &'a [(u32, Option<f64>)],
-        error: Option<&'a str>,
+        results: Cow<'a, [(u32, Option<f64>)]>,
+        error: Option<Cow<'a, str>>,
     },
     PortsResult {
         id: u64,
         /// Lo que no se pudo probar no va.
-        results: &'a [(u16, Puerto)],
-        error: Option<&'a str>,
+        results: Cow<'a, [(u16, Puerto)]>,
+        error: Option<Cow<'a, str>>,
     },
 }
 
@@ -158,13 +173,53 @@ impl DelColector<'_> {
     }
 }
 
-/// Lo que se firma. Incluye la huella del servidor: la firma no sirve en otro.
-pub fn firma_alta(huella: &[u8], nonce: &[u8], secreto: &[u8]) -> Vec<u8> {
-    [CONTEXTO_ALTA, huella, nonce, secreto].concat()
+/// Firma los mensajes de una conexión. Incluye la huella del servidor y el
+/// número que mandó: no sirven en otro servidor ni en otra conexión.
+pub struct Firmante<'a> {
+    pub clave: &'a Ed25519KeyPair,
+    pub huella: Huella,
+    pub nonce: Vec<u8>,
+    pub seq: u64,
 }
 
-pub fn firma_ingreso(huella: &[u8], nonce: &[u8]) -> Vec<u8> {
-    [CONTEXTO_INGRESO, huella, nonce].concat()
+impl Firmante<'_> {
+    pub fn firmar(&mut self, body: &str) -> String {
+        self.seq += 1;
+        let texto = [
+            CONTEXTO_FIRMADO,
+            self.huella.bytes(),
+            &self.nonce,
+            &self.seq.to_be_bytes(),
+            body.as_bytes(),
+        ]
+        .concat();
+        DelColector::Signed {
+            seq: self.seq,
+            body: body.into(),
+            signature: a_hex(self.clave.sign(&texto).as_ref()),
+        }
+        .a_json()
+    }
+}
+
+/// Prueba de que se tiene el código, atada a la clave que se registra: el relay
+/// que la vea pasar no puede cambiarla por la suya.
+pub fn prueba_de_alta(huella: &[u8], nonce: &[u8], secreto: &[u8], publica: &[u8]) -> Vec<u8> {
+    let codigo = digest::digest(&digest::SHA256, secreto);
+    let clave = hmac::Key::new(hmac::HMAC_SHA256, codigo.as_ref());
+    let texto = [CONTEXTO_CODIGO, huella, nonce, publica].concat();
+    hmac::sign(&clave, &texto).as_ref().to_vec()
+}
+
+/// Lo que recibe un relay para reconocer un alta pendiente. No permite calcular
+/// `prueba_de_alta`.
+pub fn codigo_para_relay(codigo: &[u8]) -> Vec<u8> {
+    let texto = [CONTEXTO_CODIGO_RELAY, codigo].concat();
+    digest::digest(&digest::SHA256, &texto).as_ref().to_vec()
+}
+
+pub fn firma_alta(huella: &[u8], nonce: &[u8], prueba: &[u8]) -> Vec<u8> {
+    [CONTEXTO_ALTA, huella, nonce, prueba].concat()
 }
 
 /// Para un relay: no sirve para ingresar al servidor.
@@ -205,9 +260,9 @@ mod tests {
     #[test]
     fn formato_de_los_mensajes() {
         let resultados = DelColector::Results {
-            batch: "b",
+            batch: "b".into(),
             measured_at: 5,
-            results: &[(1, Some(1.5)), (2, None)],
+            results: vec![(1, Some(1.5)), (2, None)].into(),
             denied: 0,
             error: None,
         };
@@ -217,7 +272,7 @@ mod tests {
         );
         let puertos = DelColector::PortsResult {
             id: 7,
-            results: &[(80, Puerto::Open), (81, Puerto::Filtered)],
+            results: vec![(80, Puerto::Open), (81, Puerto::Filtered)].into(),
             error: None,
         };
         assert_eq!(

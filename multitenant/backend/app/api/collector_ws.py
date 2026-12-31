@@ -5,6 +5,8 @@
   colector -> auth {...}    y el servidor contesta welcome {server_time}
   servidor -> config {...}  al empezar y cuando cambia
   servidor -> alive {server_time}  cada HEARTBEAT; el colector contesta igual
+  (desde la 0.6 todo lo del colector va dentro de signed {seq, body, signature},
+  desde auth inclusive: puede llegar a traves de otro, ver collector/src/relay.rs)
   colector -> results {...} y el servidor contesta ack {batch}
   servidor -> ping {id, ips} a pedido; el colector contesta ping_result {id, results}
   servidor -> ports {id, ip, ports} a pedido; el colector contesta ports_result
@@ -18,7 +20,7 @@ from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from ..core import collectors
 from ..core.collector_link import Link, links
@@ -46,11 +48,26 @@ ShortText = Annotated[str, Field(max_length=50)]
 class Enroll(BaseModel):
   type: Literal["enroll"]
   tenant_id: DbId
-  secret: Annotated[str, Field(pattern=r"^[0-9a-f]{20}$")]
+  # Uno de los dos: el codigo (hasta la 0.5) o la prueba de que lo tiene
+  secret: Optional[Annotated[str, Field(pattern=r"^[0-9a-f]{20}$")]] = None
+  proof: Optional[Hex32] = None
   public_key: Hex32
   signature: HexSignature
   version: ShortText
   platform: ShortText
+
+  @model_validator(mode="after")
+  def _one_of(self) -> "Enroll":
+    if (self.secret is None) == (self.proof is None):
+      raise ValueError("secret o proof")
+    return self
+
+
+class Signed(BaseModel):
+  type: Literal["signed"]
+  seq: Annotated[int, Field(ge=1, lt=2**63)]
+  body: str
+  signature: HexSignature
 
 
 class Host(BaseModel):
@@ -64,7 +81,7 @@ class Auth(BaseModel):
   type: Literal["auth"]
   tenant_id: DbId
   collector_id: DbId
-  signature: HexSignature
+  signature: Optional[HexSignature] = None  # solo hasta la 0.5: despues va afuera
   version: ShortText
   platform: ShortText
   host: Optional[Host] = None  # desde la 0.5
@@ -109,9 +126,10 @@ async def collector_endpoint(websocket: WebSocket) -> None:
   identity = None
   link = Link(websocket)
   try:
-    identity = await asyncio.wait_for(_handshake(websocket), HANDSHAKE_TIMEOUT)
-    if identity is not None:
-      await _serve(link, identity)
+    entered = await asyncio.wait_for(_handshake(websocket), HANDSHAKE_TIMEOUT)
+    if entered is not None:
+      identity, stream = entered
+      await _serve(link, identity, stream)
   except (asyncio.TimeoutError, WebSocketDisconnect):
     pass
   except (ValidationError, ValueError) as e:
@@ -138,7 +156,10 @@ async def _close(websocket: WebSocket, code: int, reason: str) -> None:
     pass  # ya estaba cerrada
 
 
-async def _handshake(websocket: WebSocket) -> Optional[collectors.Identity]:
+async def _handshake(
+  websocket: WebSocket
+) -> Optional[tuple[collectors.Identity, Optional[collectors.SignedStream]]]:
+  """Quien es y, si firma sus mensajes, con que comprobarlos."""
   nonce = secrets.token_bytes(32)
   await websocket.send_json({"type": "challenge", "nonce": nonce.hex()})
   message = json.loads(await _receive(websocket))
@@ -147,7 +168,8 @@ async def _handshake(websocket: WebSocket) -> Optional[collectors.Identity]:
   if kind == "enroll":
     data = Enroll.model_validate(message)
     identity = await run_in_threadpool(
-      collectors.enroll, data.tenant_id, bytes.fromhex(data.secret),
+      collectors.enroll, data.tenant_id, data.secret and bytes.fromhex(data.secret),
+      data.proof and bytes.fromhex(data.proof),
       bytes.fromhex(data.public_key), bytes.fromhex(data.signature), nonce,
       data.version, data.platform,
     )
@@ -160,19 +182,48 @@ async def _handshake(websocket: WebSocket) -> Optional[collectors.Identity]:
     })
     return None
 
-  data = Auth.model_validate(message)
+  stream = None
+  if kind == "signed":
+    envelope = Signed.model_validate(message)
+    data = Auth.model_validate_json(envelope.body)
+    stream = collectors.SignedStream(
+      await run_in_threadpool(collectors.server_fingerprint), nonce)
+
+    def is_authentic(public_key: bytes) -> bool:
+      return stream.verify(
+        public_key, envelope.seq, envelope.body, bytes.fromhex(envelope.signature))
+  else:
+    data = Auth.model_validate(message)
+    if data.signature is None:
+      raise ValueError("auth sin firma")
+    is_authentic = collectors.is_authentic_v1(bytes.fromhex(data.signature), nonce)
   identity = await run_in_threadpool(
-    collectors.authenticate, data.tenant_id, data.collector_id,
-    bytes.fromhex(data.signature), nonce, data.version, data.platform,
+    collectors.authenticate, data.tenant_id, data.collector_id, is_authentic,
+    data.version, data.platform,
     data.host and data.host.model_dump(), data.via, data.relay,
   )
   if identity is None:
     await _close(websocket, CLOSE_UNAUTHORIZED, "Colector no autorizado")
     return None
-  return identity
+  return identity, stream
 
 
-async def _serve(link: Link, identity: collectors.Identity) -> None:
+def _open(text: str, identity: collectors.Identity, stream: Optional[collectors.SignedStream]):
+  """Contenido de un mensaje. Quien firmo el ingreso tiene que firmar todo: si no,
+  a un relay le alcanzaria con sacar la firma."""
+  if stream is not None:
+    envelope = Signed.model_validate_json(text)
+    if not stream.verify(
+      identity.public_key, envelope.seq, envelope.body, bytes.fromhex(envelope.signature)
+    ):
+      raise ValueError("firma invalida o mensaje repetido")
+    text = envelope.body
+  return json.loads(text)
+
+
+async def _serve(
+  link: Link, identity: collectors.Identity, stream: Optional[collectors.SignedStream]
+) -> None:
   websocket = link.websocket
   previous = links.get(identity.collector_id)
   links[identity.collector_id] = link
@@ -185,8 +236,8 @@ async def _serve(link: Link, identity: collectors.Identity) -> None:
   try:
     while True:
       text = await asyncio.wait_for(_receive(websocket), SILENCE_TIMEOUT)
+      message = _open(text, identity, stream)
       link.heard()
-      message = json.loads(text)
       kind = message.get("type") if isinstance(message, dict) else None
       if kind == "alive":
         continue

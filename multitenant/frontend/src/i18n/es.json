@@ -751,7 +751,7 @@
     "relays": "Sale a través de",
     "relaysHelp": "Solo si este equipo no llega al servidor y sí a otro colector. Se pueden encadenar hasta 4.",
     "relayOff": "sin activar como relay",
-    "relaysEnrolled": "Si ya tiene el alta, además hay que ejecutar en ese equipo: collector salida IP:PUERTO, y reiniciar el colector.",
+    "relaysEnrolled": "Si ya tiene el alta, además hay que ejecutar en ese equipo: collector salida RELAY (el texto que muestra collector relay), y reiniciar el colector.",
     "via": "Sale por: {names}",
     "relayAt": "Relay en {address}",
     "relaysInactive": "Falta activar como relay: {names}. En ese equipo ejecutar collector relay IP:8007 (con su propia IP), reiniciar el colector y pedir acá un código nuevo.",

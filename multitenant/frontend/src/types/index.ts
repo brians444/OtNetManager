@@ -973,7 +973,7 @@ export interface Collector {
 export interface CollectorRelay {
   id: number;
   name: string;
-  address: string | null; // null: falta activarlo en ese equipo
+  reference: string | null; // para --via; null: falta activarlo en ese equipo
   in_use: boolean;
 }
 

@@ -6,9 +6,10 @@ use std::io::{ErrorKind, Write};
 use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
 
+use aws_lc_rs::signature::Ed25519KeyPair;
 use serde::{Deserialize, Serialize};
 
-use crate::protocolo::Config;
+use crate::protocolo::{Config, de_hex};
 use crate::redes::Redes;
 use crate::relay;
 use crate::salida::Salidas;
@@ -27,6 +28,14 @@ pub struct Identidad {
     pub tenant_id: u32,
     pub collector_id: u32,
     pub clave_privada: String,
+}
+
+impl Identidad {
+    pub fn clave(&self) -> Result<Ed25519KeyPair, String> {
+        de_hex(&self.clave_privada)
+            .and_then(|bytes| Ed25519KeyPair::from_pkcs8(&bytes).ok())
+            .ok_or_else(|| "la clave privada está dañada: repetir el alta".into())
+    }
 }
 
 /// Lo último que mandó el servidor, para medir aunque se arranque sin conexión.
@@ -100,7 +109,7 @@ impl Carpeta {
 
     pub fn guardar_salidas(&self, salidas: &Salidas) -> Result<(), String> {
         let texto = format!(
-            "# Por dónde llega al servidor: 'directo' o IP:PUERTO de un colector relay,\n\
+            "# Por dónde llega al servidor: 'directo' o HUELLA@IP:PUERTO de un relay,\n\
              # en orden de preferencia. Reiniciar al cambiarlo.\n{}\n",
             salidas.to_string().replace(", ", "\n")
         );
@@ -256,7 +265,8 @@ pub mod tests {
         assert!(carpeta.redes().unwrap().permite([192, 168, 1, 9].into()));
 
         assert_eq!(carpeta.salidas().unwrap(), Salidas::directo());
-        let salidas = Salidas::leer("10.0.0.5:8007,directo").unwrap();
+        let salidas =
+            Salidas::leer("0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a@10.0.0.5:8007,directo").unwrap();
         carpeta.guardar_salidas(&salidas).unwrap();
         assert_eq!(carpeta.salidas().unwrap(), salidas);
         assert_eq!(carpeta.relay().unwrap(), None);

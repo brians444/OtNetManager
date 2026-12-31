@@ -2,11 +2,11 @@
 
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::redes::Redes;
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Equipo {
     pub hostname: String,
     pub os: String,

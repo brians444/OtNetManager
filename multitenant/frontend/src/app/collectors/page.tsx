@@ -411,8 +411,8 @@ function EnrollDialog({ collector, enrolled, onClose }: {
   const assigned = collector.subnets.map((s) => s.cidr).join(",");
   const networks = edited ?? (assigned || locationNetworks(subnets ?? [], collector.location_id));
   const server = collectorServer(getApiUrl(), window.location.hostname);
-  const relays = collector.relays.flatMap((r) => r.address ?? []);
-  const relaysOff = collector.relays.filter((r) => r.address === null);
+  const relays = collector.relays.flatMap((r) => r.reference ?? []);
+  const relaysOff = collector.relays.filter((r) => r.reference === null);
   const command = enrollCommand(server, collector.enrollment_code, networks, relays);
   // Sin ninguno activo el comando saldría directo, que es lo que no puede hacer
   const ready = networks && (relays.length > 0 || relaysOff.length === 0);

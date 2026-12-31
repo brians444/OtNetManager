@@ -9,6 +9,7 @@ mod codigo;
 mod cola;
 mod conexion;
 mod correr;
+mod enlace;
 mod equipo;
 mod medidor;
 mod ping;
@@ -26,6 +27,8 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use aws_lc_rs::signature::KeyPair;
+
 use carpeta::Carpeta;
 use conexion::separar_destino;
 use salida::Salidas;
@@ -41,8 +44,9 @@ Si este equipo no llega al servidor, puede salir por otro colector:
   collector relay no [--dir CARPETA]            deja de ser relay
   collector salida RELAY[,RELAY...] [--dir CARPETA]   en el que no llega, ya dado de alta
 
-RELAY es IP:PUERTO del otro colector, o 'directo'; se prueban en orden. Además hay
-que autorizarlo en la web. Reiniciar 'correr' después de cambiarlos.
+RELAY es el texto HUELLA@IP:PUERTO que muestran la web y 'collector relay', o
+'directo'; se prueban en orden. Además hay que autorizarlo en la web. Reiniciar
+'correr' después de cambiarlos.
 
 El código lo da la página Colectores de la web y se usa una sola vez. Solo se
 miden equipos de las redes indicadas (ej. 10.20.0.0/16,192.168.1.0/24).
@@ -210,35 +214,36 @@ fn comando_relay(direccion: &str, ruta: &Path) -> Result<bool, String> {
         texto => Some(relay::leer_direccion(texto)?),
     };
     let carpeta = Carpeta::abrir(ruta);
-    Ok(informar(
-        carpeta.identidad().and_then(|_| match direccion {
-            Some(direccion) => carpeta.guardar_relay(direccion),
-            None => carpeta.quitar_relay(),
-        }),
-        &match direccion {
-            Some(d) => format!(
-                "Relay activado en {d}. Falta autorizar en la web a quienes salen por acá, y \
-                 permitir ese puerto en el firewall de este equipo."
-            ),
-            None => "Este equipo deja de ser relay.".into(),
-        },
-    ))
+    let clave = carpeta.identidad().and_then(|identidad| identidad.clave());
+    Ok(informar(clave.and_then(|clave| {
+        match direccion {
+            Some(direccion) => carpeta.guardar_relay(direccion).map(|()| {
+                let publica = clave.public_key().as_ref();
+                format!(
+                    "Relay activado. Para salir por acá, en el otro equipo se usa:\n  {}\n\
+                 Falta autorizarlo en la web y permitir el puerto en el firewall de este equipo.",
+                    salida::texto_de_relay(&direccion.to_string(), publica)
+                )
+            }),
+            None => carpeta
+                .quitar_relay()
+                .map(|()| "Este equipo deja de ser relay.".into()),
+        }
+    })))
 }
 
 fn comando_salida(texto: &str, ruta: &Path) -> Result<bool, String> {
     let salidas = Salidas::leer(texto)?;
     let carpeta = Carpeta::abrir(ruta);
-    Ok(informar(
-        carpeta
-            .identidad()
-            .and_then(|_| carpeta.guardar_salidas(&salidas)),
-        &format!("Salida: {salidas}"),
-    ))
+    let guardado = carpeta
+        .identidad()
+        .and_then(|_| carpeta.guardar_salidas(&salidas));
+    Ok(informar(guardado.map(|()| format!("Salida: {salidas}"))))
 }
 
-fn informar(resultado: Result<(), String>, exito: &str) -> bool {
+fn informar(resultado: Result<String, String>) -> bool {
     match &resultado {
-        Ok(()) => println!("{exito}\nReiniciar el colector para que tome el cambio."),
+        Ok(exito) => println!("{exito}\nReiniciar el colector para que tome el cambio."),
         Err(e) => println!("{e}"),
     }
     resultado.is_ok()

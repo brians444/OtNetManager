@@ -21,8 +21,8 @@ describe("comando de alta del colector", () => {
   });
 
   it("sale por los relays, en orden", () => {
-    expect(enrollCommand("srv:8006", "AAAA", "10.0.0.0/8", ["10.0.0.5:8007", "10.0.0.6:8007"])).toBe(
-      'alta srv:8006 --codigo AAAA --redes "10.0.0.0/8" --via "10.0.0.5:8007,10.0.0.6:8007"',
+    expect(enrollCommand("srv:8006", "AAAA", "10.0.0.0/8", ["ab12@10.0.0.5:8007", "cd34@10.0.0.6:8007"])).toBe(
+      'alta srv:8006 --codigo AAAA --redes "10.0.0.0/8" --via "ab12@10.0.0.5:8007,cd34@10.0.0.6:8007"',
     );
   });
 

@@ -64,7 +64,8 @@ por ahí el servidor manda configuración y pedidos ("hacé ping ahora").
 3. El colector genera su par de claves Ed25519. La privada nunca sale del equipo.
 4. El servidor guarda la clave pública e invalida el código.
 
-En cada conexión el servidor manda un número aleatorio y el colector lo firma.
+En cada conexión el servidor manda un número aleatorio y el colector lo incluye en
+la firma de todos sus mensajes (hasta la 0.5, solo en la de ingreso).
 El código de alta incluye la huella de la clave del servidor, así que el colector
 lo verifica desde la primera conexión, sin CA ni internet. La huella es de la
 clave pública y no del certificado: se puede renovar con la misma clave sin tocar
@@ -174,19 +175,41 @@ Para un colector sin salida a internet que sí ve a otro que la tiene.
 Si falta una, no funciona. Así nadie convierte un equipo de planta en puente
 solo desde la web.
 
-**Cómo funciona:** el colector 2 se conecta al 1 y demuestra su identidad. El 1
-abre un túnel hacia *su propia* salida. Dentro de ese túnel, el colector 2
-establece TLS directamente con el servidor.
+**Cómo funciona:** el relay es un intermediario, no un túnel. El colector 2 habla solo
+con el 1, y el 1 habla con el servidor en su nombre. Son dos conexiones TLS separadas:
+el relay interpreta cada mensaje y manda uno nuevo solo si lo reconoce.
 
-- El intermedio solo ve tráfico cifrado.
-- El colector 2 no elige el destino: siempre es el servidor. El relay no sirve
-  para saltar a otra máquina.
+La primera versión era un túnel: el TLS iba de punta a punta y el relay no podía
+revisar nada. Se descartó porque dejaba al servidor hablando directo con el equipo de
+la red protegida. Si lo comprometen, un mensaje armado para explotar una falla del
+colector ahora tiene que pasar primero por el relay.
+
+- Hacia el colector pasan solo los mensajes conocidos, con tamaños acotados y escritos
+  de nuevo. Hacia el servidor, solo los que le corresponden a ese colector.
+- El colector 2 no elige el destino: siempre es el servidor, y ni siquiera llega a su
+  puerto. El relay no sirve para saltar a otra máquina.
+- Acepta solo la clave de ese relay (va en `--via`, la muestra la web).
 - Con varios saltos (3 → 2 → 1 → servidor), cada uno conoce solo el siguiente.
+- El relay anota en su `collector.log` los pedidos que repite.
 - Revocar el colector 2 no afecta al 1. Al quitarle la autorización, el relay corta
   sus conexiones en unos 20 s.
-- El saludo entre colectores va sin cifrar: solo lleva un número aleatorio y una firma
-  que no sirve para ingresar al servidor. Quien la intercepte en el momento consigue,
-  como mucho, llegar al puerto del servidor, donde igual tiene que identificarse.
+
+**Si comprometen el relay:** ve las IP y los estados de los de atrás (los colectores
+nunca reciben contraseñas) y puede dejar de repetir mensajes. No puede:
+
+- Cambiar mediciones, repetirlas ni inventarlas: desde la 0.6 cada colector firma
+  todo lo que manda, numerado y atado a esa conexión, y el servidor lo comprueba.
+- Volver al protocolo sin firmas de la 0.5: la firma de ingreso es otra.
+- Dar de alta su propia clave en lugar de la del colector: el código no viaja, y la
+  prueba de tenerlo está atada a la clave.
+
+**Lo que no resuelve:**
+
+- Un pedido válido (ping o escaneo dentro de `redes.txt`) pasa, aunque lo mande un
+  servidor comprometido.
+- Lo que va del servidor al colector no está firmado: un relay comprometido puede
+  pedir esos mismos pings y escaneos, o mandar otra hora o configuración.
+- Relay y colector son el mismo programa: una misma falla podría servir contra los dos.
 
 **Reglas:** mismo tenant, sin ciclos, máximo 4 saltos. Se puede definir una
 salida alternativa (`salida.txt`, en orden) por si el relay cae: se usa al
@@ -194,8 +217,8 @@ reconectar, y no vuelve sola a la primera mientras la otra funcione. Si cae sin
 alternativa, la alerta es del relay y los colectores de atrás figuran como "sin ruta".
 
 **Alta detrás de un relay:** el servidor le pasa al relay una autorización
-temporal ligada al código de alta, y vence con él. Recibe solo su hash: puede
-comprobarlo, pero no usarlo.
+temporal ligada al código de alta, y vence con él. Recibe algo
+derivado del código: puede reconocerlo, pero no usarlo.
 
 ## 4. Multi-tenant
 
@@ -296,7 +319,7 @@ versión hay que llevarlo a mano a la otra.
    reales en `test_collector_e2e.py`.
 4. **Relay.** *Listo cuando:* funciona con 3 saltos y un test confirma que no se
    puede llegar a otro destino.
-   *Hecho (2026-12-31)*: `collector/src/relay.rs` (destino y rechazos),
+   *Hecho (2026-12-31)*: `collector/src/relay.rs` (qué pasa y qué no),
    `backend/tests/test_relay.py`, y tres colectores reales en cadena en
    `test_collector_e2e.py`. Falta probarlo entre equipos y redes distintas.
 5. **Instalación.** Instalador del colector para Windows y Linux, y despliegue

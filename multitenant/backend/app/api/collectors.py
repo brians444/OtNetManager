@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ..core.collectors import CollectorsUnavailable, new_enrollment_code, targets_of
+from ..core.collectors import CollectorsUnavailable, new_enrollment_code, relay_reference, targets_of
 from ..core.coverage import Coverage, is_connected
 from ..core.database import get_db
 from ..core.deps import get_current_admin_user
@@ -45,7 +45,8 @@ class AssignedSubnetResponse(AssignedSubnet):
 class RelayResponse(BaseModel):
   id: int
   name: str
-  address: Optional[str]  # donde escucha; None si no esta activado en el equipo
+  # Para `--via` y `collector salida`; None si no esta activado en el equipo
+  reference: Optional[str]
   in_use: bool
 
 
@@ -99,7 +100,7 @@ def _fields(db: Session, collector: Collector, coverage: Coverage, routes: Route
     ],
     "relay_address": collector.relay_address,
     "relays": [
-      {"id": r.relay_id, "name": r.relay.name, "address": r.relay.relay_address,
+      {"id": r.relay_id, "name": r.relay.name, "reference": relay_reference(r.relay),
        "in_use": r.in_use}
       for r in collector.routes
     ],

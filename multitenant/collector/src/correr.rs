@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use crate::carpeta::{Carpeta, Memoria};
 use crate::cola::{self, Cola};
-use crate::conexion::{self, Colector, Fallo};
+use crate::conexion::{self, Colector};
+use crate::enlace::Fallo;
 use crate::medidor::{self, Ronda};
 use crate::ping;
 use crate::protocolo::{
@@ -68,7 +69,7 @@ pub fn correr(ruta: &Path) -> Result<(), String> {
         cola: Mutex::new(cola),
     };
 
-    let relay = Relay::new(&acceso, || compartido.autorizados());
+    let relay = Relay::new(&acceso, || compartido.autorizados())?;
     let direccion = escucha.map(|d| d.to_string());
     thread::scope(|hilos| {
         if let Some(escucha) = escucha {
@@ -177,11 +178,11 @@ fn esperar_turno(compartido: &Compartido, ultima: Option<Instant>) -> (Config, i
 fn guardar(compartido: &Compartido, medido_en: i64, ronda: &Ronda) {
     let guardado = tomar(&compartido.cola).agregar(medido_en, |id| {
         DelColector::Results {
-            batch: id,
+            batch: id.into(),
             measured_at: medido_en,
-            results: &ronda.resultados,
+            results: (&ronda.resultados).into(),
             denied: ronda.denegadas,
-            error: ronda.error.as_deref(),
+            error: ronda.error.as_deref().map(Into::into),
         }
         .a_json()
     });

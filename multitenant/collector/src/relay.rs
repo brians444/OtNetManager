@@ -1,35 +1,42 @@
-//! Relay: deja salir por este equipo a otros colectores que no llegan al servidor.
+//! Relay: habla con el servidor en nombre de otros colectores que no llegan a él.
+//! No es un túnel: termina las dos conexiones, interpreta cada mensaje y escribe
+//! uno nuevo solo si lo reconoce. Lo que mandan los colectores va firmado por
+//! ellos: acá se puede retener, pero no cambiar ni repetir.
+//!
 //! Hacen falta dos habilitaciones: la de este equipo (`relay.txt`) y la de la web,
-//! que dice a quiénes. El destino es siempre el del propio relay: el que se
-//! conecta no puede elegirlo, y lo que pasa va cifrado de punta a punta.
+//! que dice a quiénes. El destino es siempre el servidor del propio relay.
 
-use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream};
-use std::sync::Mutex;
+use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use aws_lc_rs::{hmac, rand};
+use rustls::ServerConfig;
+use serde::Serialize;
 
-use crate::protocolo::{Autorizados, a_hex, de_hex, firma_relay};
-use crate::registro::registrar;
-use crate::salida::{self, Acceso, DelRelay, Presentacion, SALTOS};
+use crate::enlace::{Enlace, Fallo, PAUSA_CORTA};
+use crate::protocolo::{Autorizados, DelColector, DelServidor, a_hex, de_hex, firma_relay};
+use crate::registro::{direcciones, rangos, registrar};
+use crate::salida::{self, Acceso, DelRelay, Presentacion, SALTOS, TIMEOUT};
+use crate::tls::{self, CanalDeColector};
 
-/// Sin identificarse todavía. Aparte de los túneles, para que quien no está
+/// Sin identificarse todavía. Aparte de las sesiones, para que quien no está
 /// autorizado no pueda ocupar el lugar de los que sí.
 const SALUDOS: usize = 16;
-const TUNELES: usize = 64;
-const TIMEOUT: Duration = Duration::from_secs(10);
-/// Servidor y colector se hablan cada 15 s en los dos sentidos.
-const SILENCIO: Duration = Duration::from_secs(90);
-/// Cada cuánto se comprueba que un túnel abierto siga autorizado.
+const SESIONES: usize = 64;
+/// Cada cuánto se comprueba que una sesión abierta siga autorizada.
 const REVISION: Duration = Duration::from_secs(5);
 const REINTENTO: Duration = Duration::from_secs(30);
 /// Los rechazos se anotan agrupados: si no, alguien podría llenar el registro
 /// y borrar lo anterior.
 const ENTRE_RECHAZOS: Duration = Duration::from_secs(10);
+/// Máximos que usa el servidor en un pedido.
+const IPS_POR_PEDIDO: usize = 1024;
+const PUERTOS_POR_PEDIDO: usize = 64;
+const LARGO_TEXTO: usize = 255;
 
 /// `IP:PUERTO` donde escuchar. Una IP concreta, para no abrirlo en todas las redes.
 pub fn leer_direccion(texto: &str) -> Result<SocketAddrV4, String> {
@@ -48,10 +55,11 @@ pub fn leer_direccion(texto: &str) -> Result<SocketAddrV4, String> {
 
 pub struct Relay<'a, F> {
     acceso: &'a Acceso,
+    tls: Arc<ServerConfig>,
     /// Los que autoriza el servidor en este momento.
     autorizados: F,
     saludando: AtomicUsize,
-    tuneles: AtomicUsize,
+    sesiones: AtomicUsize,
     rechazos: Mutex<(Option<Instant>, u32)>,
 }
 
@@ -72,14 +80,15 @@ impl Drop for Lugar<'_> {
 }
 
 impl<'a, F: Fn() -> Autorizados + Sync> Relay<'a, F> {
-    pub fn new(acceso: &'a Acceso, autorizados: F) -> Self {
-        Relay {
+    pub fn new(acceso: &'a Acceso, autorizados: F) -> Result<Self, String> {
+        Ok(Relay {
             acceso,
+            tls: tls::servidor_con_clave(&acceso.identidad.clave_privada)?,
             autorizados,
             saludando: AtomicUsize::new(0),
-            tuneles: AtomicUsize::new(0),
+            sesiones: AtomicUsize::new(0),
             rechazos: Mutex::new((None, 0)),
-        }
+        })
     }
 
     /// No termina. Si no puede escuchar (al arrancar, la red puede no estar
@@ -121,61 +130,74 @@ impl<'a, F: Fn() -> Autorizados + Sync> Relay<'a, F> {
         })
     }
 
-    fn recibir(&self, mut tcp: TcpStream, saludo: Lugar) {
+    fn recibir(&self, tcp: TcpStream, saludo: Lugar) {
         let origen = match tcp.peer_addr() {
             Ok(direccion) => direccion.ip(),
             Err(_) => return,
         };
-        let (quien, saltos) = match self.identificar(&mut tcp) {
+        // Quien no termina el TLS no sabe con quién habla: no hay a quién contestar
+        let mut abajo = match tls::aceptar(tcp, self.tls.clone(), TIMEOUT) {
+            Ok(canal) => Enlace::con_colector(canal),
+            Err(e) => return self.anotar_rechazo(&format!("{origen}: {e}")),
+        };
+        let (quien, saltos) = match self.identificar(&mut abajo) {
             Ok(identificado) => identificado,
             Err(motivo) => {
                 self.anotar_rechazo(&format!("{origen}: {motivo}"));
-                contestar_error(&mut tcp, motivo);
-                return;
+                return contestar_error(&mut abajo, &motivo);
             }
         };
         drop(saludo);
-        let nombre = quien.nombre();
-        let Some(_lugar) = Lugar::tomar(&self.tuneles, TUNELES) else {
-            self.anotar_rechazo(&format!("{nombre} desde {origen}: no hay más lugar"));
-            contestar_error(&mut tcp, "tiene demasiadas conexiones");
-            return;
+        abajo.identificado();
+        let sesion = Sesion {
+            // Otro relay, que a su vez habla por uno de los suyos
+            nombre: match saltos {
+                0 | 1 => quien.nombre(),
+                _ => format!("un colector detrás de {}", quien.nombre()),
+            },
+            por_otro: saltos > 1,
+            quien,
         };
-        let ruta = match self.acceso.abrir(saltos + 1) {
-            Ok(ruta) => ruta,
+        let nombre = &sesion.nombre;
+        let Some(_lugar) = Lugar::tomar(&self.sesiones, SESIONES) else {
+            self.anotar_rechazo(&format!("{nombre} desde {origen}: no hay más lugar"));
+            return contestar_error(&mut abajo, "tiene demasiadas conexiones");
+        };
+        let mut arriba = match self.acceso.abrir(saltos + 1) {
+            Ok(conexion) => conexion,
             Err(e) => {
                 self.anotar_rechazo(&format!("{nombre} desde {origen}: {e}"));
-                contestar_error(&mut tcp, &format!("no llega al servidor: {e}"));
-                return;
+                return contestar_error(&mut abajo, &format!("no llega al servidor: {e}"));
             }
         };
+        registrar(&format!("Relay: {nombre} conectado desde {origen}"));
         let listo = DelRelay::Ready {
             collector_id: self.acceso.identidad.collector_id,
+            server_fingerprint: self.acceso.huella.to_string(),
         };
-        if salida::enviar(&mut tcp, &listo).is_err() {
-            return;
+        let desafio = DelServidor::Challenge {
+            nonce: a_hex(&arriba.nonce),
+        };
+        let fin = enviar(&mut abajo, &listo)
+            .and_then(|()| enviar(&mut abajo, &desafio))
+            .and_then(|()| arriba.enlace.no_bloquear())
+            .and_then(|()| self.repetir(&sesion, &mut abajo, &mut arriba.enlace));
+        if let Err(fallo) = fin {
+            registrar(&format!("Relay: {nombre} desconectado: {fallo}"));
         }
-        registrar(&format!("Relay: {nombre} conectado desde {origen}"));
-        let sigue = || quien.sigue_en(&(self.autorizados)());
-        thread::scope(|hilos| {
-            hilos.spawn(|| copiar(&tcp, &ruta.tcp, &sigue));
-            copiar(&ruta.tcp, &tcp, &sigue);
-        });
-        registrar(&format!("Relay: {nombre} desconectado"));
     }
 
-    fn identificar(&self, tcp: &mut TcpStream) -> Result<(Quien, u32), &'static str> {
-        let sin_red = |_| "se cortó la conexión";
-        tcp.set_nodelay(true).map_err(sin_red)?;
-        tcp.set_write_timeout(Some(TIMEOUT)).map_err(sin_red)?;
+    fn identificar(&self, abajo: &mut Enlace<CanalDeColector>) -> Result<(Quien, u32), String> {
+        let sin_red = |e: Fallo| format!("no se presentó como un colector ({e})");
+        // Sin bloquear se respeta el plazo aunque mande de a un byte
+        abajo.no_bloquear().map_err(sin_red)?;
         let mut nonce = [0u8; 32];
         rand::fill(&mut nonce).map_err(|_| "no hay números aleatorios")?;
-        let desafio = DelRelay::Challenge {
+        let hola = DelRelay::Hello {
             nonce: a_hex(&nonce),
         };
-        salida::enviar(tcp, &desafio).map_err(sin_red)?;
-        let presentacion =
-            salida::recibir(tcp, TIMEOUT).map_err(|_| "no se presentó como un colector")?;
+        enviar(abajo, &hola).map_err(sin_red)?;
+        let presentacion = abajo.esperar(TIMEOUT).map_err(sin_red)?;
         let saltos = match presentacion {
             Presentacion::Collector { hops, .. } | Presentacion::Code { hops, .. } => hops,
         };
@@ -190,9 +212,81 @@ impl<'a, F: Fn() -> Autorizados + Sync> Relay<'a, F> {
              probar de nuevo en 20 segundos",
         )?;
         if saltos >= SALTOS {
-            return Err("hay demasiados relays en cadena");
+            return Err("hay demasiados relays en cadena".into());
         }
         Ok((quien, saltos))
+    }
+
+    /// Repite mensajes en los dos sentidos hasta que una punta se corte.
+    fn repetir(
+        &self,
+        sesion: &Sesion,
+        abajo: &mut Enlace<CanalDeColector>,
+        arriba: &mut Enlace<tls::Canal>,
+    ) -> Result<(), Fallo> {
+        let mut revisado = Instant::now();
+        let mut ingreso = false;
+        loop {
+            if revisado.elapsed() >= REVISION {
+                if !sesion.quien.sigue_en(&(self.autorizados)()) {
+                    abajo.cerrar(1000, "Ya no está autorizado");
+                    return Err(Fallo::Otro("ya no está autorizado".into()));
+                }
+                revisado = Instant::now();
+            }
+            let mut quieto = true;
+            // Si uno no termina de recibir, no se le lee más al otro
+            if abajo.libre()? {
+                match arriba.recibir() {
+                    Ok(None) => {}
+                    Ok(Some(texto)) => {
+                        quieto = false;
+                        match para_colector(&texto) {
+                            Ok(mensaje) => {
+                                if let Some(pedido) = describir_pedido(&mensaje) {
+                                    registrar(&format!("Relay: para {}: {pedido}", sesion.nombre));
+                                }
+                                enviar(abajo, &mensaje)?;
+                            }
+                            Err(motivo) => self.anotar_rechazo(&format!(
+                                "un mensaje del servidor para {}: {motivo}",
+                                sesion.nombre
+                            )),
+                        }
+                    }
+                    Err(Fallo::Cerrada(codigo, motivo)) => {
+                        abajo.cerrar(codigo, &motivo);
+                        return Err(Fallo::Cerrada(codigo, motivo));
+                    }
+                    Err(fallo) => {
+                        abajo.cerrar(1000, "Sin conexión con el servidor");
+                        return Err(fallo);
+                    }
+                }
+            }
+            if arriba.libre()? {
+                match abajo.recibir() {
+                    Ok(None) => {}
+                    Ok(Some(texto)) => {
+                        quieto = false;
+                        match para_servidor(&texto, sesion, &mut ingreso) {
+                            Ok(mensaje) => enviar(arriba, &mensaje)?,
+                            Err(motivo) => {
+                                abajo.cerrar(1000, "Mensaje inválido");
+                                return Err(Fallo::Otro(format!("mandó {motivo}")));
+                            }
+                        }
+                    }
+                    Err(fallo) => {
+                        arriba.cerrar(1000, "");
+                        return Err(fallo);
+                    }
+                }
+            }
+            if quieto {
+                thread::sleep(PAUSA_CORTA);
+            }
+        }
     }
 
     fn anotar_rechazo(&self, detalle: &str) {
@@ -210,17 +304,154 @@ impl<'a, F: Fn() -> Autorizados + Sync> Relay<'a, F> {
     }
 }
 
-fn contestar_error(tcp: &mut TcpStream, motivo: &str) {
-    // Que entre en una línea de las que acepta el otro
-    let message = motivo.chars().take(400).collect();
-    let _ = salida::enviar(tcp, &DelRelay::Error { message });
+fn enviar<S: std::io::Read + std::io::Write>(
+    enlace: &mut Enlace<S>,
+    mensaje: &impl Serialize,
+) -> Result<(), Fallo> {
+    enlace
+        .enviar(serde_json::to_string(mensaje).expect("los mensajes siempre se pueden serializar"))
 }
 
-/// Quién abrió un túnel.
+fn contestar_error(abajo: &mut Enlace<CanalDeColector>, motivo: &str) {
+    let message = motivo.chars().take(400).collect();
+    if enviar(abajo, &DelRelay::Error { message }).is_ok() {
+        abajo.cerrar(1000, "");
+    }
+}
+
+fn es_texto_corto(texto: &str) -> bool {
+    texto.len() <= LARGO_TEXTO && !texto.contains(char::is_control)
+}
+
+/// Lo que puede llegarle a un colector: solo mensajes conocidos y de tamaño
+/// razonable. El que se manda se escribe de nuevo, no es el recibido.
+fn para_colector(texto: &str) -> Result<DelServidor, &'static str> {
+    let mensaje = serde_json::from_str(texto).map_err(|_| "no se entiende")?;
+    let es_ip = |ip: &String| ip.trim().parse::<Ipv4Addr>().is_ok();
+    let valido = match &mensaje {
+        DelServidor::Challenge { .. } | DelServidor::Desconocido => return Err("no se esperaba"),
+        DelServidor::Welcome { .. } | DelServidor::Alive { .. } => true,
+        DelServidor::Enrolled { name, .. } => es_texto_corto(name),
+        DelServidor::Ack { batch } => es_texto_corto(batch),
+        DelServidor::Config(config) => {
+            let relay = &config.relay;
+            config.targets.iter().all(|d| es_texto_corto(&d.ip))
+                && relay
+                    .clients
+                    .iter()
+                    .all(|c| es_texto_corto(&c.name) && es_texto_corto(&c.public_key))
+                && relay
+                    .codes
+                    .iter()
+                    .all(|c| es_texto_corto(&c.name) && es_texto_corto(&c.hash))
+        }
+        DelServidor::Ping {
+            ips, requested_by, ..
+        } => {
+            ips.len() <= IPS_POR_PEDIDO
+                && ips.iter().all(es_ip)
+                && requested_by.as_deref().is_none_or(es_texto_corto)
+        }
+        DelServidor::Ports {
+            ip,
+            ports,
+            requested_by,
+            ..
+        } => {
+            es_ip(ip)
+                && ports.len() <= PUERTOS_POR_PEDIDO
+                && requested_by.as_deref().is_none_or(es_texto_corto)
+        }
+    };
+    if valido {
+        Ok(mensaje)
+    } else {
+        Err("tiene datos inválidos")
+    }
+}
+
+/// Lo que se le pide hacer en su red. Queda también en el registro del relay.
+fn describir_pedido(mensaje: &DelServidor) -> Option<String> {
+    let (quien, que) = match mensaje {
+        DelServidor::Ping {
+            ips, requested_by, ..
+        } => (
+            requested_by,
+            format!("ping a {}", direcciones(ips.iter().map(String::as_str))),
+        ),
+        DelServidor::Ports {
+            ip,
+            ports,
+            requested_by,
+            ..
+        } => (
+            requested_by,
+            format!("puertos TCP de {ip}: {}", rangos(ports, |p| p.to_string())),
+        ),
+        _ => return None,
+    };
+    let quien = quien.as_deref().unwrap_or("un usuario de la web");
+    Some(format!("pedido de {quien}: {que}"))
+}
+
+/// Lo que puede mandar un colector. El contenido firmado se revisa pero no se
+/// reescribe, porque dejaría de coincidir con la firma.
+fn para_servidor(
+    texto: &str,
+    sesion: &Sesion,
+    ingreso: &mut bool,
+) -> Result<DelColector<'static>, &'static str> {
+    let mensaje: DelColector =
+        serde_json::from_str(texto).map_err(|_| "algo que no se entiende")?;
+    match (&sesion.quien, &mensaje) {
+        (Quien::Alta { .. }, DelColector::Enroll { .. }) => Ok(mensaje),
+        (_, DelColector::Enroll { .. }) if sesion.por_otro && !*ingreso => Ok(mensaje),
+        (Quien::Colector { id, .. }, DelColector::Signed { body, .. }) => {
+            let contenido: DelColector =
+                serde_json::from_str(body).map_err(|_| "algo que no se entiende")?;
+            match contenido {
+                DelColector::Auth { collector_id, .. }
+                    if !*ingreso && (sesion.por_otro || collector_id == *id) =>
+                {
+                    *ingreso = true;
+                    Ok(mensaje)
+                }
+                DelColector::Alive
+                | DelColector::Results { .. }
+                | DelColector::PingResult { .. }
+                | DelColector::PortsResult { .. }
+                    if *ingreso =>
+                {
+                    Ok(mensaje)
+                }
+                _ => Err("un mensaje que no corresponde"),
+            }
+        }
+        _ => Err("un mensaje que no corresponde"),
+    }
+}
+
+/// Una conexión ya autorizada.
+struct Sesion {
+    quien: Quien,
+    nombre: String,
+    /// Se conectó un relay en nombre de otro colector. Cuál es lo comprueba el
+    /// servidor, por la firma.
+    por_otro: bool,
+}
+
+/// Quién se conectó a este relay.
 #[derive(Debug, PartialEq)]
 enum Quien {
-    Colector { nombre: String, clave: String },
-    Alta { nombre: String, codigo: String },
+    Colector {
+        id: u32,
+        nombre: String,
+        clave: String,
+    },
+    Alta {
+        nombre: String,
+        codigo: String,
+    },
 }
 
 impl Quien {
@@ -258,6 +489,7 @@ fn reconocer(
                 .verify(&firma_relay(huella, nonce), &de_hex(signature)?)
                 .ok()?;
             Some(Quien::Colector {
+                id: cliente.id,
                 nombre: cliente.name.clone(),
                 clave: cliente.public_key.clone(),
             })
@@ -277,245 +509,5 @@ fn reconocer(
     }
 }
 
-/// Pasa bytes en un sentido hasta que se cierre, se calle o deje de estar autorizado.
-fn copiar(mut de: &TcpStream, mut a: &TcpStream, sigue: &(dyn Fn() -> bool + Sync)) {
-    let mut bytes = [0u8; 16 * 1024];
-    let (mut ultimo, mut revisado) = (Instant::now(), Instant::now());
-    let _ = de.set_read_timeout(Some(REVISION));
-    loop {
-        if revisado.elapsed() >= REVISION {
-            if !sigue() {
-                break;
-            }
-            revisado = Instant::now();
-        }
-        match de.read(&mut bytes) {
-            Ok(0) => {
-                // Solo este sentido: en el otro puede quedar algo por entregar
-                let _ = a.shutdown(Shutdown::Write);
-                return;
-            }
-            Ok(n) => {
-                ultimo = Instant::now();
-                if a.write_all(&bytes[..n]).is_err() {
-                    break;
-                }
-            }
-            Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(e)
-                if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
-                    && ultimo.elapsed() < SILENCIO => {}
-            Err(_) => break,
-        }
-    }
-    let _ = de.shutdown(Shutdown::Both);
-    let _ = a.shutdown(Shutdown::Both);
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::carpeta::Identidad;
-    use crate::codigo::Codigo;
-    use crate::protocolo::{ClienteAutorizado, CodigoAutorizado};
-    use crate::salida::Salidas;
-    use crate::tls::Huella;
-    use aws_lc_rs::digest;
-    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
-
-    const SECRETO: [u8; 10] = [7; 10];
-
-    fn acceso(id: u32, servidor: &str, salidas: &str) -> Acceso {
-        let clave = Ed25519KeyPair::generate().unwrap();
-        let identidad = Identidad {
-            servidor: servidor.into(),
-            huella: "ab".repeat(32),
-            tenant_id: 1,
-            collector_id: id,
-            clave_privada: a_hex(clave.to_pkcs8().unwrap().as_ref()),
-        };
-        Acceso::new(identidad, Salidas::leer(salidas).unwrap()).unwrap()
-    }
-
-    fn autorizar(clientes: &[&Acceso]) -> Autorizados {
-        Autorizados {
-            clients: clientes
-                .iter()
-                .map(|acceso| ClienteAutorizado {
-                    id: acceso.identidad.collector_id,
-                    name: format!("C{}", acceso.identidad.collector_id),
-                    public_key: a_hex(acceso.clave.public_key().as_ref()),
-                })
-                .collect(),
-            codes: vec![CodigoAutorizado {
-                name: "nuevo".into(),
-                hash: a_hex(digest::digest(&digest::SHA256, &SECRETO).as_ref()),
-            }],
-        }
-    }
-
-    /// Relay corriendo hasta que termine el proceso de test.
-    fn levantar(
-        acceso: Acceso,
-        autorizados: impl Fn() -> Autorizados + Send + Sync + 'static,
-    ) -> String {
-        let escucha = TcpListener::bind("127.0.0.1:0").unwrap();
-        let direccion = escucha.local_addr().unwrap().to_string();
-        thread::spawn(move || Relay::new(&acceso, autorizados).atender(&escucha));
-        direccion
-    }
-
-    /// Devuelve en mayúsculas lo que recibe.
-    fn servidor() -> String {
-        let escucha = TcpListener::bind("127.0.0.1:0").unwrap();
-        let direccion = escucha.local_addr().unwrap().to_string();
-        thread::spawn(move || {
-            for tcp in escucha.incoming() {
-                thread::spawn(move || {
-                    let mut tcp = tcp.unwrap();
-                    let mut bytes = [0; 100];
-                    while let Ok(n @ 1..) = tcp.read(&mut bytes) {
-                        let _ = tcp.write_all(&bytes[..n].to_ascii_uppercase());
-                    }
-                });
-            }
-        });
-        direccion
-    }
-
-    fn eco(tcp: &mut TcpStream) -> String {
-        tcp.write_all(b"hola").unwrap();
-        let mut bytes = [0; 4];
-        tcp.read_exact(&mut bytes).unwrap();
-        String::from_utf8(bytes.to_vec()).unwrap()
-    }
-
-    #[test]
-    fn tres_saltos_hasta_el_servidor() {
-        let servidor = servidor();
-        let a = acceso(1, &servidor, "directo");
-        // Los de atrás no conocen un servidor alcanzable: no lo eligen ellos
-        let nadie = "198.51.100.1:1";
-        let b_sin_salida = acceso(2, nadie, "directo");
-        let permiso = autorizar(&[&b_sin_salida]);
-        let relay_a = levantar(a, move || permiso.clone());
-        let b = Acceso {
-            salidas: Salidas::leer(&relay_a).unwrap(),
-            ..b_sin_salida
-        };
-        let c = acceso(3, nadie, "directo");
-        let permiso = autorizar(&[&c]);
-        let relay_b = levantar(b, move || permiso.clone());
-        let c = Acceso {
-            salidas: Salidas::leer(&relay_b).unwrap(),
-            ..c
-        };
-        let mut ruta = c.abrir(1).unwrap();
-        assert_eq!((ruta.via, eco(&mut ruta.tcp)), (Some(2), "HOLA".into()));
-
-        // Alta a través de los dos relays, solo con el código
-        let codigo = |secreto| Codigo {
-            tenant_id: 1,
-            secreto,
-            huella: Huella::parcial(&[0; 16]),
-        };
-        let salidas = Salidas::leer(&relay_b).unwrap();
-        let mut ruta = salida::abrir_con_codigo(nadie, &salidas, &codigo(SECRETO)).unwrap();
-        assert_eq!(eco(&mut ruta.tcp), "HOLA");
-        let error = salida::abrir_con_codigo(nadie, &salidas, &codigo([8; 10])).err();
-        assert!(error.unwrap().contains("no lo tiene autorizado"));
-
-        // Dos más lejos ya son cinco en cadena; el motivo llega hasta el origen
-        assert!(c.abrir(2).is_ok());
-        assert!(c.abrir(3).err().unwrap().contains("demasiados relays"));
-        assert!(c.abrir(4).err().unwrap().contains("demasiados relays"));
-    }
-
-    #[test]
-    fn no_se_puede_elegir_el_destino() {
-        let prohibido = TcpListener::bind("127.0.0.1:0").unwrap();
-        prohibido.set_nonblocking(true).unwrap();
-        let destino = prohibido.local_addr().unwrap();
-        let cliente = acceso(2, &destino.to_string(), "directo");
-        let permiso = autorizar(&[&cliente]);
-        let relay = levantar(acceso(1, &servidor(), "directo"), move || permiso.clone());
-
-        let mut tcp = TcpStream::connect(&relay).unwrap();
-        let DelRelay::Challenge { nonce } = salida::recibir(&mut tcp, TIMEOUT).unwrap() else {
-            panic!("sin desafío");
-        };
-        let mensaje = firma_relay(cliente.huella.bytes(), &de_hex(&nonce).unwrap());
-        salida::enviar(
-            &mut tcp,
-            &serde_json::json!({
-                "type": "collector", "collector_id": 2, "hops": 1,
-                "signature": a_hex(cliente.clave.sign(&mensaje).as_ref()),
-                "server": destino, "host": "127.0.0.1", "port": destino.port(), "target": destino,
-            }),
-        )
-        .unwrap();
-        let listo = salida::recibir(&mut tcp, TIMEOUT).unwrap();
-        assert!(matches!(listo, DelRelay::Ready { collector_id: 1 }));
-        // Tampoco pidiéndolo como a un proxy: es texto que recibe el servidor
-        let pedido = format!("connect {destino}");
-        tcp.write_all(pedido.as_bytes()).unwrap();
-        let mut recibido = vec![0; pedido.len()];
-        tcp.read_exact(&mut recibido).unwrap();
-        assert_eq!(recibido, pedido.to_ascii_uppercase().as_bytes());
-        assert_eq!(
-            prohibido.accept().err().unwrap().kind(),
-            ErrorKind::WouldBlock
-        );
-    }
-
-    #[test]
-    fn rechaza_a_los_demas() {
-        let (cliente, otro) = (acceso(2, "x:1", "directo"), acceso(2, "x:1", "directo"));
-        let ajeno = acceso(3, "x:1", "directo");
-        let autorizados = autorizar(&[&cliente]);
-        let presentar = |quien: &Acceso, huella: &[u8], nonce: &[u8]| {
-            let presentacion = Presentacion::Collector {
-                collector_id: quien.identidad.collector_id,
-                signature: a_hex(quien.clave.sign(&firma_relay(huella, nonce)).as_ref()),
-                hops: 1,
-            };
-            reconocer(&presentacion, &[1; 32], &[0xab; 32], &autorizados).is_some()
-        };
-        assert!(presentar(&cliente, &[0xab; 32], &[1; 32]));
-        assert!(!presentar(&otro, &[0xab; 32], &[1; 32]), "otra clave");
-        assert!(!presentar(&ajeno, &[0xab; 32], &[1; 32]), "no autorizado");
-        assert!(!presentar(&cliente, &[0xab; 32], &[2; 32]), "firma vieja");
-        assert!(!presentar(&cliente, &[0; 32], &[1; 32]), "otro servidor");
-    }
-
-    #[test]
-    fn al_quitar_la_autorizacion_se_corta() {
-        let cliente = acceso(2, "x:1", "directo");
-        let permiso = autorizar(&[&cliente]);
-        static QUITADA: AtomicUsize = AtomicUsize::new(0);
-        let relay = levantar(acceso(1, &servidor(), "directo"), move || {
-            match QUITADA.load(Ordering::Relaxed) {
-                0 => permiso.clone(),
-                _ => Autorizados::default(),
-            }
-        });
-        let cliente = Acceso {
-            salidas: Salidas::leer(&relay).unwrap(),
-            ..cliente
-        };
-        let mut ruta = cliente.abrir(1).unwrap();
-        assert_eq!(eco(&mut ruta.tcp), "HOLA");
-        QUITADA.store(1, Ordering::Relaxed);
-        ruta.tcp.set_read_timeout(Some(REVISION * 3)).unwrap();
-        assert!(matches!(ruta.tcp.read(&mut [0; 1]), Ok(0)) || ruta.tcp.write_all(b"x").is_err());
-        assert!(cliente.abrir(1).is_err());
-    }
-
-    #[test]
-    fn direccion_concreta() {
-        assert!(leer_direccion("10.20.0.5:8007\n").is_ok());
-        for mala in ["0.0.0.0:8007", "10.20.0.5", "10.20.0.5:0", "equipo:8007"] {
-            assert!(leer_direccion(mala).is_err(), "{mala}");
-        }
-    }
-}
+mod tests;

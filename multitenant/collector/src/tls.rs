@@ -4,16 +4,19 @@ use std::fmt;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use aws_lc_rs::digest;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{CryptoProvider, verify_tls13_signature};
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::server::ParsedCertificate;
+use rustls::crypto::{CryptoProvider, verify_tls13_signature, verify_tls13_signature_with_raw_key};
+use rustls::pki_types::{
+    CertificateDer, PrivatePkcs8KeyDer, ServerName, SubjectPublicKeyInfoDer, UnixTime,
+};
+use rustls::server::{AlwaysResolvesServerRawPublicKeys, ParsedCertificate};
+use rustls::sign::CertifiedKey;
 use rustls::{
     CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct, PeerIncompatible,
-    SignatureScheme, StreamOwned,
+    ServerConfig, ServerConnection, SignatureScheme, StreamOwned,
 };
 
 use crate::protocolo::{a_hex, de_hex};
@@ -34,7 +37,7 @@ impl Huella {
         &self.0
     }
 
-    fn corresponde_a(&self, completa: &Huella) -> bool {
+    pub fn corresponde_a(&self, completa: &Huella) -> bool {
         completa.0.starts_with(&self.0)
     }
 }
@@ -74,6 +77,7 @@ pub struct Info {
 #[derive(Debug)]
 struct Verificador {
     esperada: Option<Huella>,
+    identificacion: Identificacion,
     recibida: Mutex<Option<Huella>>,
     proveedor: Arc<CryptoProvider>,
 }
@@ -87,7 +91,12 @@ impl ServerCertVerifier for Verificador {
         _ocsp: &[u8],
         _ahora: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        let clave = ParsedCertificate::try_from(certificado)?.subject_public_key_info();
+        let clave = match self.identificacion {
+            Identificacion::Certificado => {
+                ParsedCertificate::try_from(certificado)?.subject_public_key_info()
+            }
+            Identificacion::ClaveCruda => SubjectPublicKeyInfoDer::from(certificado.as_ref()),
+        };
         let huella = Huella(digest::digest(&digest::SHA256, &clave).as_ref().to_vec());
         let coincide = self
             .esperada
@@ -116,18 +125,101 @@ impl ServerCertVerifier for Verificador {
         certificado: &CertificateDer<'_>,
         firma: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        verify_tls13_signature(
-            mensaje,
-            certificado,
-            firma,
-            &self.proveedor.signature_verification_algorithms,
-        )
+        let algoritmos = &self.proveedor.signature_verification_algorithms;
+        match self.identificacion {
+            Identificacion::Certificado => {
+                verify_tls13_signature(mensaje, certificado, firma, algoritmos)
+            }
+            Identificacion::ClaveCruda => verify_tls13_signature_with_raw_key(
+                mensaje,
+                &SubjectPublicKeyInfoDer::from(certificado.as_ref()),
+                firma,
+                algoritmos,
+            ),
+        }
+    }
+
+    fn requires_raw_public_keys(&self) -> bool {
+        self.identificacion == Identificacion::ClaveCruda
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         self.proveedor
             .signature_verification_algorithms
             .supported_schemes()
+    }
+}
+
+/// Cómo prueba quién es la otra punta.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Identificacion {
+    /// El servidor.
+    Certificado,
+    /// Otro colector: su clave de siempre, sin certificado (RFC 7250).
+    ClaveCruda,
+}
+
+/// Huella de la clave de un colector, igual que en `backend/app/core/collectors.py`.
+pub fn huella_de_ed25519(publica: &[u8]) -> Huella {
+    const CABECERA: &[u8] = b"\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00";
+    let clave = [CABECERA, publica].concat();
+    Huella(digest::digest(&digest::SHA256, &clave).as_ref().to_vec())
+}
+
+pub type CanalDeColector = StreamOwned<ServerConnection, TcpStream>;
+
+/// Configuración para recibir a otros colectores con la clave propia.
+pub fn servidor_con_clave(privada: &str) -> Result<Arc<ServerConfig>, String> {
+    let error = |e: rustls::Error| format!("No se pudo preparar el relay: {e}");
+    let proveedor = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let der = PrivatePkcs8KeyDer::from(de_hex(privada).unwrap_or_default());
+    let clave = proveedor
+        .key_provider
+        .load_private_key(der.into())
+        .map_err(error)?;
+    let publica = clave
+        .public_key()
+        .ok_or("La clave no sirve para el relay")?;
+    let publica = CertificateDer::from(publica.to_vec());
+    let clave = Arc::new(CertifiedKey::new(vec![publica], clave));
+    let config = ServerConfig::builder_with_provider(proveedor)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(error)?
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(AlwaysResolvesServerRawPublicKeys::new(clave)));
+    Ok(Arc::new(config))
+}
+
+/// Recibe a otro colector. El plazo es para todo el saludo.
+pub fn aceptar(
+    mut tcp: TcpStream,
+    config: Arc<ServerConfig>,
+    plazo: Duration,
+) -> Result<CanalDeColector, String> {
+    let error = |e: &dyn fmt::Display| format!("no completó el saludo TLS ({e})");
+    let limite = Instant::now() + plazo;
+    let mut conexion = ServerConnection::new(config).map_err(|e| error(&e))?;
+    tcp.set_nodelay(true).map_err(|e| error(&e))?;
+    tcp.set_write_timeout(Some(plazo)).map_err(|e| error(&e))?;
+    loop {
+        while conexion.wants_write() {
+            conexion.write_tls(&mut tcp).map_err(|e| error(&e))?;
+        }
+        if !conexion.is_handshaking() {
+            return Ok(StreamOwned::new(conexion, tcp));
+        }
+        let falta = limite.saturating_duration_since(Instant::now());
+        if falta.is_zero() {
+            return Err(error(&"tardó demasiado"));
+        }
+        tcp.set_read_timeout(Some(falta)).map_err(|e| error(&e))?;
+        if conexion.read_tls(&mut tcp).map_err(|e| error(&e))? == 0 {
+            return Err(error(&"cerró la conexión"));
+        }
+        if let Err(e) = conexion.process_new_packets() {
+            let _ = conexion.write_tls(&mut tcp); // le avisa el motivo
+            return Err(error(&e));
+        }
     }
 }
 
@@ -139,12 +231,14 @@ pub fn conectar(
     mut tcp: TcpStream,
     host: &str,
     esperada: Option<&Huella>,
+    identificacion: Identificacion,
 ) -> Result<(Canal, Huella), Error> {
     let otro = |e: &dyn fmt::Display| Error::Otro(e.to_string());
 
     let proveedor = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let verificador = Arc::new(Verificador {
         esperada: esperada.cloned(),
+        identificacion,
         recibida: Mutex::new(None),
         proveedor: proveedor.clone(),
     });
@@ -185,7 +279,7 @@ pub fn probar(
 
     let tcp = conectar_tcp(host, puerto, timeout)
         .map_err(|e| Error::Otro(format!("no se pudo conectar a {host}:{puerto}: {e}")))?;
-    let (mut canal, _) = conectar(tcp, host, esperada)?;
+    let (mut canal, _) = conectar(tcp, host, esperada, Identificacion::Certificado)?;
     let version = format!("{:?}", canal.conn.protocol_version().expect("ya negociada"));
     let cifrado = canal.conn.negotiated_cipher_suite().expect("ya negociado");
     let cifrado = format!("{:?}", cifrado.suite());

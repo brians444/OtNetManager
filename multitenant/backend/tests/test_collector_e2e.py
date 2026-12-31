@@ -285,7 +285,8 @@ def test_three_collectors_in_a_chain(
   client, admin_headers, db_session, location_factory, device_factory, interface_factory, network,
   tmp_path,
 ):
-  """C sale por B, B por A, y solo A conoce una direccion que llega al servidor."""
+  """C sale por B, B por A, y solo A conoce una direccion que llega al servidor.
+  A y B no son un tunel: interpretan y repiten cada mensaje."""
   db_session.add(MonitoringConfig(
     enabled=True, ping_interval_seconds=1, ping_timeout_seconds=1, ping_count=1))
   db_session.commit()
@@ -318,7 +319,9 @@ def test_three_collectors_in_a_chain(
       server = "198.51.100.1:1" if relay else f"127.0.0.1:{network.port}"
       enroll = ["alta", server, "--codigo", created["enrollment_code"], "--redes", "127.0.0.0/8"]
       if relay:
-        enroll += ["--via", address[relay]]
+        [reference] = [r["reference"] for r in created["relays"]]
+        assert reference.endswith(f"@{address[relay]}")
+        enroll += ["--via", reference]
       # La autorizacion llega al relay en el proximo latido
       deadline = time.monotonic() + 40
       while (result := run(*enroll, "--dir", folder)).returncode != 0:
@@ -329,7 +332,7 @@ def test_three_collectors_in_a_chain(
         probe.bind(("127.0.0.1", 0))
         address[name] = f"127.0.0.1:{probe.getsockname()[1]}"
       if name != "C":
-        assert run("relay", address[name], "--dir", folder).returncode == 0
+        assert f"@{address[name]}" in run("relay", address[name], "--dir", folder).stdout.decode()
       start(name)
       wait_for(lambda: newest(name) > datetime.min, 40, f"mide {name}")
 
@@ -341,6 +344,11 @@ def test_three_collectors_in_a_chain(
     listed = {c["name"]: c for c in client.get("/api/collectors", headers=admin_headers).json()}
     assert listed["A"]["relay_address"] == address["A"]
     assert [listed[n]["relays"][0]["in_use"] for n in ("B", "C")] == [True, True]
+
+    # Los intermedios dejan constancia de lo que se le pidio a otro
+    for name in ("A", "B"):
+      log = (tmp_path / name / "collector.log").read_text(encoding="utf-8")
+      assert "pedido de" in log and "ping a 127.0.0.1" in log, log
 
     # Cae el primero: los otros siguen midiendo y al volver no falta nada
     running["A"].kill()

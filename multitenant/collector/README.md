@@ -78,7 +78,8 @@ servidor y Sur no; los dos con la 0.6 o superior.
    .\collector.exe relay 10.20.0.5:8007
    ```
 
-   Tiene que decir `Relay: escucha en 10.20.0.5:8007`. Permitir ese puerto de entrada
+   Muestra el texto para salir por él, `HUELLA@10.20.0.5:8007`, y al reiniciar tiene que
+   decir `Relay: escucha en 10.20.0.5:8007`. Permitir ese puerto de entrada
    en su firewall, solo desde Sur (`10.20.0.9` en el ejemplo):
 
    ```bat
@@ -86,29 +87,36 @@ servidor y Sur no; los dos con la 0.6 o superior.
    ```
 
 2. **En la web**, crear Sur y marcar Norte en **Sale a través de**. El comando de alta
-   ya incluye `--via 10.20.0.5:8007`. SERVIDOR se deja como está aunque desde Sur no se
+   ya incluye `--via HUELLA@10.20.0.5:8007`. SERVIDOR se deja como está aunque desde Sur no se
    llegue.
 3. **En Sur**, ejecutar ese comando y `correr`.
 
 Si Sur ya estaba dado de alta: marcar Norte en la web, ejecutar en Sur
-`collector salida 10.20.0.5:8007` y reiniciar `correr`.
+`collector salida HUELLA@10.20.0.5:8007` y reiniciar `correr`.
 
 - **Varias salidas:** `--via` y `salida` aceptan una lista que se prueba en orden, por
-  ejemplo `10.20.0.5:8007,10.20.0.6:8007,directo`. Se elige al conectar: no vuelve a la
-  primera hasta que se corte la que está usando.
+  ejemplo `HUELLA1@10.20.0.5:8007,HUELLA2@10.20.0.6:8007,directo`. Se elige al
+  conectar: no vuelve a la primera hasta que se corte la que está usando.
 - **En cadena:** Sur también puede ser relay de otro. Hasta 4 colectores.
-- **Seguridad:** el TLS es entre Sur y el servidor; Norte solo ve tráfico cifrado. Por
-  el relay se llega únicamente al servidor: el que se conecta no puede pedir otro destino.
+- **Seguridad:** Sur nunca se conecta con el servidor. Norte interpreta cada mensaje y
+  repite solo los que conoce. Ve los datos de Sur, pero no puede modificarlos: van
+  firmados. Qué cubre y qué no: `../DISENO.md`, sección 3.
+- **Si se repite el alta de Norte** cambia su huella: copiar la nueva y ejecutar
+  `collector salida` en Sur.
+- **Para actualizar,** primero el servidor, después Norte y al final Sur: Norte no
+  repite mensajes de una versión más nueva que la suya.
 - **Para dejar de ser relay:** `collector relay no` y reiniciar.
 
-`collector.log` anota en el relay quién se conecta, desde dónde y los rechazos.
+`collector.log` anota en el relay quién se conecta, desde dónde, los pedidos que se le
+hacen a los de atrás y los rechazos.
 
 ### Actualizar
 
 Cerrar `correr`, reemplazar el ejecutable y volver a abrirlo: el alta y las
 mediciones pendientes se conservan. Desde la 0.3 hace ping y escaneo de red a pedido; desde la 0.4, escaneo de
 puertos TCP; desde la 0.5, `collector.log`; desde la 0.6, relay. Hacia una versión nueva del servidor no
-hace falta actualizarlo enseguida: lo anterior sigue funcionando.
+hace falta actualizarlo enseguida: lo anterior sigue funcionando. Al revés no: la 0.6
+necesita el servidor actualizado.
 
 ### Sin conexión
 
