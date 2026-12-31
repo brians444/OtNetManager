@@ -10,10 +10,13 @@ use tungstenite::{Error as WsError, Message, WebSocket};
 
 use crate::carpeta::Identidad;
 use crate::codigo::Codigo;
+use crate::equipo;
 use crate::medidor;
 use crate::ping;
-use crate::protocolo::{self, Config, DelColector, DelServidor, Destino, a_hex, de_hex};
+use crate::protocolo::{self, Config, DelColector, DelServidor, Destino, Puerto, a_hex, de_hex};
+use crate::puertos;
 use crate::redes::Redes;
+use crate::registro::{direcciones, rangos, registrar};
 use crate::tls::{self, Canal, Huella};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -193,17 +196,88 @@ pub trait Colector {
     fn rechazada(&self, id: &str);
 }
 
-/// Pings a pedido a la vez. Cada uno corre en su hilo para no frenar la conexión.
+const OCUPADO: &str = "está ocupado con otros pedidos, probar en un rato";
+/// Pedidos a la vez. Cada uno corre en su hilo para no frenar la conexión.
 const PEDIDOS_A_LA_VEZ: usize = 8;
 
 /// Hace el ping pedido y devuelve la respuesta a enviar. Valen las mismas redes
 /// permitidas que para la medición periódica.
-fn responder_ping(id: u64, config: &Config, redes: &Redes) -> String {
-    let ronda = medidor::medir(config, redes, &ping::ping);
+fn responder_ping(id: u64, config: &Config, redes: &Redes, quien: Option<&str>) -> String {
+    let destinos = direcciones(config.targets.iter().map(|d| d.ip.as_str()));
+    let pedido = match config.targets.len() {
+        1 => format!("ping a {destinos}"),
+        n => format!("escaneo de red (ping) de {n} direcciones: {destinos}"),
+    };
+    let ronda = registrar_pedido(id, quien, &pedido, || {
+        let ronda = medidor::medir(config, redes, &ping::ping);
+        let responden = ronda.resultados.iter().filter(|r| r.1.is_some()).count();
+        let mut resumen = format!("responden {responden} de {}", ronda.resultados.len());
+        if ronda.denegadas > 0 {
+            resumen += &format!(", {} fuera de las redes permitidas", ronda.denegadas);
+        }
+        if let Some(error) = &ronda.error {
+            resumen += &format!(", error: {error}");
+        }
+        (ronda, resumen)
+    });
     DelColector::PingResult {
         id,
         results: &ronda.resultados,
         error: ronda.error.as_deref(),
+    }
+    .a_json()
+}
+
+/// Deja constancia de quién pidió qué, antes de hacerlo y al terminar.
+fn registrar_pedido<T>(
+    id: u64,
+    quien: Option<&str>,
+    pedido: &str,
+    hacer: impl FnOnce() -> (T, String),
+) -> T {
+    let quien = quien.unwrap_or("un usuario de la web");
+    registrar(&format!("Pedido {id} de {quien}: {pedido}"));
+    let inicio = Instant::now();
+    let (resultado, resumen) = hacer();
+    let segundos = inicio.elapsed().as_secs_f64();
+    registrar(&format!(
+        "Pedido {id} terminado en {segundos:.1} s: {resumen}"
+    ));
+    resultado
+}
+
+fn responder_puertos(
+    id: u64,
+    ip: &str,
+    pedidos: &[u16],
+    redes: &Redes,
+    quien: Option<&str>,
+) -> String {
+    let pedido = format!(
+        "escaneo de puertos TCP de {ip}: {}",
+        rangos(pedidos, |puerto| puerto.to_string())
+    );
+    let escaneo = registrar_pedido(id, quien, &pedido, || {
+        let escaneo = puertos::escanear(ip, pedidos, redes);
+        let abiertos: Vec<u16> = escaneo
+            .resultados
+            .iter()
+            .filter(|(_, estado)| *estado == Puerto::Open)
+            .map(|(puerto, _)| *puerto)
+            .collect();
+        let mut resumen = match abiertos.len() {
+            0 => "ninguno abierto".to_string(),
+            _ => format!("abiertos {}", rangos(&abiertos, |p| p.to_string())),
+        };
+        if let Some(error) = &escaneo.error {
+            resumen += &format!(", error: {error}");
+        }
+        (escaneo, resumen)
+    });
+    DelColector::PortsResult {
+        id,
+        results: &escaneo.resultados,
+        error: escaneo.error.as_deref(),
     }
     .a_json()
 }
@@ -240,6 +314,14 @@ fn atender_hasta_fallar(
 
     let (mut socket, huella, nonce) = Socket::abrir(&identidad.servidor, &esperada)?;
     let firma = clave.sign(&protocolo::firma_ingreso(huella.bytes(), &nonce));
+    let propia = socket.ws.get_ref().sock.local_addr().ok();
+    let equipo = equipo::datos(propia.map(|direccion| direccion.ip()), redes);
+    registrar(&format!(
+        "Equipo: {} | {} | {}",
+        equipo.hostname,
+        equipo.os,
+        equipo.ips.join(", ")
+    ));
     socket.enviar(
         DelColector::Auth {
             tenant_id: identidad.tenant_id,
@@ -247,6 +329,7 @@ fn atender_hasta_fallar(
             signature: a_hex(firma.as_ref()),
             version: VERSION,
             platform: &plataforma(),
+            host: &equipo,
         }
         .a_json(),
     )?;
@@ -276,11 +359,12 @@ fn atender_hasta_fallar(
         match socket.recibir()? {
             None | Some(DelServidor::Desconocido) => {}
             Some(DelServidor::Ping { id, .. }) if en_curso == PEDIDOS_A_LA_VEZ => {
+                registrar(&format!("Pedido {id} de ping rechazado: {OCUPADO}"));
                 socket.enviar(
                     DelColector::PingResult {
                         id,
                         results: &[],
-                        error: Some("está ocupado con otros pedidos, probar en un rato"),
+                        error: Some(OCUPADO),
                     }
                     .a_json(),
                 )?;
@@ -290,6 +374,7 @@ fn atender_hasta_fallar(
                 ips,
                 timeout_seconds,
                 attempts,
+                requested_by,
             }) => {
                 en_curso += 1;
                 let config = Config {
@@ -301,7 +386,41 @@ fn atender_hasta_fallar(
                 let (redes, respuesta_lista) = (redes.clone(), respuesta_lista.clone());
                 thread::spawn(move || {
                     // Falla solo si mientras tanto se cortó la conexión.
-                    let _ = respuesta_lista.send(responder_ping(id, &config, &redes));
+                    let _ = respuesta_lista.send(responder_ping(
+                        id,
+                        &config,
+                        &redes,
+                        requested_by.as_deref(),
+                    ));
+                });
+            }
+            Some(DelServidor::Ports { id, .. }) if en_curso == PEDIDOS_A_LA_VEZ => {
+                registrar(&format!("Pedido {id} de puertos rechazado: {OCUPADO}"));
+                socket.enviar(
+                    DelColector::PortsResult {
+                        id,
+                        results: &[],
+                        error: Some(OCUPADO),
+                    }
+                    .a_json(),
+                )?;
+            }
+            Some(DelServidor::Ports {
+                id,
+                ip,
+                ports,
+                requested_by,
+            }) => {
+                en_curso += 1;
+                let (redes, respuesta_lista) = (redes.clone(), respuesta_lista.clone());
+                thread::spawn(move || {
+                    let _ = respuesta_lista.send(responder_puertos(
+                        id,
+                        &ip,
+                        &ports,
+                        &redes,
+                        requested_by.as_deref(),
+                    ));
                 });
             }
             Some(DelServidor::Config(config)) => {

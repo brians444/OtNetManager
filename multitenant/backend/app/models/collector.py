@@ -1,5 +1,5 @@
 """Colectores: programas instalados en las plantas que hacen los pings."""
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, LargeBinary, String, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, LargeBinary, String, UniqueConstraint, func
 from sqlalchemy.orm import relationship
 
 from ..core.database import Base
@@ -32,6 +32,10 @@ class Collector(TenantMixin, Base):
   last_seen_at = Column(DateTime)
   version = Column(String(50))
   platform = Column(String(50))
+  # Equipo donde corre, segun el mismo colector (0.5 o superior)
+  hostname = Column(String(255))
+  os = Column(String(255))
+  ip_addresses = Column(JSON)
   # Lo que informa el colector sobre su ultima ronda
   denied_count = Column(Integer, nullable=False, default=0, server_default="0")
   last_error = Column(String(500))

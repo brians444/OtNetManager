@@ -125,8 +125,8 @@ quedarse en la 1.20, sin parches.
 
 ### Límites de seguridad
 
-- Solo sabe hacer ping y barrer una subred. **No ejecuta comandos** que mande el
-  servidor.
+- Solo sabe hacer ping, barrer una subred y probar puertos TCP. **No ejecuta
+  comandos** que mande el servidor.
 - Un archivo local define las redes permitidas (ej. `10.20.0.0/16`). Aunque
   comprometan el servidor, no se puede usar el colector para explorar otras.
 - El servidor solo acepta resultados de interfaces asignadas a ese colector.
@@ -235,6 +235,18 @@ respuesta. Si no está, dice "colector sin conexión", no "equipo caído".
 El escaneo y el IPAM funcionan igual. No hizo falta pasarlos a segundo plano ni
 guardar trabajos en la base: el colector mide 64 direcciones a la vez y una /24
 tarda unos 8 segundos. El máximo por pedido es una /22.
+
+### Escaneo de puertos
+
+Lo pide un administrador desde la lista de equipos y lo hace solo el colector.
+Abre y cierra conexiones TCP, sin mandar datos, de a 4 y con 3 s de espera: hay PLC
+que se cuelgan con más. Un colector hace uno por vez. La web lo divide en tandas de
+32 puertos para mostrar el avance; cada tanda queda en auditoría. El resultado no
+se guarda.
+
+No se usa nmap: su licencia considera obra derivada a un programa hecho para
+ejecutarlo e interpretar su resultado, y para un producto cerrado exige una
+licencia comercial (nmap.org/oem). Por eso no se detectan versiones de servicios.
 
 ### Frontend
 

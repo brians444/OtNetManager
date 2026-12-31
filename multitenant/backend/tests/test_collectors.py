@@ -419,3 +419,19 @@ def test_server_ping_can_be_disabled(monkeypatch):
   monkeypatch.setattr(settings.collectors, "server_ping", False)
   monkeypatch.setattr(scheduler_module, "active_tenant_ids", lambda: pytest.fail("no tenia que medir"))
   scheduler_module.ping_due_tenants()
+
+
+def test_collector_reports_its_host(client, admin_headers, create):
+  fake = FakeCollector(client)
+  fake.enroll(create()["enrollment_code"])
+  host = {"hostname": "SRV-PLANTA", "os": "Windows Server 2012 R2", "ips": ["10.0.0.9", "192.168.1.9"]}
+
+  def connect(**info):
+    with client.websocket_connect("/collector/ws") as ws:
+      fake.auth(ws, **info)
+      ws.receive_json()
+    [listed] = client.get("/api/collectors", headers=admin_headers).json()
+    return {"hostname": listed["hostname"], "os": listed["os"], "ips": listed["ip_addresses"]}
+
+  assert connect() == {"hostname": None, "os": None, "ips": []}  # anterior a la 0.5
+  assert connect(host=host) == host

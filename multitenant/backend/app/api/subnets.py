@@ -365,7 +365,7 @@ def ping_subnet_ipam(
   all_hosts = list(network.hosts())
   all_host_strs = [str(ip) for ip in all_hosts]
   if collector is not None:
-    ping_results = ping_from(db, collector, all_host_strs)
+    ping_results = ping_from(db, collector, all_host_strs, current_user.username)
   else:
     ping_results = ping_multiple_hosts(all_host_strs, max_workers=20, timeout=2)
   ping_map = {pr["ip"]: pr for pr in ping_results}

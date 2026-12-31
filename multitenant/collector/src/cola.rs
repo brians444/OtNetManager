@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::reloj::registrar;
+use crate::registro::registrar;
 
 /// Con 500 equipos medidos cada 5 minutos alcanza para más de 2 meses.
 pub const LIMITE: u64 = 200 * 1024 * 1024;

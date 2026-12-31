@@ -39,7 +39,22 @@ administradores y quien hizo el alta (en Linux, su dueño).
 | `identidad.json` | Servidor, huella y **clave privada**. No copiarlo a otro equipo: dar de alta uno nuevo |
 | `redes.txt` | Redes que puede medir. Se edita a mano y se reinicia el colector |
 | `memoria.json` | Última configuración, para medir aunque arranque sin conexión |
+| `collector.log` | Registro de actividad (ver abajo) |
 | `pendientes\` | Mediciones que el servidor no confirmó |
+
+### Registro
+
+`collector.log` anota todo lo que el colector manda a la red, para saber si un
+tráfico salió de él: cada escaneo o ping pedido desde la web, con quién lo pidió, las
+direcciones y los puertos, y cada ronda de monitoreo. Los pedidos se ven también en
+la consola; las rondas, solo en el archivo.
+
+- Las horas son UTC (terminan en `Z`) y salen del reloj del equipo.
+- Las direcciones de una ronda son las del último `Monitoreo cada ... de:`.
+- Al llegar a 10 MB pasa a `collector.log.1`; se conservan 5 anteriores.
+
+Al conectarse informa a la web su nombre, sistema operativo y las IP desde las que
+llega al servidor y a sus redes.
 
 ### Varios en una ubicación
 
@@ -51,7 +66,9 @@ redes y tenerlas en `redes.txt`. Cada equipo se da de alta con su propio código
 ### Actualizar
 
 Cerrar `correr`, reemplazar el ejecutable y volver a abrirlo: el alta y las
-mediciones pendientes se conservan. Desde la 0.3 hace ping y escaneo a pedido.
+mediciones pendientes se conservan. Desde la 0.3 hace ping y escaneo de red a pedido; desde la 0.4, escaneo de
+puertos TCP; desde la 0.5, `collector.log`. Hacia una versión nueva del servidor no
+hace falta actualizarlo enseguida: lo anterior sigue funcionando.
 
 ### Sin conexión
 

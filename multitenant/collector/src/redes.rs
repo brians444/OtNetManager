@@ -12,6 +12,16 @@ struct Red {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Redes(Vec<Red>);
 
+impl std::fmt::Display for Redes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let redes = self.0.iter().map(|red| {
+            let base = Ipv4Addr::from(red.base);
+            format!("{base}/{}", red.mascara.count_ones())
+        });
+        f.write_str(&redes.collect::<Vec<_>>().join(", "))
+    }
+}
+
 impl Redes {
     /// Una red por línea o separadas por comas; `#` inicia un comentario.
     pub fn leer(texto: &str) -> Result<Self, String> {
@@ -32,6 +42,13 @@ impl Redes {
     pub fn permite(&self, ip: Ipv4Addr) -> bool {
         let ip = u32::from(ip);
         self.0.iter().any(|red| ip & red.mascara == red.base)
+    }
+
+    /// Una dirección de cada red.
+    pub fn ejemplos(&self) -> impl Iterator<Item = Ipv4Addr> {
+        self.0
+            .iter()
+            .map(|red| (red.base | (!red.mascara & 1)).into())
     }
 }
 
@@ -63,6 +80,12 @@ mod tests {
         for no in ["10.21.0.1", "192.168.1.8", "172.16.5.12"] {
             assert!(!redes.permite(no.parse().unwrap()), "{no}");
         }
+        assert_eq!(
+            redes.to_string(),
+            "10.20.0.0/16, 192.168.1.7/32, 172.16.5.8/30"
+        );
+        let ejemplos: Vec<_> = redes.ejemplos().map(|ip| ip.to_string()).collect();
+        assert_eq!(ejemplos, ["10.20.0.1", "192.168.1.7", "172.16.5.9"]);
         let todas = Redes::leer("0.0.0.0/0").unwrap();
         assert!(todas.permite(Ipv4Addr::new(8, 8, 8, 8)));
     }

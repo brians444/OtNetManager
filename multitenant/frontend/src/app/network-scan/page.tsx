@@ -149,6 +149,14 @@ function NetworkScanPageContent() {
 
         {scanResult && (
           <>
+            <p className="text-sm text-muted-foreground mb-4">
+              {t("networkScan.scannedBy")}:{" "}
+              <span className="font-medium text-foreground">
+                {scanResult.collector_name !== null
+                  ? `${t("networkScan.collector")} ${scanResult.collector_name}`
+                  : t("networkScan.server")}
+              </span>
+            </p>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
               <Card>
                 <CardContent className="pt-4 pb-4">

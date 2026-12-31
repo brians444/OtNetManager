@@ -41,9 +41,9 @@ fn equipo_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-/// Mensaje al registro, con la hora UTC del equipo.
-pub fn registrar(mensaje: &str) {
-    eprintln!("{} {mensaje}", formato_utc(equipo_ms() / 1000));
+/// Hora UTC del equipo, para el registro.
+pub fn ahora_utc() -> String {
+    formato_utc(equipo_ms() / 1000)
 }
 
 /// `2026-12-26 14:05:09Z`. Algoritmo civil_from_days de Howard Hinnant.

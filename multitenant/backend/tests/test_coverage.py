@@ -9,6 +9,7 @@ import pytest
 import app.core.alerting as alerting
 from app.core import collectors
 from app.core.coverage import Coverage, current_statuses, is_connected
+from app.models.audit_log import AuditLog
 from app.models.collector import Collector, CollectorSubnet
 from app.models.monitoring import Alert, DeviceStatusHistory
 from app.models.user import DeviceInterface
@@ -234,7 +235,7 @@ def test_collector_alerts_respect_user_locations(
 
 @pytest.fixture()
 def answering(client, admin_headers, plant):  # noqa: F811
-  """Colector conectado que contesta los pings con `answer(mensaje)`."""
+  """Colector conectado que contesta un pedido con `answer(mensaje)`."""
   sockets = []
 
   def _start(answer, version="0.3.0"):
@@ -249,13 +250,13 @@ def answering(client, admin_headers, plant):  # noqa: F811
 
     def serve():
       message = ws.receive_json()
-      while message["type"] != "ping":
+      while message["type"] not in ("ping", "ports"):
         message = ws.receive_json()
       reply = answer(message)
       if reply is None:
         ws.close()
       else:
-        ws.send_json({"type": "ping_result", "id": message["id"], **reply})
+        ws.send_json({"type": f"{message['type']}_result", "id": message["id"], **reply})
     threading.Thread(target=serve, daemon=True).start()
     return fake
   yield _start
@@ -275,14 +276,15 @@ def test_ping_goes_through_the_collector(
 
 
 def test_scan_goes_through_the_collector(
-  client, admin_headers, answering, plant, subnet_factory  # noqa: F811
+  client, admin_headers, db_session, answering, plant, subnet_factory  # noqa: F811
 ):
   subnet = subnet_factory(name="OT", cidr="10.0.0.0/29", location_id=plant["location"]).id
   # La ultima no se pudo medir: no figura como caida
-  answering(lambda m: {"results": [[i, 1.0 if i == 0 else None] for i in range(5)]})
+  fake = answering(lambda m: {"results": [[i, 1.0 if i == 0 else None] for i in range(5)]})
   body = client.post(f"/api/network/{subnet}/scan", headers=admin_headers).json()
   assert (body["scanned_ips"], body["online_count"], body["offline_count"]) == (5, 1, 4)
   assert body["results"][0]["ip"] == "10.0.0.1"
+  assert body["collector_name"] == db_session.get(Collector, fake.collector_id).name
 
 
 @pytest.mark.parametrize("reply, status, text", [
@@ -318,3 +320,48 @@ def test_ping_without_available_collector(
   big = subnet_factory(name="G", cidr="10.0.0.0/21", location_id=plant["location"]).id
   assert client.post(f"/api/network/{big}/scan", headers=admin_headers).status_code == 400
   assert is_connected(collector)
+
+
+# ========== ESCANEO DE PUERTOS ==========
+
+def test_port_scan_goes_through_the_collector(
+  client, admin_headers, admin_user, db_session, answering, plant  # noqa: F811
+):
+  asked = []
+  answering(lambda m: asked.append((m["ip"], m["ports"], m["requested_by"])) or {
+    "results": [[502, "open"], [80, "closed"], [9999, "open"]]}, version="0.4.0")
+  response = client.post(
+    f"/api/devices/{plant['device']}/ports", headers=admin_headers, json={"ports": [502, 80, 80]})
+  body = response.json()
+  assert asked == [("10.0.0.5", [502, 80], admin_user.username)]
+  assert (body["collector_name"], body["ip_address"]) == ("Norte", "10.0.0.5")
+  # El 9999 no se pidio
+  assert body["results"] == [{"port": 80, "state": "closed"}, {"port": 502, "state": "open"}]
+  entry = db_session.query(AuditLog).filter_by(resource_type="port_scan").one()
+  assert (entry.resource_id, entry.details["ports"]) == (plant["device"], [502, 80, 80])
+
+
+@pytest.mark.parametrize("version, reply, status, text", [
+  ("0.4.0", {"results": [], "error": "fuera de sus redes"}, 409, "fuera de sus redes"),
+  ("0.4.0", None, 503, "no respondió"),
+  ("0.3.0", None, 409, "0.4"),
+])
+def test_failed_port_scan_is_an_error(
+  client, admin_headers, answering, plant, version, reply, status, text  # noqa: F811
+):
+  answering(lambda m: reply, version=version)
+  response = client.post(
+    f"/api/devices/{plant['device']}/ports", headers=admin_headers, json={"ports": [80]})
+  assert response.status_code == status and text in response.json()["detail"]
+
+
+def test_port_scan_needs_admin_collector_and_valid_ports(
+  client, admin_headers, regular_headers, plant  # noqa: F811
+):
+  url = f"/api/devices/{plant['device']}/ports"
+  assert client.post(url, headers=regular_headers, json={"ports": [80]}).status_code == 403
+  # Sin colector no lo hace el servidor
+  response = client.post(url, headers=admin_headers, json={"ports": [80]})
+  assert response.status_code == 409 and "necesita un colector" in response.json()["detail"]
+  for ports in ([], [0], [65536], list(range(1, 66))):
+    assert client.post(url, headers=admin_headers, json={"ports": ports}).status_code == 422

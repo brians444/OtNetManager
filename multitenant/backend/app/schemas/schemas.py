@@ -1,5 +1,6 @@
 from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
-from typing import Annotated, Optional, List, TYPE_CHECKING
+from typing import Annotated, Literal, Optional, List, TYPE_CHECKING
+from ..core.collector_link import MAX_PORTS
 from .types import UTCDatetime
 import re
 
@@ -718,6 +719,22 @@ class DevicePingResult(BaseModel):
 class PingMultipleRequest(BaseModel):
   device_ids: List[int]
 
+# Port Scan Schemas
+class PortScanRequest(BaseModel):
+  interface_id: Optional[int] = None  # None: la principal
+  ports: List[Annotated[int, Field(ge=1, le=65535)]] = Field(min_length=1, max_length=MAX_PORTS)
+
+class PortScanEntry(BaseModel):
+  port: int
+  state: Literal["open", "closed", "filtered"]
+
+class PortScanResponse(BaseModel):
+  device_id: int
+  ip_address: str
+  collector_name: str
+  results: List[PortScanEntry]
+  error: Optional[str] = None  # si alguno no se pudo probar
+
 # Network Scan Schemas
 class NetworkScanResult(BaseModel):
   ip: str
@@ -735,6 +752,7 @@ class NetworkScanResponse(BaseModel):
   offline_count: int
   registered_count: int
   new_count: int
+  collector_name: Optional[str] = None  # None: escaneo el servidor
   results: List[NetworkScanResult]
 
 class QuickAddDeviceRequest(BaseModel):

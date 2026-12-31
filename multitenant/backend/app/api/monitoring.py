@@ -147,7 +147,8 @@ def ping_interface(
 
   if collector is not None:
     collector_id = collector.id
-    [result] = ping_from(db, collector, [iface.ip_address], timeout=timeout, attempts=count)
+    [result] = ping_from(
+      db, collector, [iface.ip_address], current_user.username, timeout=timeout, attempts=count)
     is_online, latency = result["online"], result["latency_ms"]
   else:
     collector_id = None

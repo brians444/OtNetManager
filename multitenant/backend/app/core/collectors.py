@@ -31,7 +31,7 @@ from ..models.monitoring import DeviceStatusHistory, MonitoringConfig
 from ..models.tenant import Tenant
 from ..models.user import Device, DeviceInterface
 from .alerting import update_alerts
-from .collector_link import CollectorUnreachable, ask_ping
+from .collector_link import CollectorUnreachable, ask_ping, ask_ports
 from .config import get_config_path, settings
 from .coverage import Coverage, is_connected
 from .tenancy import tenant_session
@@ -142,6 +142,7 @@ def enroll(
 
 def authenticate(
   tenant_id: int, collector_id: int, signature: bytes, nonce: bytes, version: str, platform: str,
+  host: Optional[dict] = None,
 ) -> Optional[Identity]:
   db = _active_tenant_session(tenant_id)
   if db is None:
@@ -153,6 +154,9 @@ def authenticate(
     if not _verify(collector.public_key, signature, AUTH_CONTEXT + server_fingerprint() + nonce):
       return None
     collector.version, collector.platform = version, platform
+    if host is not None:
+      collector.hostname, collector.os = host["hostname"], host["os"]
+      collector.ip_addresses = host["ips"]
     collector.last_seen_at = datetime.utcnow()
     identity = Identity(tenant_id, collector.id, collector.name)
     db.commit()
@@ -195,15 +199,19 @@ def responsible_or_error(
   raise HTTPException(status_code=503, detail=f"Colector sin conexión: {names}")
 
 
-def supports_on_demand(collector: Collector) -> bool:
+def require_version(collector: Collector, major: int, minor: int) -> None:
   try:
-    return tuple(map(int, (collector.version or "").split(".")[:2])) >= (0, 3)
+    current = tuple(map(int, (collector.version or "").split(".")[:2]))
   except ValueError:
-    return False
+    current = ()
+  if current < (major, minor):
+    raise HTTPException(status_code=409, detail=(
+      f"Actualizar el colector '{collector.name}' a la versión {major}.{minor} o superior"))
 
 
 def ping_from(
-  db: Session, collector: Collector, ips: list[str], timeout: int = 2, attempts: int = 1
+  db: Session, collector: Collector, ips: list[str], requested_by: str,
+  timeout: int = 2, attempts: int = 1,
 ) -> list[dict]:
   """Ping desde un colector, con el formato de ping_multiple_hosts. Lo que no se
   pudo medir no viene; si no se pudo medir nada, es un error."""
@@ -212,13 +220,11 @@ def ping_from(
       status_code=400,
       detail=f"Un colector escanea hasta {MAX_ON_DEMAND} direcciones por vez (subred /22)",
     )
-  if not supports_on_demand(collector):
-    raise HTTPException(
-      status_code=409, detail=f"Actualizar el colector '{collector.name}' a la versión 0.3 o superior")
+  require_version(collector, 0, 3)
   collector_id, name = collector.id, collector.name
   db.commit()  # no retener una conexion a la base mientras se espera
   try:
-    answer = ask_ping(collector_id, ips, timeout, attempts)
+    answer = ask_ping(collector_id, ips, timeout, attempts, requested_by)
   except CollectorUnreachable as e:
     raise HTTPException(status_code=503, detail=f"El colector '{name}' no respondió") from e
   measured = dict(answer.results)
@@ -229,6 +235,27 @@ def ping_from(
     {"ip": ip, "online": measured[i] is not None, "latency_ms": measured[i], "error": None}
     for i, ip in enumerate(ips) if i in measured
   ]
+
+
+def scan_ports_from(
+  db: Session, collector: Collector, ip: str, ports: list[int], requested_by: str
+) -> tuple[dict[int, str], Optional[str]]:
+  """Estado de cada puerto TCP visto desde un colector, y el motivo si alguno no
+  se pudo probar. Si no se pudo probar ninguno, es un error."""
+  require_version(collector, 0, 4)
+  collector_id, name = collector.id, collector.name
+  db.commit()  # como en ping_from
+  try:
+    answer = ask_ports(collector_id, ip, ports, requested_by)
+  except CollectorUnreachable as e:
+    raise HTTPException(status_code=503, detail=f"El colector '{name}' no respondió") from e
+  wanted = set(ports)
+  found = {port: state for port, state in answer.results if port in wanted}
+  if not found:
+    raise HTTPException(
+      status_code=409,
+      detail=f"El colector '{name}' no pudo escanear: {answer.error or 'sin detalle'}")
+  return found, answer.error
 
 
 def _interfaces_of(db: Session, collector: Collector):

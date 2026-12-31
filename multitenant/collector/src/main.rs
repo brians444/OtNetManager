@@ -9,10 +9,13 @@ mod codigo;
 mod cola;
 mod conexion;
 mod correr;
+mod equipo;
 mod medidor;
 mod ping;
 mod protocolo;
+mod puertos;
 mod redes;
+mod registro;
 mod reloj;
 mod tls;
 

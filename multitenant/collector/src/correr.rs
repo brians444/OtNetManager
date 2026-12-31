@@ -13,7 +13,8 @@ use crate::medidor::{self, Ronda};
 use crate::ping;
 use crate::protocolo::{CIERRE_NO_AUTORIZADO, CIERRE_REEMPLAZADO, Config, DelColector};
 use crate::redes::Redes;
-use crate::reloj::{Reloj, registrar};
+use crate::registro::{self, anotar, registrar};
+use crate::reloj::Reloj;
 
 const ESPERA_MAXIMA: Duration = Duration::from_secs(60);
 
@@ -42,12 +43,15 @@ pub fn correr(ruta: &Path) -> Result<(), String> {
     let cola = Cola::abrir(&carpeta.pendientes(), cola::LIMITE)
         .map_err(|e| format!("No se pudieron leer las mediciones pendientes: {e}"))?;
     let memoria = carpeta.memoria();
+    registro::iniciar(&carpeta.registro())?;
     registrar(&format!(
         "Colector {} | servidor {} | {} mediciones por enviar",
         env!("CARGO_PKG_VERSION"),
         identidad.servidor,
         cola.len()
     ));
+    registrar(&format!("Redes permitidas: {redes}"));
+    registrar(&format!("Registro en {}", carpeta.registro().display()));
     let compartido = Compartido {
         carpeta,
         estado: Mutex::new(Estado {
@@ -100,10 +104,28 @@ fn azar() -> f64 {
 fn medir_siempre(compartido: &Compartido, redes: &Redes) {
     let mut ultima: Option<Instant> = None;
     let mut ultimo_error = None;
+    let mut destinos = Vec::new();
     loop {
         let (config, medido_en) = esperar_turno(compartido, ultima);
         ultima = Some(Instant::now());
+        // Las direcciones, solo cuando cambian: cada ronda va a las mismas
+        if config.targets != destinos {
+            // Lo no permitido no se mide: acá solo va lo que sale a la red
+            let ips = config.targets.iter().map(|d| d.ip.as_str());
+            let ips = ips.filter(|ip| ip.trim().parse().is_ok_and(|ip| redes.permite(ip)));
+            anotar(&format!(
+                "Monitoreo cada {} s de: {}",
+                config.interval_seconds,
+                registro::direcciones(ips)
+            ));
+            destinos = config.targets.clone();
+        }
         let ronda = medidor::medir(&config, redes, &ping::ping);
+        let responden = ronda.resultados.iter().filter(|r| r.1.is_some()).count();
+        anotar(&format!(
+            "Monitoreo: ping a {} equipos, responden {responden}",
+            config.targets.len() - ronda.denegadas
+        ));
         if ronda.error != ultimo_error {
             registrar(ronda.error.as_deref().unwrap_or("Ping: funciona otra vez"));
             ultimo_error = ronda.error.clone();
