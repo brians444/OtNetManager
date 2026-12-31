@@ -28,6 +28,15 @@ fn collector(args: &[&str]) -> String {
         "--- {args:?}\n{texto}{}",
         String::from_utf8_lossy(&salida.stderr)
     );
+    if !salida.status.success() && cfg!(windows) {
+        println!("{}", sistema("sc", &["queryex", "IPControllerCollector"]));
+        println!(
+            "{}",
+            sistema("tasklist", &["/FI", "IMAGENAME eq collector.exe"])
+        );
+        let registro = fs::read_to_string(carpeta().join("collector.log"));
+        println!("{}", registro.unwrap_or_default());
+    }
     assert!(salida.status.success(), "falló {args:?}");
     texto
 }

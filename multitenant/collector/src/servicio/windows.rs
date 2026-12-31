@@ -129,15 +129,26 @@ pub fn arrancar() -> Result<(), String> {
     let servicio = abrir(ServiceAccess::START)
         .map_err(explicar)?
         .ok_or("el servicio no está instalado")?;
-    let nada: &[&str] = &[];
-    match servicio.start(nada) {
-        // Si venía fallando, Windows lo reinicia por su cuenta y pudo ganar de mano,
-        // con la configuración de antes: se arranca de nuevo
-        Err(e) if codigo(&e) == Some(YA_ESTA_CORRIENDO) => {
-            detener()?;
-            servicio.start(nada).map_err(explicar)
+    let limite = Instant::now() + ESPERA;
+    loop {
+        match servicio.start(&[] as &[&str]) {
+            // Windows pudo reiniciarlo por su cuenta, con la configuración de antes, o
+            // el proceso anterior no terminó de cerrarse: se detiene y se insiste
+            Err(e) if codigo(&e) == Some(YA_ESTA_CORRIENDO) => {
+                if Instant::now() > limite {
+                    let estado = servicio.query_status().map_err(explicar)?;
+                    return Err(format!(
+                        "{} ({:?}, proceso {:?})",
+                        explicar(e),
+                        estado.current_state,
+                        estado.process_id
+                    ));
+                }
+                detener()?;
+                thread::sleep(Duration::from_millis(500));
+            }
+            resultado => return resultado.map_err(explicar),
         }
-        resultado => resultado.map_err(explicar),
     }
 }
 
