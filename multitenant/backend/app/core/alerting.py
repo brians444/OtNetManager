@@ -9,6 +9,7 @@ from ..models.collector import Collector
 from ..models.monitoring import Alert, AlertConfig, AlertSeverity, AlertStatus, DeviceStatusHistory
 from ..models.user import Device, DeviceInterface
 from .coverage import Coverage, is_connected
+from .routes import Routes
 
 logger = logging.getLogger(__name__)
 
@@ -77,12 +78,15 @@ def _open_alert(db: Session, interface_id: int) -> bool:
 
 
 NEVER_CONNECTED_AFTER = timedelta(minutes=10)
+# Cuando vuelve un relay, los de atras tardan hasta 90 s por eslabon en reconectarse
+BACK_AFTER_RELAY = timedelta(minutes=5)
 
 
 def update_collector_alerts(db: Session) -> bool:
   """Una alerta por colector sin conexion, en lugar de una por equipo: de los
-  equipos no se sabe nada. Se resuelve sola al volver. Devuelve si algo cambio."""
-  coverage = Coverage(db)
+  equipos no se sabe nada. Se resuelve sola al volver. Si cayo un relay, la alerta
+  es suya y no de los que salen por el. Devuelve si algo cambio."""
+  coverage, routes = Coverage(db), Routes(db)
   open_alerts: dict[int, list[Alert]] = {}
   for alert in db.query(Alert).filter(
     Alert.collector_id.isnot(None), Alert.status.in_(OPEN_ALERT_STATUSES)
@@ -90,36 +94,58 @@ def update_collector_alerts(db: Session) -> bool:
     open_alerts.setdefault(alert.collector_id, []).append(alert)
 
   changed = False
-  for collector in db.query(Collector).filter(
+  for collector in sorted(db.query(Collector).filter(
     Collector.public_key.isnot(None), Collector.location_id.isnot(None)
-  ):
+  ), key=is_connected, reverse=True):  # antes los que volvieron: puede ser un relay
     if is_connected(collector):
       for alert in open_alerts.get(collector.id, []):
         alert.status = AlertStatus.RESOLVED.value
         alert.resolved_at = datetime.utcnow()
         changed = True
+      db.flush()
       continue
     # Entre el alta y el primer arranque se le da un rato
     just_enrolled = collector.last_seen_at is None and (
       datetime.utcnow() - collector.enrolled_at < NEVER_CONNECTED_AFTER)
-    if collector.id in open_alerts or just_enrolled:
+    if collector.id in open_alerts or just_enrolled or _relay_to_blame(db, routes, collector):
       continue
-    unmeasured = 0
-    for interface in db.query(DeviceInterface).join(DeviceInterface.device).filter(
-      Device.location_id == collector.location_id, Device.monitoring_enabled.is_(True),
-      DeviceInterface.ip_address.isnot(None), DeviceInterface.ip_address != "",
-    ):
-      candidates = coverage.candidates_for(interface)
-      unmeasured += collector in candidates and not any(map(is_connected, candidates))
+    cut_off = routes.cut_off_by(collector)
+    unmeasured = _unmeasured(db, coverage, [collector, *cut_off])
     db.add(Alert(
       collector_id=collector.id,
       title=f"Collector Offline: {collector.name}",
       message=(
         f"{unmeasured} interfaces are not being measured." if unmeasured
         else "Its interfaces are being measured by another collector."
+      ) + (
+        f" Collectors behind it are also offline: {', '.join(c.name for c in cut_off)}."
+        if cut_off else ""
       ),
       severity=(AlertSeverity.CRITICAL if unmeasured else AlertSeverity.WARNING).value,
     ))
     logger.warning("Alerta: colector %s sin conexion", collector.name)
     changed = True
   return changed
+
+
+def _relay_to_blame(db: Session, routes: Routes, collector: Collector) -> bool:
+  """Cayo el relay por el que sale, o volvio hace un rato y todavia se reconecta."""
+  if routes.without_route(collector):
+    return True
+  relays = [relay.id for relay in routes.relays_of(collector)]
+  return db.query(Alert).filter(
+    Alert.collector_id.in_(relays), Alert.resolved_at > datetime.utcnow() - BACK_AFTER_RELAY,
+  ).first() is not None
+
+
+def _unmeasured(db: Session, coverage: Coverage, collectors: list[Collector]) -> int:
+  """Interfaces de estos colectores que ahora no mide nadie."""
+  total = 0
+  for interface in db.query(DeviceInterface).join(DeviceInterface.device).filter(
+    Device.location_id.in_({c.location_id for c in collectors} - {None}),
+    Device.monitoring_enabled.is_(True),
+    DeviceInterface.ip_address.isnot(None), DeviceInterface.ip_address != "",
+  ):
+    candidates = coverage.candidates_for(interface)
+    total += any(c in candidates for c in collectors) and not any(map(is_connected, candidates))
+  return total

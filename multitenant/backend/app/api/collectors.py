@@ -9,7 +9,10 @@ from ..core.collectors import CollectorsUnavailable, new_enrollment_code, target
 from ..core.coverage import Coverage, is_connected
 from ..core.database import get_db
 from ..core.deps import get_current_admin_user
-from ..models.collector import COVERS_LOCATION, COVERS_SUBNETS, Collector, CollectorSubnet
+from ..core.routes import RouteError, Routes, check_routes
+from ..models.collector import (
+  COVERS_LOCATION, COVERS_SUBNETS, Collector, CollectorRoute, CollectorSubnet,
+)
 from ..models.user import Location, Subnet
 from ..schemas.types import UTCDatetime
 
@@ -30,6 +33,8 @@ class CollectorInput(BaseModel):
   coverage: CoverageKind = COVERS_LOCATION
   # Solo con coverage "subnets": tienen que ser de la misma ubicacion
   subnets: List[AssignedSubnet] = []
+  # Colectores por los que puede salir si no llega al servidor
+  relay_ids: List[int] = []
 
 
 class AssignedSubnetResponse(AssignedSubnet):
@@ -37,12 +42,19 @@ class AssignedSubnetResponse(AssignedSubnet):
   cidr: str
 
 
+class RelayResponse(BaseModel):
+  id: int
+  name: str
+  address: Optional[str]  # donde escucha; None si no esta activado en el equipo
+  in_use: bool
+
+
 class CollectorResponse(BaseModel):
   id: int
   name: str
   location_id: Optional[int]
   location_name: Optional[str]
-  status: str  # pending (sin alta), connected, disconnected
+  status: str  # pending (sin alta), connected, disconnected, no_route (cayo su relay)
   last_seen_at: Optional[UTCDatetime]
   version: Optional[str]
   platform: Optional[str]
@@ -53,6 +65,8 @@ class CollectorResponse(BaseModel):
   last_error: Optional[str]
   coverage: CoverageKind
   subnets: List[AssignedSubnetResponse]
+  relay_address: Optional[str]
+  relays: List[RelayResponse]
   target_count: int  # interfaces que le toca medir ahora
 
 
@@ -62,13 +76,13 @@ class CollectorWithCode(CollectorResponse):
   enrollment_expires_at: UTCDatetime
 
 
-def _fields(db: Session, collector: Collector, coverage: Coverage) -> dict:
+def _fields(db: Session, collector: Collector, coverage: Coverage, routes: Routes) -> dict:
   if collector.public_key is None:
     state = "pending"
   elif is_connected(collector):
     state = "connected"
   else:
-    state = "disconnected"
+    state = "no_route" if routes.without_route(collector) else "disconnected"
   return {
     "id": collector.id, "name": collector.name, "location_id": collector.location_id,
     "location_name": collector.location.name if collector.location else None,
@@ -82,6 +96,12 @@ def _fields(db: Session, collector: Collector, coverage: Coverage) -> dict:
       {"subnet_id": a.subnet_id, "is_backup": a.is_backup,
        "name": a.subnet.name, "cidr": a.subnet.subnet}
       for a in collector.subnets
+    ],
+    "relay_address": collector.relay_address,
+    "relays": [
+      {"id": r.relay_id, "name": r.relay.name, "address": r.relay.relay_address,
+       "in_use": r.in_use}
+      for r in collector.routes
     ],
     "target_count": len(targets_of(db, coverage, collector)),
   }
@@ -118,6 +138,25 @@ def _apply(db: Session, collector: Collector, body: CollectorInput) -> None:
     collector.subnets.remove(current[subnet_id])
 
 
+def _apply_relays(db: Session, collector: Collector, relay_ids: List[int]) -> None:
+  """El colector ya tiene que tener id."""
+  wanted = set(relay_ids)
+  if db.query(Collector).filter(Collector.id.in_(wanted)).count() != len(wanted):
+    raise HTTPException(status_code=400, detail="El colector relay no existe")
+  relays: dict[int, set[int]] = {}
+  for route in db.query(CollectorRoute).filter(CollectorRoute.collector_id != collector.id):
+    relays.setdefault(route.collector_id, set()).add(route.relay_id)
+  try:
+    check_routes({**relays, collector.id: wanted})
+  except RouteError as e:
+    raise HTTPException(status_code=400, detail=str(e)) from e
+  current = {r.relay_id: r for r in collector.routes}
+  for relay_id in sorted(wanted - current.keys()):
+    collector.routes.append(CollectorRoute(relay_id=relay_id))
+  for relay_id in current.keys() - wanted:
+    collector.routes.remove(current[relay_id])
+
+
 def _with_code(db: Session, collector: Collector) -> CollectorWithCode:
   try:
     code = new_enrollment_code(collector)
@@ -125,15 +164,15 @@ def _with_code(db: Session, collector: Collector) -> CollectorWithCode:
     raise HTTPException(status_code=503, detail=str(e)) from e
   db.commit()
   return CollectorWithCode(
-    **_fields(db, collector, Coverage(db)), enrollment_code=code,
+    **_fields(db, collector, Coverage(db), Routes(db)), enrollment_code=code,
     enrollment_expires_at=collector.enroll_expires_at,
   )
 
 
 @router.get("", response_model=List[CollectorResponse])
 def list_collectors(db: Session = Depends(get_db), _admin=Depends(get_current_admin_user)):
-  coverage = Coverage(db)
-  return [_fields(db, c, coverage) for c in db.query(Collector).order_by(Collector.name)]
+  coverage, routes = Coverage(db), Routes(db)
+  return [_fields(db, c, coverage, routes) for c in db.query(Collector).order_by(Collector.name)]
 
 
 @router.post("", response_model=CollectorWithCode, status_code=status.HTTP_201_CREATED)
@@ -144,6 +183,7 @@ def create_collector(
   _apply(db, collector, body)
   db.add(collector)
   db.flush()
+  _apply_relays(db, collector, body.relay_ids)
   return _with_code(db, collector)
 
 
@@ -163,8 +203,9 @@ def update_collector(
 ):
   collector = _get(db, collector_id)
   _apply(db, collector, body)
+  _apply_relays(db, collector, body.relay_ids)
   db.commit()
-  return _fields(db, collector, Coverage(db))
+  return _fields(db, collector, Coverage(db), Routes(db))
 
 
 @router.delete("/{collector_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -2,16 +2,21 @@
 //! configuración y mediciones pendientes.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{ErrorKind, Write};
+use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::protocolo::Config;
 use crate::redes::Redes;
+use crate::relay;
+use crate::salida::Salidas;
 
 const IDENTIDAD: &str = "identidad.json";
 const REDES: &str = "redes.txt";
+const SALIDA: &str = "salida.txt";
+const RELAY: &str = "relay.txt";
 const MEMORIA: &str = "memoria.json";
 
 /// Quién es este colector y a qué servidor se conecta. Contiene la clave privada.
@@ -91,6 +96,51 @@ impl Carpeta {
         let ruta = self.0.join(REDES);
         let texto = fs::read_to_string(&ruta).map_err(|e| format!("{}: {e}", ruta.display()))?;
         Redes::leer(&texto).map_err(|e| format!("{}: {e}", ruta.display()))
+    }
+
+    pub fn guardar_salidas(&self, salidas: &Salidas) -> Result<(), String> {
+        let texto = format!(
+            "# Por dónde llega al servidor: 'directo' o IP:PUERTO de un colector relay,\n\
+             # en orden de preferencia. Reiniciar al cambiarlo.\n{}\n",
+            salidas.to_string().replace(", ", "\n")
+        );
+        self.guardar(SALIDA, &texto)
+    }
+
+    /// Sin el archivo sale directo, como antes de que hubiera relays.
+    pub fn salidas(&self) -> Result<Salidas, String> {
+        match self.leer_opcional(SALIDA)? {
+            None => Ok(Salidas::directo()),
+            Some(texto) => Salidas::leer(&texto).map_err(|e| format!("{SALIDA}: {e}")),
+        }
+    }
+
+    pub fn guardar_relay(&self, direccion: SocketAddrV4) -> Result<(), String> {
+        self.guardar(RELAY, &format!("{direccion}\n"))
+    }
+
+    pub fn quitar_relay(&self) -> Result<(), String> {
+        match fs::remove_file(self.0.join(RELAY)) {
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                Err(format!("No se pudo borrar {RELAY}: {e}"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Dónde escuchar a otros colectores. Sin el archivo, no es relay.
+    pub fn relay(&self) -> Result<Option<SocketAddrV4>, String> {
+        self.leer_opcional(RELAY)?
+            .map(|texto| relay::leer_direccion(&texto).map_err(|e| format!("{RELAY}: {e}")))
+            .transpose()
+    }
+
+    fn leer_opcional(&self, nombre: &str) -> Result<Option<String>, String> {
+        match fs::read_to_string(self.0.join(nombre)) {
+            Ok(texto) => Ok(Some(texto)),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("{nombre}: {e}")),
+        }
     }
 
     /// Si falta o está dañada no es grave: el servidor la vuelve a mandar.
@@ -204,6 +254,18 @@ pub mod tests {
         assert_eq!(carpeta.identidad().unwrap(), identidad);
         carpeta.guardar_redes("10.0.0.0/8,192.168.1.0/24").unwrap();
         assert!(carpeta.redes().unwrap().permite([192, 168, 1, 9].into()));
+
+        assert_eq!(carpeta.salidas().unwrap(), Salidas::directo());
+        let salidas = Salidas::leer("10.0.0.5:8007,directo").unwrap();
+        carpeta.guardar_salidas(&salidas).unwrap();
+        assert_eq!(carpeta.salidas().unwrap(), salidas);
+        assert_eq!(carpeta.relay().unwrap(), None);
+        carpeta.quitar_relay().unwrap();
+        let direccion = "10.0.0.5:8007".parse().unwrap();
+        carpeta.guardar_relay(direccion).unwrap();
+        assert_eq!(carpeta.relay().unwrap(), Some(direccion));
+        carpeta.quitar_relay().unwrap();
+        assert_eq!(carpeta.relay().unwrap(), None);
     }
 
     #[test]

@@ -17,6 +17,7 @@ use crate::protocolo::{self, Config, DelColector, DelServidor, Destino, Puerto, 
 use crate::puertos;
 use crate::redes::Redes;
 use crate::registro::{direcciones, rangos, registrar};
+use crate::salida::{self, Acceso, Ruta, Salidas};
 use crate::tls::{self, Canal, Huella};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -70,10 +71,14 @@ struct Socket {
 
 impl Socket {
     /// Devuelve también la huella completa del servidor y el número a firmar.
-    fn abrir(destino: &str, esperada: &Huella) -> Result<(Self, Huella, Vec<u8>), Fallo> {
-        let (host, puerto) = separar_destino(destino)?;
+    fn abrir(
+        ruta: Ruta,
+        destino: &str,
+        esperada: &Huella,
+    ) -> Result<(Self, Huella, Vec<u8>), Fallo> {
+        let (host, _) = separar_destino(destino)?;
         let (canal, huella) =
-            tls::conectar(&host, puerto, Some(esperada), TIMEOUT).map_err(|e| match e {
+            tls::conectar(ruta.tcp, &host, Some(esperada)).map_err(|e| match e {
                 tls::Error::Huella { recibida } => format!(
                     "la huella del servidor no es la esperada (recibida: {recibida}). \
                      Puede ser otro equipo, un proxy que inspecciona TLS, o que se \
@@ -148,12 +153,19 @@ fn inesperado(mensaje: &DelServidor) -> Fallo {
 
 /// Genera la clave y la registra con el código. Devuelve también el nombre que
 /// le puso el administrador.
-pub fn alta(servidor: &str, codigo: &Codigo) -> Result<(Identidad, String), Fallo> {
+pub fn alta(
+    servidor: &str,
+    salidas: &Salidas,
+    codigo: &Codigo,
+) -> Result<(Identidad, String), Fallo> {
     let sin_clave = |_| Fallo::Otro("no se pudo generar la clave".into());
     let clave = Ed25519KeyPair::generate().map_err(sin_clave)?;
     let privada = clave.to_pkcs8().map_err(sin_clave)?;
 
-    let (mut socket, huella, nonce) = Socket::abrir(servidor, &codigo.huella)?;
+    let (mut socket, huella, nonce) = {
+        let ruta = salida::abrir_con_codigo(servidor, salidas, codigo)?;
+        Socket::abrir(ruta, servidor, &codigo.huella)?
+    };
     let firma = clave.sign(&protocolo::firma_alta(
         huella.bytes(),
         &nonce,
@@ -284,13 +296,15 @@ fn responder_puertos(
 
 /// Conecta y atiende hasta que se corte. `conectado` se llama al ingresar.
 pub fn atender(
-    identidad: &Identidad,
+    acceso: &Acceso,
     redes: &Redes,
+    relay: Option<&str>,
     colector: &impl Colector,
     conectado: impl FnOnce(),
 ) -> Fallo {
     let mut enviada = None;
-    let fallo = match atender_hasta_fallar(identidad, redes, colector, conectado, &mut enviada) {
+    let fallo = match atender_hasta_fallar(acceso, redes, relay, colector, conectado, &mut enviada)
+    {
         Ok(nunca) => match nunca {},
         Err(fallo) => fallo,
     };
@@ -301,19 +315,20 @@ pub fn atender(
 }
 
 fn atender_hasta_fallar(
-    identidad: &Identidad,
+    acceso: &Acceso,
     redes: &Redes,
+    relay: Option<&str>,
     colector: &impl Colector,
     conectado: impl FnOnce(),
     enviada: &mut Option<String>,
 ) -> Result<std::convert::Infallible, Fallo> {
-    let clave = de_hex(&identidad.clave_privada)
-        .and_then(|bytes| Ed25519KeyPair::from_pkcs8(&bytes).ok())
-        .ok_or_else(|| "la clave privada está dañada: repetir el alta".to_string())?;
-    let esperada = tls::leer_huella(&identidad.huella)?;
-
-    let (mut socket, huella, nonce) = Socket::abrir(&identidad.servidor, &esperada)?;
-    let firma = clave.sign(&protocolo::firma_ingreso(huella.bytes(), &nonce));
+    let identidad = &acceso.identidad;
+    let ruta = acceso.abrir(1)?;
+    let via = ruta.via;
+    let (mut socket, huella, nonce) = Socket::abrir(ruta, &identidad.servidor, &acceso.huella)?;
+    let firma = acceso
+        .clave
+        .sign(&protocolo::firma_ingreso(huella.bytes(), &nonce));
     let propia = socket.ws.get_ref().sock.local_addr().ok();
     let equipo = equipo::datos(propia.map(|direccion| direccion.ip()), redes);
     registrar(&format!(
@@ -330,6 +345,8 @@ fn atender_hasta_fallar(
             version: VERSION,
             platform: &plataforma(),
             host: &equipo,
+            via,
+            relay,
         }
         .a_json(),
     )?;
@@ -381,6 +398,7 @@ fn atender_hasta_fallar(
                     interval_seconds: 0,
                     timeout_seconds,
                     attempts,
+                    relay: Default::default(),
                     targets: (0..).zip(ips).map(|(id, ip)| Destino { id, ip }).collect(),
                 };
                 let (redes, respuesta_lista) = (redes.clone(), respuesta_lista.clone());

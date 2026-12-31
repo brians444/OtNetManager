@@ -92,16 +92,26 @@ def wait_for(condition, timeout: float, what: str) -> None:
     time.sleep(0.2)
 
 
+SERVE = """
+import sys, uvicorn
+from app.api import collector_ws
+collector_ws.HEARTBEAT = float(sys.argv[1])
+uvicorn.run("app.main:app", port=int(sys.argv[2]), ssl_certfile=sys.argv[3], ssl_keyfile=sys.argv[4])
+"""
+
+
 @pytest.fixture()
-def network(tmp_path):
+def network(tmp_path, request):
+  """El parametro son los segundos entre latidos, si no son los reales."""
+  heartbeat = getattr(request, "param", 15)
   certificate = Path(settings.collectors.certificate)
   with socket.socket() as probe:
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
   with open(tmp_path / "server.log", "w") as log:
     server = subprocess.Popen(
-      [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port),
-       "--ssl-certfile", str(certificate), "--ssl-keyfile", str(certificate.with_suffix(".key"))],
+      [sys.executable, "-c", SERVE, str(heartbeat), str(port), str(certificate),
+       str(certificate.with_suffix(".key"))],
       cwd=BACKEND, stdout=log, stderr=log,
     )
   proxy = Network(port)
@@ -268,3 +278,90 @@ def test_backup_takes_over_and_answers_pings(
     for process in running.values():
       process.kill()
       process.wait()
+
+
+@pytest.mark.parametrize("network", [2], indirect=True)
+def test_three_collectors_in_a_chain(
+  client, admin_headers, db_session, location_factory, device_factory, interface_factory, network,
+  tmp_path,
+):
+  """C sale por B, B por A, y solo A conoce una direccion que llega al servidor."""
+  db_session.add(MonitoringConfig(
+    enabled=True, ping_interval_seconds=1, ping_timeout_seconds=1, ping_count=1))
+  db_session.commit()
+  ids, running, measured, address = {}, {}, {}, {}
+
+  def run(*args) -> subprocess.CompletedProcess:
+    return subprocess.run([BINARY, *args], capture_output=True, timeout=60)
+
+  def start(name: str) -> None:
+    running[name] = subprocess.Popen(
+      [BINARY, "correr", "--dir", str(tmp_path / name)],
+      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+  def newest(name: str) -> datetime:
+    db_session.rollback()
+    row = db_session.query(DeviceStatusHistory).filter_by(
+      collector_id=ids[name], interface_id=measured[name], status="online",
+    ).order_by(DeviceStatusHistory.checked_at.desc()).first()
+    return row.checked_at if row else datetime.min
+
+  try:
+    for name, relay in (("A", None), ("B", "A"), ("C", "B")):
+      location = location_factory(name=f"Planta {name}").id
+      device = device_factory(name=f"PLC {name}", location_id=location).id
+      measured[name] = interface_factory(device, name="a", ip_address="127.0.0.1").id
+      created = client.post("/api/collectors", headers=admin_headers, json={
+        "name": name, "location_id": location, "relay_ids": [ids[relay]] if relay else []}).json()
+      ids[name], folder = created["id"], str(tmp_path / name)
+      # 198.51.100.1 no existe: el destino lo pone el relay, no el que se conecta
+      server = "198.51.100.1:1" if relay else f"127.0.0.1:{network.port}"
+      enroll = ["alta", server, "--codigo", created["enrollment_code"], "--redes", "127.0.0.0/8"]
+      if relay:
+        enroll += ["--via", address[relay]]
+      # La autorizacion llega al relay en el proximo latido
+      deadline = time.monotonic() + 40
+      while (result := run(*enroll, "--dir", folder)).returncode != 0:
+        assert "no lo tiene autorizado" in result.stdout.decode(), result.stdout.decode()
+        assert time.monotonic() < deadline
+        time.sleep(1)
+      with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        address[name] = f"127.0.0.1:{probe.getsockname()[1]}"
+      if name != "C":
+        assert run("relay", address[name], "--dir", folder).returncode == 0
+      start(name)
+      wait_for(lambda: newest(name) > datetime.min, 40, f"mide {name}")
+
+    # A pedido, ida y vuelta por toda la cadena
+    result = httpx.post(
+      f"{network.api}/api/monitoring/ping/{measured['C']}", headers=admin_headers, verify=False,
+      timeout=30)
+    assert result.status_code == 200 and result.json()["online"], result.text
+    listed = {c["name"]: c for c in client.get("/api/collectors", headers=admin_headers).json()}
+    assert listed["A"]["relay_address"] == address["A"]
+    assert [listed[n]["relays"][0]["in_use"] for n in ("B", "C")] == [True, True]
+
+    # Cae el primero: los otros siguen midiendo y al volver no falta nada
+    running["A"].kill()
+    running["A"].wait()
+    time.sleep(4)
+    cut = newest("C")
+    start("A")
+    wait_for(lambda: newest("C") > cut + timedelta(seconds=5), 60, "vuelve C")
+    times = [row.checked_at for row in db_session.query(DeviceStatusHistory).filter_by(
+      collector_id=ids["C"]).order_by(DeviceStatusHistory.checked_at)]
+    assert max(b - a for a, b in zip(times, times[1:])) < timedelta(seconds=4)
+
+    # Quitar la autorizacion en la web lo deja afuera
+    body = {"name": "C", "location_id": listed["C"]["location_id"], "relay_ids": []}
+    assert client.put(
+      f"/api/collectors/{ids['C']}", headers=admin_headers, json=body).status_code == 200
+    time.sleep(1)
+    wait_for(lambda: datetime.utcnow() - newest("C") > timedelta(seconds=6), 45, "se corta C")
+    assert datetime.utcnow() - newest("B") < timedelta(seconds=6)
+  finally:
+    for name, process in running.items():
+      process.kill()
+      process.wait()
+      print(name, (tmp_path / name / "collector.log").read_text(encoding="utf-8")[-3000:])

@@ -746,6 +746,15 @@
     "notMeasured": "Not measured",
     "noSubnets": "No subnets: measures nothing",
     "locationWithoutSubnets": "Choose a location that has subnets.",
-    "targets": "{count} devices now"
+    "targets": "{count} devices now",
+    "no_route": "No route",
+    "relays": "Goes out through",
+    "relaysHelp": "Only if this machine cannot reach the server but can reach another collector. Up to 4 can be chained.",
+    "relayOff": "not enabled as relay",
+    "relaysEnrolled": "If it is already enrolled, also run on that machine: collector salida IP:PORT, and restart the collector.",
+    "via": "Goes through: {names}",
+    "relayAt": "Relay at {address}",
+    "relaysInactive": "Not enabled as relay yet: {names}. On that machine run collector relay IP:8007 (with its own IP), restart the collector and request a new code here.",
+    "relayWait": "If it answers that it is not authorized, wait 20 seconds and retry: the code is not used up."
   }
 }

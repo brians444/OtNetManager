@@ -133,12 +133,12 @@ impl ServerCertVerifier for Verificador {
 
 pub type Canal = StreamOwned<ClientConnection, TcpStream>;
 
-/// Conecta y verifica la huella. Devuelve también la huella completa.
+/// Verifica la huella sobre una conexión ya abierta. Devuelve también la huella
+/// completa.
 pub fn conectar(
+    mut tcp: TcpStream,
     host: &str,
-    puerto: u16,
     esperada: Option<&Huella>,
-    timeout: Duration,
 ) -> Result<(Canal, Huella), Error> {
     let otro = |e: &dyn fmt::Display| Error::Otro(e.to_string());
 
@@ -157,8 +157,6 @@ pub fn conectar(
 
     let nombre = ServerName::try_from(host.to_string()).map_err(|e| otro(&e))?;
     let mut conexion = ClientConnection::new(Arc::new(config), nombre).map_err(|e| otro(&e))?;
-    let mut tcp = conectar_tcp(host, puerto, timeout)
-        .map_err(|e| Error::Otro(format!("no se pudo conectar a {host}:{puerto}: {e}")))?;
 
     while conexion.is_handshaking() {
         if let Err(e) = conexion.complete_io(&mut tcp) {
@@ -185,7 +183,9 @@ pub fn probar(
 ) -> Result<Info, Error> {
     let otro = |e: &dyn fmt::Display| Error::Otro(e.to_string());
 
-    let (mut canal, _) = conectar(host, puerto, esperada, timeout)?;
+    let tcp = conectar_tcp(host, puerto, timeout)
+        .map_err(|e| Error::Otro(format!("no se pudo conectar a {host}:{puerto}: {e}")))?;
+    let (mut canal, _) = conectar(tcp, host, esperada)?;
     let version = format!("{:?}", canal.conn.protocol_version().expect("ya negociada"));
     let cifrado = canal.conn.negotiated_cipher_suite().expect("ya negociado");
     let cifrado = format!("{:?}", cifrado.suite());
@@ -212,7 +212,7 @@ pub fn probar(
 }
 
 /// Prueba cada dirección del nombre: `localhost` suele dar primero la IPv6.
-fn conectar_tcp(host: &str, puerto: u16, timeout: Duration) -> std::io::Result<TcpStream> {
+pub fn conectar_tcp(host: &str, puerto: u16, timeout: Duration) -> std::io::Result<TcpStream> {
     let mut ultimo = std::io::Error::other("el nombre no tiene direcciones");
     for direccion in (host, puerto).to_socket_addrs()? {
         match TcpStream::connect_timeout(&direccion, timeout) {

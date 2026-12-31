@@ -17,6 +17,9 @@ export function locationNetworks(subnets: Subnet[], locationId: number | null): 
 }
 
 /** Las comillas son necesarias en PowerShell: sin ellas separa por las comas. */
-export function enrollCommand(server: string, code: string, networks: string): string {
-  return `alta ${server} --codigo ${code} --redes "${networks}"`;
+export function enrollCommand(
+  server: string, code: string, networks: string, relays: string[] = [],
+): string {
+  const via = relays.length > 0 ? ` --via "${relays.join(",")}"` : "";
+  return `alta ${server} --codigo ${code} --redes "${networks}"${via}`;
 }

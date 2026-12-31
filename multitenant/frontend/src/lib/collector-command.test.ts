@@ -20,6 +20,12 @@ describe("comando de alta del colector", () => {
     expect(locationNetworks(subnets, null)).toBe("");
   });
 
+  it("sale por los relays, en orden", () => {
+    expect(enrollCommand("srv:8006", "AAAA", "10.0.0.0/8", ["10.0.0.5:8007", "10.0.0.6:8007"])).toBe(
+      'alta srv:8006 --codigo AAAA --redes "10.0.0.0/8" --via "10.0.0.5:8007,10.0.0.6:8007"',
+    );
+  });
+
   it("entrecomilla las redes", () => {
     expect(enrollCommand("srv:8006", "AAAA-BBBB", "10.0.0.0/8,192.168.0.0/16")).toBe(
       'alta srv:8006 --codigo AAAA-BBBB --redes "10.0.0.0/8,192.168.0.0/16"',

@@ -24,6 +24,7 @@ import { Collector, CollectorCoverage, CollectorWithCode } from "@/types";
 const STATUS_VARIANT = {
   connected: "default",
   disconnected: "destructive",
+  no_route: "destructive",
   pending: "secondary",
 } as const;
 
@@ -33,13 +34,14 @@ interface CollectorForm {
   locationId: string;
   coverage: CollectorCoverage;
   subnets: Record<number, SubnetRole>;
+  relayIds: number[];
 }
 
 type SubnetRole = "main" | "backup";
 
 const COVERAGES: CollectorCoverage[] = ["location", "location_backup", "subnets"];
 const EMPTY_FORM: CollectorForm = {
-  id: null, name: "", locationId: "", coverage: "location", subnets: {},
+  id: null, name: "", locationId: "", coverage: "location", subnets: {}, relayIds: [],
 };
 
 export default function CollectorsPage() {
@@ -78,7 +80,7 @@ function Collectors() {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["collectors"] });
 
   const saveMutation = useMutation({
-    mutationFn: async ({ id, name, locationId, coverage, subnets: roles }: CollectorForm) => {
+    mutationFn: async ({ id, name, locationId, coverage, subnets: roles, relayIds }: CollectorForm) => {
       const data = {
         name: name.trim(),
         location_id: Number(locationId),
@@ -87,6 +89,7 @@ function Collectors() {
           subnet_id: Number(subnetId),
           is_backup: role === "backup",
         })),
+        relay_ids: relayIds,
       };
       if (id === null) return collectorService.create(data);
       await collectorService.update(id, data);
@@ -117,6 +120,15 @@ function Collectors() {
     else delete roles[subnetId];
     setForm({ ...form, subnets: roles });
   };
+
+  const toggleRelay = (relayId: number) => {
+    if (!form) return;
+    const relayIds = form.relayIds.includes(relayId)
+      ? form.relayIds.filter((id) => id !== relayId)
+      : [...form.relayIds, relayId];
+    setForm({ ...form, relayIds });
+  };
+  const possibleRelays = (collectors ?? []).filter((c) => c.id !== form?.id);
 
   const coverageText = (collector: Collector) =>
     collector.coverage === "subnets"
@@ -216,6 +228,28 @@ function Collectors() {
                   ))}
                 </div>
               )}
+              {possibleRelays.length > 0 && (
+                <fieldset className="space-y-2 sm:col-span-2">
+                  <legend className="text-sm font-medium">{t("collectors.relays")}</legend>
+                  <p className="text-xs text-muted-foreground">{t("collectors.relaysHelp")}</p>
+                  {possibleRelays.map((relay) => (
+                    <label key={relay.id} className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={form.relayIds.includes(relay.id)}
+                        onChange={() => toggleRelay(relay.id)}
+                      />
+                      {relay.name}
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {relay.relay_address ?? t("collectors.relayOff")}
+                      </span>
+                    </label>
+                  ))}
+                  {form.id !== null && form.relayIds.length > 0 && (
+                    <p className="text-xs text-muted-foreground">{t("collectors.relaysEnrolled")}</p>
+                  )}
+                </fieldset>
+              )}
               <div className="flex gap-2 sm:col-span-2">
                 <Button
                   type="submit"
@@ -281,6 +315,16 @@ function Collectors() {
                   <Badge variant={STATUS_VARIANT[collector.status]}>
                     {t(`collectors.${collector.status}`)}
                   </Badge>
+                  {collector.relays.length > 0 && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t("collectors.via", {
+                        names: (collector.relays.some((r) => r.in_use)
+                          ? collector.relays.filter((r) => r.in_use)
+                          : collector.relays
+                        ).map((r) => r.name).join(", "),
+                      })}
+                    </p>
+                  )}
                 </TableCell>
                 <TableCell>{lastSeen(collector)}</TableCell>
                 <TableCell>
@@ -291,6 +335,11 @@ function Collectors() {
                       <p className="text-xs font-mono text-muted-foreground">
                         {collector.ip_addresses.join(", ")}
                       </p>
+                      {collector.relay_address && (
+                        <p className="text-xs text-muted-foreground">
+                          {t("collectors.relayAt", { address: collector.relay_address })}
+                        </p>
+                      )}
                     </>
                   ) : "-"}
                 </TableCell>
@@ -318,6 +367,7 @@ function Collectors() {
                         subnets: Object.fromEntries(
                           collector.subnets.map((s) => [s.subnet_id, s.is_backup ? "backup" : "main"]),
                         ),
+                        relayIds: collector.relays.map((r) => r.id),
                       })
                     }
                   >
@@ -361,7 +411,11 @@ function EnrollDialog({ collector, enrolled, onClose }: {
   const assigned = collector.subnets.map((s) => s.cidr).join(",");
   const networks = edited ?? (assigned || locationNetworks(subnets ?? [], collector.location_id));
   const server = collectorServer(getApiUrl(), window.location.hostname);
-  const command = enrollCommand(server, collector.enrollment_code, networks);
+  const relays = collector.relays.flatMap((r) => r.address ?? []);
+  const relaysOff = collector.relays.filter((r) => r.address === null);
+  const command = enrollCommand(server, collector.enrollment_code, networks, relays);
+  // Sin ninguno activo el comando saldría directo, que es lo que no puede hacer
+  const ready = networks && (relays.length > 0 || relaysOff.length === 0);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -380,7 +434,15 @@ function EnrollDialog({ collector, enrolled, onClose }: {
           />
           <p className="text-xs text-muted-foreground">{t("collectors.networksHelp")}</p>
         </div>
-        {networks && (
+        {relaysOff.length > 0 && (
+          <p role="alert" className="text-sm text-destructive">
+            {t("collectors.relaysInactive", { names: relaysOff.map((r) => r.name).join(", ") })}
+          </p>
+        )}
+        {relays.length > 0 && (
+          <p className="text-xs text-muted-foreground">{t("collectors.relayWait")}</p>
+        )}
+        {ready && (
           <>
             <CommandLine label="Windows" command={`.\\collector.exe ${command}`} />
             <CommandLine label="Linux" command={`sudo ./collector-linux ${command}`} />

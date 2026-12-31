@@ -76,6 +76,7 @@ mod tests {
 
     fn config(ips: &[&str]) -> Config {
         Config {
+            relay: Default::default(),
             interval_seconds: 60,
             timeout_seconds: 1,
             attempts: 3,

@@ -16,7 +16,9 @@ mod protocolo;
 mod puertos;
 mod redes;
 mod registro;
+mod relay;
 mod reloj;
+mod salida;
 mod tls;
 
 use std::net::Ipv4Addr;
@@ -26,11 +28,21 @@ use std::time::Duration;
 
 use carpeta::Carpeta;
 use conexion::separar_destino;
+use salida::Salidas;
 
 const AYUDA: &str = "\
 Uso:
-  collector alta HOST:PUERTO --codigo CODIGO --redes RED[,RED...] [--dir CARPETA]
+  collector alta HOST:PUERTO --codigo CODIGO --redes RED[,RED...]
+                 [--via RELAY[,RELAY...]] [--dir CARPETA]
   collector correr [--dir CARPETA]
+
+Si este equipo no llega al servidor, puede salir por otro colector:
+  collector relay IP:PUERTO [--dir CARPETA]     en el que sí llega: dónde escuchar
+  collector relay no [--dir CARPETA]            deja de ser relay
+  collector salida RELAY[,RELAY...] [--dir CARPETA]   en el que no llega, ya dado de alta
+
+RELAY es IP:PUERTO del otro colector, o 'directo'; se prueban en orden. Además hay
+que autorizarlo en la web. Reiniciar 'correr' después de cambiarlos.
 
 El código lo da la página Colectores de la web y se usa una sola vez. Solo se
 miden equipos de las redes indicadas (ej. 10.20.0.0/16,192.168.1.0/24).
@@ -57,8 +69,20 @@ fn main() -> ExitCode {
 
     let resultado = match args {
         ["alta", servidor, "--codigo", codigo, "--redes", redes] => {
-            comando_alta(servidor, codigo, redes, dir)
+            comando_alta(servidor, codigo, redes, "directo", dir)
         }
+        [
+            "alta",
+            servidor,
+            "--codigo",
+            codigo,
+            "--redes",
+            redes,
+            "--via",
+            via,
+        ] => comando_alta(servidor, codigo, redes, via, dir),
+        ["relay", direccion] => comando_relay(direccion, dir),
+        ["salida", salidas] => comando_salida(salidas, dir),
         ["correr"] => comando_correr(dir),
         ["ping", ips @ ..] if !ips.is_empty() => comando_ping(ips),
         ["tls", destino] => comando_tls(destino, None),
@@ -146,15 +170,24 @@ fn comando_tls(destino: &str, huella: Option<&str>) -> Result<bool, String> {
     }
 }
 
-fn comando_alta(servidor: &str, texto: &str, redes: &str, ruta: &Path) -> Result<bool, String> {
+fn comando_alta(
+    servidor: &str,
+    texto: &str,
+    redes: &str,
+    via: &str,
+    ruta: &Path,
+) -> Result<bool, String> {
     let codigo = codigo::leer(texto)?;
     separar_destino(servidor)?;
     redes::Redes::leer(redes)?;
+    let salidas = Salidas::leer(via)?;
     encabezado();
     // Antes de gastar el código, comprobar que se va a poder guardar.
     let resultado = Carpeta::crear(ruta).and_then(|carpeta| {
         carpeta.guardar_redes(redes)?;
-        let (identidad, nombre) = conexion::alta(servidor, &codigo).map_err(|e| e.to_string())?;
+        carpeta.guardar_salidas(&salidas)?;
+        let (identidad, nombre) =
+            conexion::alta(servidor, &salidas, &codigo).map_err(|e| e.to_string())?;
         carpeta.guardar_identidad(&identidad)?;
         Ok(nombre)
     });
@@ -169,6 +202,46 @@ fn comando_alta(servidor: &str, texto: &str, redes: &str, ruta: &Path) -> Result
             Ok(false)
         }
     }
+}
+
+fn comando_relay(direccion: &str, ruta: &Path) -> Result<bool, String> {
+    let direccion = match direccion {
+        "no" => None,
+        texto => Some(relay::leer_direccion(texto)?),
+    };
+    let carpeta = Carpeta::abrir(ruta);
+    Ok(informar(
+        carpeta.identidad().and_then(|_| match direccion {
+            Some(direccion) => carpeta.guardar_relay(direccion),
+            None => carpeta.quitar_relay(),
+        }),
+        &match direccion {
+            Some(d) => format!(
+                "Relay activado en {d}. Falta autorizar en la web a quienes salen por acá, y \
+                 permitir ese puerto en el firewall de este equipo."
+            ),
+            None => "Este equipo deja de ser relay.".into(),
+        },
+    ))
+}
+
+fn comando_salida(texto: &str, ruta: &Path) -> Result<bool, String> {
+    let salidas = Salidas::leer(texto)?;
+    let carpeta = Carpeta::abrir(ruta);
+    Ok(informar(
+        carpeta
+            .identidad()
+            .and_then(|_| carpeta.guardar_salidas(&salidas)),
+        &format!("Salida: {salidas}"),
+    ))
+}
+
+fn informar(resultado: Result<(), String>, exito: &str) -> bool {
+    match &resultado {
+        Ok(()) => println!("{exito}\nReiniciar el colector para que tome el cambio."),
+        Err(e) => println!("{e}"),
+    }
+    resultado.is_ok()
 }
 
 fn comando_correr(ruta: &Path) -> Result<bool, String> {

@@ -8,6 +8,7 @@ use crate::equipo::Equipo;
 pub const RUTA: &str = "/collector/ws";
 const CONTEXTO_ALTA: &[u8] = b"ipcontroller-collector-enroll-v1\0";
 const CONTEXTO_INGRESO: &[u8] = b"ipcontroller-collector-auth-v1\0";
+const CONTEXTO_RELAY: &[u8] = b"ipcontroller-collector-relay-v1\0";
 
 /// Códigos de cierre del servidor.
 pub const CIERRE_MENSAJE_INVALIDO: u16 = 4000;
@@ -61,6 +62,31 @@ pub struct Config {
     pub timeout_seconds: u32,
     pub attempts: u32,
     pub targets: Vec<Destino>,
+    /// No lo mandan los servidores viejos.
+    #[serde(default)]
+    pub relay: Autorizados,
+}
+
+/// Quiénes pueden salir a través de este colector, si además es relay.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Autorizados {
+    pub clients: Vec<ClienteAutorizado>,
+    /// Altas pendientes. Vencen con su código: el servidor deja de mandarlas.
+    pub codes: Vec<CodigoAutorizado>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct ClienteAutorizado {
+    pub id: u32,
+    pub name: String,
+    pub public_key: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct CodigoAutorizado {
+    pub name: String,
+    /// SHA-256 del secreto: no alcanza para darse de alta.
+    pub hash: String,
 }
 
 /// Interfaz a medir.
@@ -97,6 +123,10 @@ pub enum DelColector<'a> {
         version: &'a str,
         platform: &'a str,
         host: &'a Equipo,
+        /// Colector por el que sale, si no es directo.
+        via: Option<u32>,
+        /// Dónde escucha, si es relay.
+        relay: Option<&'a str>,
     },
     Alive,
     Results {
@@ -135,6 +165,11 @@ pub fn firma_alta(huella: &[u8], nonce: &[u8], secreto: &[u8]) -> Vec<u8> {
 
 pub fn firma_ingreso(huella: &[u8], nonce: &[u8]) -> Vec<u8> {
     [CONTEXTO_INGRESO, huella, nonce].concat()
+}
+
+/// Para un relay: no sirve para ingresar al servidor.
+pub fn firma_relay(huella: &[u8], nonce: &[u8]) -> Vec<u8> {
+    [CONTEXTO_RELAY, huella, nonce].concat()
 }
 
 pub fn a_hex(bytes: &[u8]) -> String {

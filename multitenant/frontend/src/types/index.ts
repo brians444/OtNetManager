@@ -953,7 +953,7 @@ export interface Collector {
   name: string;
   location_id: number | null;
   location_name: string | null;
-  status: "pending" | "connected" | "disconnected";
+  status: "pending" | "connected" | "disconnected" | "no_route"; // no_route: cayó su relay
   last_seen_at: string | null;
   version: string | null;
   platform: string | null;
@@ -966,6 +966,15 @@ export interface Collector {
   coverage: CollectorCoverage;
   subnets: (AssignedSubnet & { name: string; cidr: string })[];
   target_count: number; // equipos que mide ahora
+  relay_address: string | null; // dónde escucha a otros colectores, si es relay
+  relays: CollectorRelay[]; // por los que puede salir
+}
+
+export interface CollectorRelay {
+  id: number;
+  name: string;
+  address: string | null; // null: falta activarlo en ese equipo
+  in_use: boolean;
 }
 
 export interface CollectorInput {
@@ -973,6 +982,7 @@ export interface CollectorInput {
   location_id: number;
   coverage: CollectorCoverage;
   subnets: AssignedSubnet[]; // solo con coverage "subnets"
+  relay_ids: number[];
 }
 
 export interface CollectorWithCode extends Collector {

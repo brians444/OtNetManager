@@ -26,7 +26,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, contains_eager
 
 from ..models.audit_log import AuditLog
-from ..models.collector import Collector
+from ..models.collector import Collector, CollectorRoute
 from ..models.monitoring import DeviceStatusHistory, MonitoringConfig
 from ..models.tenant import Tenant
 from ..models.user import Device, DeviceInterface
@@ -142,7 +142,7 @@ def enroll(
 
 def authenticate(
   tenant_id: int, collector_id: int, signature: bytes, nonce: bytes, version: str, platform: str,
-  host: Optional[dict] = None,
+  host: Optional[dict] = None, via: Optional[int] = None, relay_address: Optional[str] = None,
 ) -> Optional[Identity]:
   db = _active_tenant_session(tenant_id)
   if db is None:
@@ -157,6 +157,9 @@ def authenticate(
     if host is not None:
       collector.hostname, collector.os = host["hostname"], host["os"]
       collector.ip_addresses = host["ips"]
+    collector.relay_address = relay_address
+    for route in collector.routes:
+      route.in_use = route.relay_id == via
     collector.last_seen_at = datetime.utcnow()
     identity = Identity(tenant_id, collector.id, collector.name)
     db.commit()
@@ -279,6 +282,25 @@ def targets_of(db: Session, coverage: Coverage, collector: Collector) -> list[De
   ]
 
 
+def allowed_through(db: Session, relay: Collector) -> dict:
+  """A quienes tiene que dejar salir un relay. De un alta pendiente recibe solo
+  el hash del codigo: puede comprobarlo, pero no usarlo."""
+  waiting = db.query(Collector).join(
+    CollectorRoute, CollectorRoute.collector_id == Collector.id
+  ).filter(CollectorRoute.relay_id == relay.id).order_by(Collector.id).all()
+  now = datetime.utcnow()
+  return {
+    "clients": [
+      {"id": c.id, "name": c.name, "public_key": c.public_key.hex()}
+      for c in waiting if c.public_key is not None
+    ],
+    "codes": [
+      {"name": c.name, "hash": c.enroll_hash}
+      for c in waiting if c.enroll_hash and c.enroll_expires_at > now
+    ],
+  }
+
+
 def heartbeat_and_config(
   identity: Identity, silent_for: timedelta = timedelta(0)
 ) -> Optional[str]:
@@ -306,6 +328,7 @@ def heartbeat_and_config(
       "timeout_seconds": config.ping_timeout_seconds if config else 5,
       "attempts": config.ping_count if config else 3,
       "targets": targets,
+      "relay": allowed_through(db, collector),
     })
     db.commit()
   return message

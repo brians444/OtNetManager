@@ -15,7 +15,7 @@ from app.core.provisioning import create_tenant, create_user
 from app.core.security import create_access_token, get_password_hash
 from app.core.tenancy import encrypt_for_tenant, set_context
 from app.models.audit_log import AuditLog
-from app.models.collector import Collector
+from app.models.collector import Collector, CollectorRoute
 from app.models.device_note import DeviceNote
 from app.models.instalacion_template import InstalacionTemplate, InstalacionTemplateItem
 from app.models.monitoring import Alert, AlertConfig, DeviceStatusHistory
@@ -207,6 +207,8 @@ def build_tenant(name: str) -> dict:
       name=mark, url=f"http://{mark}", events=["device.created", "device.updated"], enabled=True))
     # Sin ubicacion y sin alta: con ellas el servidor no haria los pings
     r["collector_id"] = _add(db, Collector(name=mark, last_error=mark))
+    relay = _add(db, Collector(name=f"relay-{mark}", relay_address=mark))
+    _add(db, CollectorRoute(collector_id=r["collector_id"], relay_id=relay))
     template = InstalacionTemplate(
       name="Tablero", description=mark,
       items=[InstalacionTemplateItem(name="PLC", brand=mark, asset_type_id=r["asset_type_id"])])

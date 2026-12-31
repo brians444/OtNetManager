@@ -68,6 +68,9 @@ class Auth(BaseModel):
   version: ShortText
   platform: ShortText
   host: Optional[Host] = None  # desde la 0.5
+  # Desde la 0.6: colector por el que sale, y donde escucha si es relay
+  via: Optional[DbId] = None
+  relay: Optional[ShortText] = None
 
 
 class Results(BaseModel):
@@ -161,7 +164,7 @@ async def _handshake(websocket: WebSocket) -> Optional[collectors.Identity]:
   identity = await run_in_threadpool(
     collectors.authenticate, data.tenant_id, data.collector_id,
     bytes.fromhex(data.signature), nonce, data.version, data.platform,
-    data.host and data.host.model_dump(),
+    data.host and data.host.model_dump(), data.via, data.relay,
   )
   if identity is None:
     await _close(websocket, CLOSE_UNAUTHORIZED, "Colector no autorizado")

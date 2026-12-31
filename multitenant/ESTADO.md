@@ -6,11 +6,12 @@ Actualizado: 2026-12-31. Para retomar el trabajo. El diseño y sus motivos está
 ## Dónde estamos
 
 - Etapas 1, 2 y 3 fusionadas en `main` (PR #1, #2 y #3), con el CI en verde.
-- Versión del colector: 0.5.0 (reemplazar el ejecutable en cada planta). Última migración: `0004`.
+- Versión del colector: 0.6.0 (reemplazar el ejecutable en cada planta). Última migración: `0005`.
 - **Próximo paso: probar el colector en un Server 2012 real.** Es la mayor duda
   abierta: hasta ahora ese ejecutable solo se probó en Windows 10.
-- Después, lo recomendado es la etapa 5 antes que la 4: hoy el colector deja de
-  medir si se cierra la consola o se reinicia el equipo.
+- Etapa 4 (relay) hecha en la rama `relay`: falta probarla entre equipos distintos.
+- Después, la etapa 5: hoy el colector deja de medir si se cierra la consola o se
+  reinicia el equipo.
 - En la PC de desarrollo todavía no están creados `backend\config.yaml` ni
   `backend\venv`: seguir `INICIO.md` desde el paso 1.
 
@@ -19,7 +20,7 @@ Actualizado: 2026-12-31. Para retomar el trabajo. El diseño y sus motivos está
 | 1. Base multi-tenant | Hecha |
 | 2. Un colector | Hecha, falta Server 2012 real |
 | 3. Varios colectores | Hecha |
-| 4. Encadenar colectores (relay) | Sin empezar |
+| 4. Encadenar colectores (relay) | Hecha, falta probar entre equipos distintos |
 | 5. Instaladores y servicio | Sin empezar |
 
 ## Implementado
@@ -51,12 +52,13 @@ Actualizado: 2026-12-31. Para retomar el trabajo. El diseño y sus motivos está
 - La web muestra nombre, sistema operativo e IP del equipo de cada colector.
 - Las ubicaciones sin colector las mide el servidor (`collectors.server_ping`).
 
-## No implementado
+**Relay**
+- Un colector sin llegada al servidor sale a través de otro, hasta 4 en cadena, con
+  salidas alternativas. Uso en `collector/README.md`.
+- Doble habilitación: en la web a quién, y en el equipo dónde escucha.
+- Si cae el relay hay una sola alerta, la suya; los de atrás figuran "Sin ruta".
 
-**Etapa 4: relay**
-- Colectores que salen a través de otro cuando no llegan al servidor.
-- Listo cuando funcione con 3 saltos y un test confirme que no se puede llegar a
-  otro destino.
+## No implementado
 
 **Etapa 5: instalación**
 - Colector como servicio de Windows y de systemd. Hoy `correr` necesita la
@@ -77,9 +79,8 @@ Actualizado: 2026-12-31. Para retomar el trabajo. El diseño y sus motivos está
 - [ ] Hacer la preparación de `INICIO.md` y probar la web con datos propios.
 - [ ] Probar en Server 2012 (pasos en `collector/README.md`): ping, alta, y corte
       de red de 10 minutos. Anotar lo que muestra `ver`: 6.2 es 2012, 6.3 es R2.
-- [ ] Definir si alguna planta no llega directo al servidor. Si no hay ninguna, la
-      etapa 4 puede esperar.
-- [ ] Etapa 5, y después la 4.
+- [ ] Probar el relay entre dos equipos, con el firewall de por medio.
+- [ ] Etapa 5.
 - [ ] La barra de navegación superior no entra a lo ancho y aparece scroll
       horizontal (visto a 1300 px).
 

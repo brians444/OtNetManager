@@ -1,6 +1,6 @@
 # Versión multi-tenant con colectores remotos: diseño
 
-Estado (2026-12-25): **etapas 1 a 3 terminadas**, salvo la prueba en un Server
+Estado (2026-12-31): **etapas 1 a 4 terminadas**, salvo la prueba en un Server
 2012 real: base multi-tenant y varios colectores por ubicación, con reparto,
 respaldo y ping a pedido. Las ubicaciones sin colector las mide el servidor.
 
@@ -167,9 +167,9 @@ Para un colector sin salida a internet que sí ve a otro que la tiene.
 
 **Requiere dos habilitaciones:**
 
-1. En la web: el admin marca el colector 1 como relay y autoriza al colector 2.
-2. En el equipo: la configuración local del colector 1 activa la escucha, en una
-   IP y puerto concretos.
+1. En la web: el admin autoriza al colector 2 a salir a través del 1.
+2. En el equipo: `collector relay IP:PUERTO` en el colector 1 activa la escucha, en
+   una IP y puerto concretos.
 
 Si falta una, no funciona. Así nadie convierte un equipo de planta en puente
 solo desde la web.
@@ -182,14 +182,20 @@ establece TLS directamente con el servidor.
 - El colector 2 no elige el destino: siempre es el servidor. El relay no sirve
   para saltar a otra máquina.
 - Con varios saltos (3 → 2 → 1 → servidor), cada uno conoce solo el siguiente.
-- Revocar el colector 2 no afecta al 1, y viceversa.
+- Revocar el colector 2 no afecta al 1. Al quitarle la autorización, el relay corta
+  sus conexiones en unos 20 s.
+- El saludo entre colectores va sin cifrar: solo lleva un número aleatorio y una firma
+  que no sirve para ingresar al servidor. Quien la intercepte en el momento consigue,
+  como mucho, llegar al puerto del servidor, donde igual tiene que identificarse.
 
 **Reglas:** mismo tenant, sin ciclos, máximo 4 saltos. Se puede definir una
-salida alternativa por si el relay cae. Si cae sin alternativa, la alerta es del
-relay y los colectores de atrás figuran como "sin ruta".
+salida alternativa (`salida.txt`, en orden) por si el relay cae: se usa al
+reconectar, y no vuelve sola a la primera mientras la otra funcione. Si cae sin
+alternativa, la alerta es del relay y los colectores de atrás figuran como "sin ruta".
 
 **Alta detrás de un relay:** el servidor le pasa al relay una autorización
-temporal ligada al código de alta, y vence con él.
+temporal ligada al código de alta, y vence con él. Recibe solo su hash: puede
+comprobarlo, pero no usarlo.
 
 ## 4. Multi-tenant
 
@@ -224,7 +230,8 @@ Cada medición se guarda por interfaz, no por IP, así que no se mezclan.
 - `collectors`: tenant, ubicación, clave pública, estado, versión, última
   conexión, relay habilitado
 - `collector_subnets`: colector, subred, principal o respaldo
-- `collector_routes` (etapa 4): colector, salida (otro colector o directo), prioridad
+- `collector_routes`: colector, relay autorizado, si es el que está usando. El orden
+  de preferencia lo define cada equipo
 - `device_status_history` suma `tenant_id`, `collector_id` y hora de recepción
 
 ### Ping y escaneo a pedido
@@ -289,6 +296,9 @@ versión hay que llevarlo a mano a la otra.
    reales en `test_collector_e2e.py`.
 4. **Relay.** *Listo cuando:* funciona con 3 saltos y un test confirma que no se
    puede llegar a otro destino.
+   *Hecho (2026-12-31)*: `collector/src/relay.rs` (destino y rechazos),
+   `backend/tests/test_relay.py`, y tres colectores reales en cadena en
+   `test_collector_e2e.py`. Falta probarlo entre equipos y redes distintas.
 5. **Instalación.** Instalador del colector para Windows y Linux, y despliegue
    del servidor.
 
