@@ -1,8 +1,8 @@
 //! Ping IPv4 con sockets ICMP, con el mismo código en Windows y Linux.
 //!
 //! Permisos: Microsoft documenta que en Windows hay que ser administrador,
-//! aunque en un Windows 10 de prueba no hizo falta. En Linux alcanza con estar en `net.ipv4.ping_group_range` o
-//! tener la capacidad CAP_NET_RAW.
+//! aunque en un Windows 10 de prueba no hizo falta. En Linux alcanza con estar en
+//! `net.ipv4.ping_group_range` o tener la capacidad CAP_NET_RAW.
 
 use std::io::{self, ErrorKind};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -37,6 +37,11 @@ pub fn ping(ips: &[Ipv4Addr], timeout: Duration) -> io::Result<Vec<Resultado>> {
         resultados.extend(ping_tanda(&socket, tanda, timeout)?);
     }
     Ok(resultados)
+}
+
+/// Por qué no se puede hacer ping desde este proceso, si es así.
+pub fn impedimento() -> Option<String> {
+    abrir().err().map(|e| e.to_string())
 }
 
 /// Primero el socket ICMP sin privilegios, que solo existe en Linux; si no se

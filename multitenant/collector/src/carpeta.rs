@@ -2,17 +2,24 @@
 //! configuración y mediciones pendientes.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{ErrorKind, Write};
+use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
 
+use aws_lc_rs::signature::Ed25519KeyPair;
 use serde::{Deserialize, Serialize};
 
-use crate::protocolo::Config;
+use crate::protocolo::{Config, de_hex};
 use crate::redes::Redes;
+use crate::relay;
+use crate::salida::Salidas;
 
 const IDENTIDAD: &str = "identidad.json";
 const REDES: &str = "redes.txt";
+const SALIDA: &str = "salida.txt";
+const RELAY: &str = "relay.txt";
 const MEMORIA: &str = "memoria.json";
+const SITUACION: &str = "estado.json";
 
 /// Quién es este colector y a qué servidor se conecta. Contiene la clave privada.
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -24,11 +31,30 @@ pub struct Identidad {
     pub clave_privada: String,
 }
 
+impl Identidad {
+    pub fn clave(&self) -> Result<Ed25519KeyPair, String> {
+        de_hex(&self.clave_privada)
+            .and_then(|bytes| Ed25519KeyPair::from_pkcs8(&bytes).ok())
+            .ok_or_else(|| "la clave privada está dañada: repetir el alta".into())
+    }
+}
+
 /// Lo último que mandó el servidor, para medir aunque se arranque sin conexión.
 #[derive(Debug, Default, Deserialize, Serialize)]
 pub struct Memoria {
     pub desfase_ms: i64,
     pub config: Option<Config>,
+}
+
+/// Cómo está el que corre con esta carpeta, para `status` y el instalador.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Situacion {
+    pub hora: String,
+    pub conectado: bool,
+    /// Por qué no hay conexión.
+    pub detalle: String,
+    /// Por qué no puede hacer ping.
+    pub ping: Option<String>,
 }
 
 pub struct Carpeta(PathBuf);
@@ -93,6 +119,55 @@ impl Carpeta {
         Redes::leer(&texto).map_err(|e| format!("{}: {e}", ruta.display()))
     }
 
+    pub fn guardar_salidas(&self, salidas: &Salidas) -> Result<(), String> {
+        let texto = format!(
+            "# Por dónde llega al servidor: 'directo' o HUELLA@IP:PUERTO de un relay,\n\
+             # en orden de preferencia. Reiniciar al cambiarlo.\n{}\n",
+            salidas.to_string().replace(", ", "\n")
+        );
+        self.guardar(SALIDA, &texto)
+    }
+
+    /// Sin el archivo sale directo, como antes de que hubiera relays.
+    pub fn salidas(&self) -> Result<Salidas, String> {
+        match self.leer_opcional(SALIDA)? {
+            None => Ok(Salidas::directo()),
+            Some(texto) => Salidas::leer(&texto).map_err(|e| format!("{SALIDA}: {e}")),
+        }
+    }
+
+    pub fn guardar_relay(&self, direccion: SocketAddrV4) -> Result<(), String> {
+        self.guardar(RELAY, &format!("{direccion}\n"))
+    }
+
+    pub fn quitar_relay(&self) -> Result<(), String> {
+        self.borrar(RELAY)
+    }
+
+    fn borrar(&self, nombre: &str) -> Result<(), String> {
+        match fs::remove_file(self.0.join(nombre)) {
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                Err(format!("No se pudo borrar {nombre}: {e}"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Dónde escuchar a otros colectores. Sin el archivo, no es relay.
+    pub fn relay(&self) -> Result<Option<SocketAddrV4>, String> {
+        self.leer_opcional(RELAY)?
+            .map(|texto| relay::leer_direccion(&texto).map_err(|e| format!("{RELAY}: {e}")))
+            .transpose()
+    }
+
+    fn leer_opcional(&self, nombre: &str) -> Result<Option<String>, String> {
+        match fs::read_to_string(self.0.join(nombre)) {
+            Ok(texto) => Ok(Some(texto)),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("{nombre}: {e}")),
+        }
+    }
+
     /// Si falta o está dañada no es grave: el servidor la vuelve a mandar.
     pub fn memoria(&self) -> Memoria {
         fs::read_to_string(self.0.join(MEMORIA))
@@ -103,6 +178,19 @@ impl Carpeta {
 
     pub fn guardar_memoria(&self, memoria: &Memoria) -> Result<(), String> {
         self.guardar(MEMORIA, &a_json(memoria))
+    }
+
+    pub fn situacion(&self) -> Option<Situacion> {
+        let texto = fs::read_to_string(self.0.join(SITUACION)).ok()?;
+        serde_json::from_str(&texto).ok()
+    }
+
+    pub fn guardar_situacion(&self, situacion: &Situacion) -> Result<(), String> {
+        self.guardar(SITUACION, &a_json(situacion))
+    }
+
+    pub fn borrar_situacion(&self) -> Result<(), String> {
+        self.borrar(SITUACION)
     }
 
     /// Impide que corran dos a la vez. Se libera al soltar el archivo.
@@ -122,8 +210,12 @@ impl Carpeta {
 
     fn guardar(&self, nombre: &str, texto: &str) -> Result<(), String> {
         let temporal = self.0.join(format!("{nombre}.tmp"));
+        self.borrar(&format!("{nombre}.tmp"))?;
         let guardar = || {
-            let mut archivo = File::create(&temporal)?;
+            // Nuevo sí o sí: en la carpeta escribe el servicio, y un enlace puesto
+            // ahí haría que un administrador pise otro archivo
+            let mut archivo = File::create_new(&temporal)?;
+            mismo_dueno(&self.0, &archivo)?;
             archivo.write_all(texto.as_bytes())?;
             archivo.sync_all()?;
             drop(archivo);
@@ -135,6 +227,23 @@ impl Carpeta {
 
 fn a_json(valor: &impl Serialize) -> String {
     serde_json::to_string_pretty(valor).expect("siempre se puede serializar")
+}
+
+/// El servicio corre con otro usuario y tiene que poder leer lo que configura root.
+#[cfg(unix)]
+fn mismo_dueno(carpeta: &Path, archivo: &File) -> std::io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, fchown};
+    let (carpeta, propio) = (fs::metadata(carpeta)?, archivo.metadata()?);
+    if carpeta.uid() == propio.uid() {
+        return Ok(());
+    }
+    fchown(archivo, Some(carpeta.uid()), Some(carpeta.gid()))
+}
+
+/// En Windows los permisos se heredan de la carpeta.
+#[cfg(windows)]
+fn mismo_dueno(_: &Path, _: &File) -> std::io::Result<()> {
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -193,6 +302,14 @@ pub mod tests {
         let carpeta = Carpeta::crear(&dir.0.join("datos")).unwrap();
         assert!(carpeta.identidad().is_err());
         assert!(carpeta.memoria().config.is_none());
+        assert_eq!(carpeta.situacion(), None);
+        carpeta.borrar_situacion().unwrap();
+        let situacion = Situacion {
+            conectado: true,
+            ..Default::default()
+        };
+        carpeta.guardar_situacion(&situacion).unwrap();
+        assert_eq!(carpeta.situacion(), Some(situacion));
         let identidad = Identidad {
             servidor: "srv:8006".into(),
             huella: "aa".into(),
@@ -204,6 +321,19 @@ pub mod tests {
         assert_eq!(carpeta.identidad().unwrap(), identidad);
         carpeta.guardar_redes("10.0.0.0/8,192.168.1.0/24").unwrap();
         assert!(carpeta.redes().unwrap().permite([192, 168, 1, 9].into()));
+
+        assert_eq!(carpeta.salidas().unwrap(), Salidas::directo());
+        let salidas =
+            Salidas::leer("0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a@10.0.0.5:8007,directo").unwrap();
+        carpeta.guardar_salidas(&salidas).unwrap();
+        assert_eq!(carpeta.salidas().unwrap(), salidas);
+        assert_eq!(carpeta.relay().unwrap(), None);
+        carpeta.quitar_relay().unwrap();
+        let direccion = "10.0.0.5:8007".parse().unwrap();
+        carpeta.guardar_relay(direccion).unwrap();
+        assert_eq!(carpeta.relay().unwrap(), Some(direccion));
+        carpeta.quitar_relay().unwrap();
+        assert_eq!(carpeta.relay().unwrap(), None);
     }
 
     #[test]

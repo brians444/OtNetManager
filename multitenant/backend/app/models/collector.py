@@ -1,5 +1,5 @@
 """Colectores: programas instalados en las plantas que hacen los pings."""
-from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, LargeBinary, String, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, CheckConstraint, Column, DateTime, ForeignKey, Integer, LargeBinary, String, UniqueConstraint, func
 from sqlalchemy.orm import relationship
 
 from ..core.database import Base
@@ -36,6 +36,13 @@ class Collector(TenantMixin, Base):
   hostname = Column(String(255))
   os = Column(String(255))
   ip_addresses = Column(JSON)
+  # Donde escucha a otros colectores, si es relay (0.6 o superior)
+  relay_address = Column(String(50))
+  # Pausado desde la web: sigue conectado, pero no mide ni escanea
+  paused = Column(Boolean, nullable=False, default=False, server_default="false")
+  # No deja pasar a los que salen por el; lo suyo lo sigue midiendo
+  relay_paused = Column(Boolean, nullable=False, default=False, server_default="false")
+  relay_resumed_at = Column(DateTime)
   # Lo que informa el colector sobre su ultima ronda
   denied_count = Column(Integer, nullable=False, default=0, server_default="0")
   last_error = Column(String(500))
@@ -45,6 +52,9 @@ class Collector(TenantMixin, Base):
   subnets = relationship(
     "CollectorSubnet", cascade="all, delete-orphan", passive_deletes=True,
     order_by="CollectorSubnet.subnet_id")
+  routes = relationship(
+    "CollectorRoute", cascade="all, delete-orphan", passive_deletes=True,
+    foreign_keys="CollectorRoute.collector_id", order_by="CollectorRoute.relay_id")
 
 
 class CollectorSubnet(TenantMixin, Base):
@@ -61,3 +71,22 @@ class CollectorSubnet(TenantMixin, Base):
   is_backup = Column(Boolean, nullable=False, default=False, server_default="false")
 
   subnet = relationship("Subnet")
+
+
+class CollectorRoute(TenantMixin, Base):
+  """Un colector autorizado a salir a traves de otro (ver core/routes.py)."""
+  __tablename__ = "collector_routes"
+  __table_args__ = (
+    UniqueConstraint("collector_id", "relay_id"),
+    CheckConstraint("collector_id <> relay_id", name="ck_collector_routes_other"),
+  )
+
+  id = Column(Integer, primary_key=True)
+  collector_id = Column(
+    Integer, ForeignKey("collectors.id", ondelete="CASCADE"), nullable=False)
+  relay_id = Column(
+    Integer, ForeignKey("collectors.id", ondelete="CASCADE"), nullable=False, index=True)
+  # Salio por aca la ultima vez que se conecto
+  in_use = Column(Boolean, nullable=False, default=False, server_default="false")
+
+  relay = relationship("Collector", foreign_keys=[relay_id])

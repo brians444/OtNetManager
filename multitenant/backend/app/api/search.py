@@ -43,7 +43,8 @@ def global_search(
       Device.hostname.ilike(search_term),
       Device.detail.ilike(search_term),
       Device.model.ilike(search_term),
-      Device.brand.ilike(search_term)
+      Device.brand.ilike(search_term),
+      Device.part_number.ilike(search_term)
     )
   ).limit(limit).all()
 
@@ -53,6 +54,9 @@ def global_search(
     if d.hostname and q.lower() in d.hostname.lower():
       match_field = "hostname"
       match_value = d.hostname
+    elif d.part_number and q.lower() in d.part_number.lower():
+      match_field = "part_number"
+      match_value = d.part_number
     elif d.detail and q.lower() in d.detail.lower():
       match_field = "detail"
       match_value = d.detail[:50] + "..." if len(d.detail or "") > 50 else d.detail

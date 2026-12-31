@@ -5,22 +5,25 @@ Actualizado: 2026-12-31. Para retomar el trabajo. El diseño y sus motivos está
 
 ## Dónde estamos
 
-- Etapas 1, 2 y 3 fusionadas en `main` (PR #1, #2 y #3), con el CI en verde.
-- Versión del colector: 0.5.0 (reemplazar el ejecutable en cada planta). Última migración: `0004`.
-- **Próximo paso: probar el colector en un Server 2012 real.** Es la mayor duda
-  abierta: hasta ahora ese ejecutable solo se probó en Windows 10.
-- Después, lo recomendado es la etapa 5 antes que la 4: hoy el colector deja de
-  medir si se cierra la consola o se reinicia el equipo.
-- En la PC de desarrollo todavía no están creados `backend\config.yaml` ni
-  `backend\venv`: seguir `INICIO.md` desde el paso 1.
+- Etapas 1, 2 y 3 fusionadas en `main` (PR #1 a #5), con el CI en verde.
+- Etapa 4 (relay) en el PR #6, rama `relay`. Probada con un colector Linux
+  que sale a través de otro: alta, configuración y escaneos.
+- Etapa 5, parte del colector: servicio y asistente.
+- Versión del colector: 0.7.0 (reemplazar el ejecutable en cada planta). Última migración: `0007`.
+- **Próximo paso: probar `install` en un Windows y un Linux reales**, con un reinicio
+  del equipo, y fusionar el PR #6.
+- Después, el instalador del servidor.
+- Sigue abierta la prueba en un **Server 2012 real**: ese ejecutable solo se probó en
+  Windows 10. Falta saber si ahí el ping funciona con la cuenta limitada.
+- La PC de desarrollo ya está preparada: para iniciar, `INICIO.md` desde el paso 2.
 
 | Etapa | Estado |
 |---|---|
 | 1. Base multi-tenant | Hecha |
 | 2. Un colector | Hecha, falta Server 2012 real |
 | 3. Varios colectores | Hecha |
-| 4. Encadenar colectores (relay) | Sin empezar |
-| 5. Instaladores y servicio | Sin empezar |
+| 4. Encadenar colectores (relay) | Hecha |
+| 5. Instaladores y servicio | Colector hecho; falta el servidor |
 
 ## Implementado
 
@@ -29,20 +32,29 @@ Actualizado: 2026-12-31. Para retomar el trabajo. El diseño y sus motivos está
 - Usuarios en varias empresas, selector de empresa y página Empresas.
 - Contraseñas de equipos cifradas con una clave por empresa.
 - La misma IP puede repetirse en ubicaciones distintas.
+- Número de parte (código del fabricante) en los dispositivos, solo en esta versión.
 
 **Colector (Rust, Windows y Linux)**
 - Alta con código de un solo uso, que vence en 1 hora.
 - Conexión saliente por TLS 1.3, con la clave del servidor fijada. Sin internet.
+- Desde la 0.6 firma todo lo que manda, y el código de alta no viaja.
 - Ping con sockets ICMP, sin la API de ping de Windows.
 - Redes permitidas definidas en el propio equipo (`redes.txt`).
 - Sin conexión guarda en disco (hasta 200 MB) y completa el historial al volver,
   sin duplicados ni alertas viejas. Probado con un corte de 10 minutos.
+
+**Servicio e instalador del colector**
+- `install` hace el alta e instala el servicio (Windows y systemd) en un comando.
+- Asistente con menú al abrirlo sin argumentos. `status` muestra cómo está.
+- Cuenta propia sin privilegios. Motivos en `DISENO.md`, "Servicio".
+- `server` cambia la dirección sin repetir el alta.
 
 **Varios por ubicación**
 - Cobertura: toda la ubicación, respaldo de ella, o algunas subredes.
 - El respaldo toma el lugar a los 90 s sin señales.
 - Estado "desconocido" si nadie puede medir, en lugar de "caído".
 - Una alerta por colector sin conexión, que se resuelve sola.
+- Pausar y reanudar desde la web, el colector o solo su paso como relay.
 - Ping, escaneo e IPAM a pedido a través del colector (máximo una /22 por vez).
 - Escaneo de puertos TCP de un equipo (colector 0.4), solo administradores. Sin nmap,
   por su licencia: ver `DISENO.md`.
@@ -51,17 +63,18 @@ Actualizado: 2026-12-31. Para retomar el trabajo. El diseño y sus motivos está
 - La web muestra nombre, sistema operativo e IP del equipo de cada colector.
 - Las ubicaciones sin colector las mide el servidor (`collectors.server_ping`).
 
+**Relay**
+- Un colector sin llegada al servidor sale a través de otro, hasta 4 en cadena, con
+  salidas alternativas. Uso en `collector/README.md`.
+- El relay es un intermediario, no un túnel: repite solo mensajes conocidos, y lo que
+  manda cada colector va firmado. Motivos y límites en `DISENO.md`, sección 3.
+- Doble habilitación: en la web a quién, y en el equipo dónde escucha. La página
+  Colectores guía los pasos y avisa cuando el relay quedó activo.
+- Si cae el relay hay una sola alerta, la suya; los de atrás figuran "Sin ruta".
+
 ## No implementado
 
-**Etapa 4: relay**
-- Colectores que salen a través de otro cuando no llegan al servidor.
-- Listo cuando funcione con 3 saltos y un test confirme que no se puede llegar a
-  otro destino.
-
 **Etapa 5: instalación**
-- Colector como servicio de Windows y de systemd. Hoy `correr` necesita la
-  consola abierta.
-- Instalador del colector.
 - Instalador del servidor, **con PostgreSQL incluido**: los servidores suelen
   estar sin internet. Los `.bat` de `scripts/` son de la versión original.
 
@@ -74,12 +87,13 @@ Actualizado: 2026-12-31. Para retomar el trabajo. El diseño y sus motivos está
 
 ## Pendientes
 
-- [ ] Hacer la preparación de `INICIO.md` y probar la web con datos propios.
+- [x] Hacer la preparación de `INICIO.md` y probar la web con datos propios.
 - [ ] Probar en Server 2012 (pasos en `collector/README.md`): ping, alta, y corte
       de red de 10 minutos. Anotar lo que muestra `ver`: 6.2 es 2012, 6.3 es R2.
-- [ ] Definir si alguna planta no llega directo al servidor. Si no hay ninguna, la
-      etapa 4 puede esperar.
-- [ ] Etapa 5, y después la 4.
+- [x] Probar el relay entre dos equipos.
+- [ ] Probar `install` en Windows y Linux reales, y que vuelva tras reiniciar el equipo.
+- [ ] Instalador del servidor.
+- [ ] Antes de venderlo: el repositorio y los ejecutables del CI son públicos.
 - [ ] La barra de navegación superior no entra a lo ancho y aparece scroll
       horizontal (visto a 1300 px).
 
@@ -93,5 +107,7 @@ Los pendientes de la versión original están en `../TODO.md`.
 - El CI corre al abrir o actualizar un PR. Si falla un test del backend
   multi-tenant, el error aparece como anotación en el PR.
 - Al sumar una tabla o una ruta, ver "Cómo se aísla" en `backend/README.md`.
-- Al actualizar un servidor: `alembic upgrade head`. Los colectores se actualizan
-  reemplazando el ejecutable, sin repetir el alta.
+- Orden para actualizar: servidor (`alembic upgrade head`), relays y al final los
+  demás colectores. Se reemplaza el ejecutable, sin repetir el alta. Un colector 0.6
+  no funciona con un servidor anterior; al revés sí.
+- Los ejecutables ya probados están en cada corrida del CI, en Artifacts (90 días).

@@ -6,15 +6,20 @@ use std::sync::{Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::carpeta::{Carpeta, Memoria};
+use crate::carpeta::{Carpeta, Memoria, Situacion};
 use crate::cola::{self, Cola};
-use crate::conexion::{self, Colector, Fallo};
+use crate::conexion::{self, Colector};
+use crate::enlace::Fallo;
 use crate::medidor::{self, Ronda};
 use crate::ping;
-use crate::protocolo::{CIERRE_NO_AUTORIZADO, CIERRE_REEMPLAZADO, Config, DelColector};
+use crate::protocolo::{
+    Autorizados, CIERRE_NO_AUTORIZADO, CIERRE_REEMPLAZADO, Config, DelColector,
+};
 use crate::redes::Redes;
 use crate::registro::{self, anotar, registrar};
-use crate::reloj::Reloj;
+use crate::relay::Relay;
+use crate::reloj::{self, Reloj};
+use crate::salida::Acceso;
 
 const ESPERA_MAXIMA: Duration = Duration::from_secs(60);
 
@@ -35,10 +40,20 @@ fn tomar<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().expect("falló otro hilo")
 }
 
-pub fn correr(ruta: &Path) -> Result<(), String> {
+/// Como servicio no hay consola: si no puede ni empezar, el motivo tiene que quedar
+/// en el registro. Solo vuelve en ese caso.
+pub fn iniciar(ruta: &Path) {
+    let _ = registro::iniciar(&Carpeta::abrir(ruta).registro());
+    if let Err(e) = correr(ruta) {
+        registrar(&e);
+    }
+}
+
+fn correr(ruta: &Path) -> Result<(), String> {
     let carpeta = Carpeta::abrir(ruta);
-    let identidad = carpeta.identidad()?;
+    let acceso = Acceso::new(carpeta.identidad()?, carpeta.salidas()?)?;
     let redes = carpeta.redes()?;
+    let escucha = carpeta.relay()?;
     let _bloqueo = carpeta.bloquear()?;
     let cola = Cola::abrir(&carpeta.pendientes(), cola::LIMITE)
         .map_err(|e| format!("No se pudieron leer las mediciones pendientes: {e}"))?;
@@ -47,13 +62,30 @@ pub fn correr(ruta: &Path) -> Result<(), String> {
     registrar(&format!(
         "Colector {} | servidor {} | {} mediciones por enviar",
         env!("CARGO_PKG_VERSION"),
-        identidad.servidor,
+        acceso.identidad.servidor,
         cola.len()
     ));
     registrar(&format!("Redes permitidas: {redes}"));
+    registrar(&format!("Salida: {}", acceso.salidas));
     registrar(&format!("Registro en {}", carpeta.registro().display()));
+    let impedimento = ping::impedimento();
+    if let Some(motivo) = &impedimento {
+        registrar(&format!("Ping: {motivo}"));
+    }
+    let informar = |conectado, detalle: &str| {
+        let guardado = carpeta.guardar_situacion(&Situacion {
+            hora: reloj::ahora_utc(),
+            conectado,
+            detalle: detalle.into(),
+            ping: impedimento.clone(),
+        });
+        if let Err(e) = guardado {
+            registrar(&e);
+        }
+    };
+    informar(false, "conectando");
     let compartido = Compartido {
-        carpeta,
+        carpeta: Carpeta::abrir(ruta),
         estado: Mutex::new(Estado {
             config: memoria.config,
             reloj: Reloj::new(memoria.desfase_ms),
@@ -62,17 +94,28 @@ pub fn correr(ruta: &Path) -> Result<(), String> {
         cola: Mutex::new(cola),
     };
 
+    let relay = Relay::new(&acceso, || compartido.autorizados())?;
+    let direccion = escucha.map(|d| d.to_string());
     thread::scope(|hilos| {
+        if let Some(escucha) = escucha {
+            hilos.spawn(move || relay.escuchar(escucha));
+        }
         let medidor = hilos.spawn(|| medir_siempre(&compartido, &redes));
         let conexion = hilos.spawn(|| {
             let mut espera = Duration::ZERO;
             loop {
                 let mut conecto = false;
-                let fallo = conexion::atender(&identidad, &redes, &&compartido, || {
-                    registrar("Conectado");
-                    conecto = true;
-                });
+                let fallo =
+                    conexion::atender(&acceso, &redes, direccion.as_deref(), &&compartido, || {
+                        registrar("Conectado");
+                        informar(true, "");
+                        conecto = true;
+                    });
+                if let Fallo::Cerrada(CIERRE_NO_AUTORIZADO, _) = fallo {
+                    compartido.dejar_de_medir();
+                }
                 registrar(&format!("Sin conexión: {fallo}"));
+                informar(false, &fallo.to_string());
                 espera = proxima_espera(if conecto { Duration::ZERO } else { espera }, &fallo);
                 thread::sleep(espera + espera.mul_f64(azar() / 2.0));
             }
@@ -162,11 +205,11 @@ fn esperar_turno(compartido: &Compartido, ultima: Option<Instant>) -> (Config, i
 fn guardar(compartido: &Compartido, medido_en: i64, ronda: &Ronda) {
     let guardado = tomar(&compartido.cola).agregar(medido_en, |id| {
         DelColector::Results {
-            batch: id,
+            batch: id.into(),
             measured_at: medido_en,
-            results: &ronda.resultados,
+            results: (&ronda.resultados).into(),
             denied: ronda.denegadas,
-            error: ronda.error.as_deref(),
+            error: ronda.error.as_deref().map(Into::into),
         }
         .a_json()
     });
@@ -176,6 +219,25 @@ fn guardar(compartido: &Compartido, medido_en: i64, ronda: &Ronda) {
 }
 
 impl Compartido {
+    fn autorizados(&self) -> Autorizados {
+        let estado = tomar(&self.estado);
+        let config = estado.config.as_ref();
+        config.map_or_else(Autorizados::default, |config| config.relay.clone())
+    }
+
+    /// Lo dieron de baja: no es un corte, así que no tiene que seguir midiendo, ni
+    /// ser relay de otros. Si lo vuelven a aceptar, recibe la configuración de nuevo.
+    fn dejar_de_medir(&self) {
+        let mut estado = tomar(&self.estado);
+        if let Some(config) = &mut estado.config
+            && (config.relay != Autorizados::default() || !config.targets.is_empty())
+        {
+            config.relay = Autorizados::default();
+            config.targets.clear();
+            self.recordar(&estado);
+        }
+    }
+
     fn recordar(&self, estado: &Estado) {
         let memoria = Memoria {
             desfase_ms: estado.reloj.desfase(),
@@ -207,6 +269,15 @@ impl Colector for &Compartido {
             config.targets.len(),
             config.interval_seconds
         ));
+        if estado.config.as_ref().map(|c| &c.relay.clients) != Some(&config.relay.clients)
+            && !config.relay.clients.is_empty()
+        {
+            let nombres: Vec<_> = config.relay.clients.iter().map(|c| &*c.name).collect();
+            registrar(&format!(
+                "Autorizados a salir por acá: {}",
+                nombres.join(", ")
+            ));
+        }
         estado.config = Some(config);
         self.recordar(&estado);
         self.cambio.notify_all();

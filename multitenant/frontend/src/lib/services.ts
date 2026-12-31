@@ -881,6 +881,11 @@ export const collectorService = {
     return response.data;
   },
 
+  pause: async (id: number, data: { paused?: boolean; relay_paused?: boolean }) => {
+    const response = await api.put<Collector>(`/api/collectors/${id}/pause`, data);
+    return response.data;
+  },
+
   delete: async (id: number) => {
     await api.delete(`/api/collectors/${id}`);
   },

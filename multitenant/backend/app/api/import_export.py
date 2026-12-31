@@ -20,7 +20,7 @@ SUPPORTED_ENTITIES = {
     "devices": {
         "model": "Device",
         "required_fields": ["name"],
-        "optional_fields": ["hostname", "location_id", "sector_id", "instalacion_id", "detail", "model", "brand", "asset_type", "is_public", "access_level", "monitoring_enabled"],
+        "optional_fields": ["hostname", "location_id", "sector_id", "instalacion_id", "detail", "model", "brand", "part_number", "asset_type", "is_public", "access_level", "monitoring_enabled"],
         "table": "devices"
     },
     "subnets": {
@@ -97,7 +97,7 @@ SUPPORTED_ENTITIES = {
         "required_fields": ["device_name"],
         "optional_fields": [
             "hostname", "ubicacion", "locacion", "instalacion", "tipo_activo",
-            "modelo", "marca", "detalle", "monitoreo_habilitado", "interfaz",
+            "modelo", "marca", "numero_parte", "detalle", "monitoreo_habilitado", "interfaz",
             "ip_address", "mac_address", "subred", "es_primaria", "descripcion_interfaz",
         ],
         "table": None,
@@ -117,7 +117,7 @@ SUPPORTED_ENTITIES = {
 
 DEVICES_REPORT_COLUMNS = [
     "device_name", "hostname", "ubicacion", "locacion", "instalacion",
-    "tipo_activo", "modelo", "marca", "detalle", "monitoreo_habilitado",
+    "tipo_activo", "modelo", "marca", "numero_parte", "detalle", "monitoreo_habilitado",
     "interfaz", "ip_address", "mac_address", "subred", "es_primaria", "descripcion_interfaz",
 ]
 
@@ -311,6 +311,7 @@ def build_devices_report(db: Session) -> list:
             "tipo_activo": device.asset_type_rel.name if device.asset_type_rel else "",
             "modelo": device.model or "",
             "marca": device.brand or "",
+            "numero_parte": device.part_number or "",
             "detalle": device.detail or "",
             "monitoreo_habilitado": "Si" if device.monitoring_enabled else "No",
         }
@@ -600,6 +601,8 @@ def apply_devices_report_rows(valid_data: list, db: Session, current_user) -> tu
             device.asset_type = find_asset_type_id_by_name(db, first.get("tipo_activo", ""))
             device.model = (first.get("modelo") or "").strip() or None
             device.brand = (first.get("marca") or "").strip() or None
+            if "numero_parte" in first:  # los archivos viejos no traen la columna
+                device.part_number = (first.get("numero_parte") or "").strip() or None
             if (first.get("detalle") or "").strip():
                 device.detail = first.get("detalle").strip()
 

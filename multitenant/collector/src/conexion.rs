@@ -1,58 +1,35 @@
 //! Conexión con el servidor: alta, ingreso y envío de mediciones.
 
-use std::io::ErrorKind;
+use std::borrow::Cow;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
-use tungstenite::{Error as WsError, Message, WebSocket};
 
 use crate::carpeta::Identidad;
 use crate::codigo::Codigo;
+use crate::enlace::{Enlace, Fallo};
 use crate::equipo;
 use crate::medidor;
 use crate::ping;
-use crate::protocolo::{self, Config, DelColector, DelServidor, Destino, Puerto, a_hex, de_hex};
+use crate::protocolo::{self, Config, DelColector, DelServidor, Destino, Firmante, Puerto, a_hex};
 use crate::puertos;
 use crate::redes::Redes;
 use crate::registro::{direcciones, rangos, registrar};
-use crate::tls::{self, Canal, Huella};
+use crate::salida::{self, Acceso, Salidas};
+use crate::tls::Canal;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Cada cuánto se mira si hay algo nuevo para enviar.
 const PAUSA: Duration = Duration::from_millis(200);
-/// El servidor manda algo cada 15 s: pasado esto, la conexión está muerta.
-const SILENCIO: Duration = Duration::from_secs(60);
-
-#[derive(Debug)]
-pub enum Fallo {
-    /// Lo cerró el servidor, con su código y motivo.
-    Cerrada(u16, String),
-    Otro(String),
-}
-
-impl std::fmt::Display for Fallo {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Fallo::Cerrada(codigo, motivo) => write!(f, "el servidor cerró: {motivo} ({codigo})"),
-            Fallo::Otro(e) => f.write_str(e),
-        }
-    }
-}
-
-impl From<String> for Fallo {
-    fn from(e: String) -> Self {
-        Fallo::Otro(e)
-    }
-}
 
 /// `host:puerto`, como se escribe en el alta.
 pub fn separar_destino(destino: &str) -> Result<(String, u16), String> {
     let error = || format!("Se esperaba HOST:PUERTO, no '{destino}'");
     let (host, puerto) = destino.rsplit_once(':').ok_or_else(error)?;
-    if host.is_empty() || host.contains(['/', ':']) {
+    if host.is_empty() || host.contains(['/', ':', '@']) || host.contains(char::is_whitespace) {
         return Err(error());
     }
     Ok((host.to_string(), puerto.parse().map_err(|_| error())?))
@@ -62,119 +39,42 @@ fn plataforma() -> String {
     format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)
 }
 
-/// WebSocket abierto. Los mensajes llegan de a uno; `None` si no hay ninguno.
-struct Socket {
-    ws: WebSocket<Canal>,
-    ultimo: Instant,
-}
-
-impl Socket {
-    /// Devuelve también la huella completa del servidor y el número a firmar.
-    fn abrir(destino: &str, esperada: &Huella) -> Result<(Self, Huella, Vec<u8>), Fallo> {
-        let (host, puerto) = separar_destino(destino)?;
-        let (canal, huella) =
-            tls::conectar(&host, puerto, Some(esperada), TIMEOUT).map_err(|e| match e {
-                tls::Error::Huella { recibida } => format!(
-                    "la huella del servidor no es la esperada (recibida: {recibida}). \
-                     Puede ser otro equipo, un proxy que inspecciona TLS, o que se \
-                     cambió la clave del certificado: en ese caso, repetir el alta"
-                ),
-                tls::Error::Otro(e) => e,
-            })?;
-        let url = format!("wss://{destino}{}", protocolo::RUTA);
-        let (ws, _) = tungstenite::client(url, canal)
-            .map_err(|e| format!("el servidor no aceptó la conexión: {e}"))?;
-        let mut socket = Socket {
-            ws,
-            ultimo: Instant::now(),
-        };
-        match socket.esperar()? {
-            DelServidor::Challenge { nonce } => {
-                let nonce = de_hex(&nonce).ok_or_else(|| "nonce inválido".to_string())?;
-                Ok((socket, huella, nonce))
-            }
-            otro => Err(inesperado(&otro)),
-        }
-    }
-
-    fn enviar(&mut self, texto: String) -> Result<(), Fallo> {
-        self.ws
-            .send(Message::text(texto))
-            .map_err(|e| Fallo::Otro(format!("no se pudo enviar: {e}")))
-    }
-
-    fn recibir(&mut self) -> Result<Option<DelServidor>, Fallo> {
-        let texto = match self.ws.read() {
-            Ok(Message::Text(texto)) => texto,
-            Ok(Message::Close(motivo)) => {
-                let _ = self.ws.flush(); // contesta el cierre
-                return Err(match motivo {
-                    Some(m) => Fallo::Cerrada(m.code.into(), m.reason.to_string()),
-                    None => Fallo::Otro("el servidor cerró la conexión".into()),
-                });
-            }
-            Ok(_) => return Ok(None),
-            Err(WsError::Io(e))
-                if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
-            {
-                if self.ultimo.elapsed() > SILENCIO {
-                    return Err(Fallo::Otro("el servidor dejó de responder".into()));
-                }
-                return Ok(None);
-            }
-            Err(e) => return Err(Fallo::Otro(format!("se cortó la conexión: {e}"))),
-        };
-        self.ultimo = Instant::now();
-        serde_json::from_str(&texto)
-            .map(Some)
-            .map_err(|e| Fallo::Otro(format!("mensaje inválido del servidor: {e}")))
-    }
-
-    /// Para el saludo inicial, donde siempre hay un próximo mensaje.
-    fn esperar(&mut self) -> Result<DelServidor, Fallo> {
-        let limite = Instant::now() + TIMEOUT;
-        while Instant::now() < limite {
-            if let Some(mensaje) = self.recibir()? {
-                return Ok(mensaje);
-            }
-        }
-        Err(Fallo::Otro("el servidor no contestó".into()))
-    }
-}
-
 fn inesperado(mensaje: &DelServidor) -> Fallo {
     Fallo::Otro(format!("respuesta inesperada del servidor: {mensaje:?}"))
 }
 
 /// Genera la clave y la registra con el código. Devuelve también el nombre que
 /// le puso el administrador.
-pub fn alta(servidor: &str, codigo: &Codigo) -> Result<(Identidad, String), Fallo> {
+pub fn alta(
+    servidor: &str,
+    salidas: &Salidas,
+    codigo: &Codigo,
+) -> Result<(Identidad, String), Fallo> {
     let sin_clave = |_| Fallo::Otro("no se pudo generar la clave".into());
     let clave = Ed25519KeyPair::generate().map_err(sin_clave)?;
     let privada = clave.to_pkcs8().map_err(sin_clave)?;
 
-    let (mut socket, huella, nonce) = Socket::abrir(servidor, &codigo.huella)?;
-    let firma = clave.sign(&protocolo::firma_alta(
-        huella.bytes(),
-        &nonce,
-        &codigo.secreto,
-    ));
-    socket.enviar(
+    let mut conexion = salida::abrir_con_codigo(servidor, salidas, codigo)?;
+    let (huella, nonce) = (conexion.huella.bytes(), &conexion.nonce);
+    let publica = clave.public_key().as_ref();
+    let prueba = protocolo::prueba_de_alta(huella, nonce, &codigo.secreto, publica);
+    let firma = clave.sign(&protocolo::firma_alta(huella, nonce, &prueba));
+    conexion.enlace.enviar(
         DelColector::Enroll {
             tenant_id: codigo.tenant_id,
-            secret: a_hex(&codigo.secreto),
-            public_key: a_hex(clave.public_key().as_ref()),
+            public_key: a_hex(publica),
+            proof: a_hex(&prueba),
             signature: a_hex(firma.as_ref()),
-            version: VERSION,
-            platform: &plataforma(),
+            version: VERSION.into(),
+            platform: plataforma().into(),
         }
         .a_json(),
     )?;
-    match socket.esperar()? {
+    match conexion.enlace.esperar(TIMEOUT)? {
         DelServidor::Enrolled { collector_id, name } => Ok((
             Identidad {
                 servidor: servidor.to_string(),
-                huella: huella.to_string(),
+                huella: conexion.huella.to_string(),
                 tenant_id: codigo.tenant_id,
                 collector_id,
                 clave_privada: a_hex(privada.as_ref()),
@@ -222,8 +122,8 @@ fn responder_ping(id: u64, config: &Config, redes: &Redes, quien: Option<&str>) 
     });
     DelColector::PingResult {
         id,
-        results: &ronda.resultados,
-        error: ronda.error.as_deref(),
+        results: ronda.resultados.into(),
+        error: ronda.error.map(Into::into),
     }
     .a_json()
 }
@@ -276,21 +176,23 @@ fn responder_puertos(
     });
     DelColector::PortsResult {
         id,
-        results: &escaneo.resultados,
-        error: escaneo.error.as_deref(),
+        results: escaneo.resultados.into(),
+        error: escaneo.error.map(Into::into),
     }
     .a_json()
 }
 
 /// Conecta y atiende hasta que se corte. `conectado` se llama al ingresar.
 pub fn atender(
-    identidad: &Identidad,
+    acceso: &Acceso,
     redes: &Redes,
+    relay: Option<&str>,
     colector: &impl Colector,
     conectado: impl FnOnce(),
 ) -> Fallo {
     let mut enviada = None;
-    let fallo = match atender_hasta_fallar(identidad, redes, colector, conectado, &mut enviada) {
+    let fallo = match atender_hasta_fallar(acceso, redes, relay, colector, conectado, &mut enviada)
+    {
         Ok(nunca) => match nunca {},
         Err(fallo) => fallo,
     };
@@ -301,20 +203,23 @@ pub fn atender(
 }
 
 fn atender_hasta_fallar(
-    identidad: &Identidad,
+    acceso: &Acceso,
     redes: &Redes,
+    relay: Option<&str>,
     colector: &impl Colector,
     conectado: impl FnOnce(),
     enviada: &mut Option<String>,
 ) -> Result<std::convert::Infallible, Fallo> {
-    let clave = de_hex(&identidad.clave_privada)
-        .and_then(|bytes| Ed25519KeyPair::from_pkcs8(&bytes).ok())
-        .ok_or_else(|| "la clave privada está dañada: repetir el alta".to_string())?;
-    let esperada = tls::leer_huella(&identidad.huella)?;
-
-    let (mut socket, huella, nonce) = Socket::abrir(&identidad.servidor, &esperada)?;
-    let firma = clave.sign(&protocolo::firma_ingreso(huella.bytes(), &nonce));
-    let propia = socket.ws.get_ref().sock.local_addr().ok();
+    let identidad = &acceso.identidad;
+    let conexion = acceso.abrir(1)?;
+    let mut enlace = conexion.enlace;
+    let mut firmante = Firmante {
+        clave: &acceso.clave,
+        huella: conexion.huella,
+        nonce: conexion.nonce,
+        seq: 0,
+    };
+    let propia = enlace.tcp().local_addr().ok();
     let equipo = equipo::datos(propia.map(|direccion| direccion.ip()), redes);
     registrar(&format!(
         "Equipo: {} | {} | {}",
@@ -322,23 +227,27 @@ fn atender_hasta_fallar(
         equipo.os,
         equipo.ips.join(", ")
     ));
-    socket.enviar(
+    let mut enviar =
+        |enlace: &mut Enlace<Canal>, texto: String| enlace.enviar(firmante.firmar(&texto));
+    enviar(
+        &mut enlace,
         DelColector::Auth {
             tenant_id: identidad.tenant_id,
             collector_id: identidad.collector_id,
-            signature: a_hex(firma.as_ref()),
-            version: VERSION,
-            platform: &plataforma(),
-            host: &equipo,
+            version: VERSION.into(),
+            platform: plataforma().into(),
+            host: Cow::Owned(equipo),
+            via: conexion.via,
+            relay: relay.map(Into::into),
         }
         .a_json(),
     )?;
-    match socket.esperar()? {
+    match enlace.esperar(TIMEOUT)? {
         DelServidor::Welcome { server_time } => colector.hora_del_servidor(server_time),
         otro => return Err(inesperado(&otro)),
     }
     conectado();
-    let tcp = &socket.ws.get_ref().sock;
+    let tcp = enlace.tcp();
     tcp.set_read_timeout(Some(PAUSA))
         .map_err(|e| e.to_string())?;
 
@@ -347,24 +256,30 @@ fn atender_hasta_fallar(
     loop {
         for respuesta in respuestas.try_iter() {
             en_curso -= 1;
-            socket.enviar(respuesta)?;
+            enviar(&mut enlace, respuesta)?;
         }
         // De a una: la siguiente sale cuando el servidor confirma que la guardó.
         if enviada.is_none()
             && let Some((id, mensaje)) = colector.pendiente()
         {
             *enviada = Some(id);
-            socket.enviar(mensaje)?;
+            enviar(&mut enlace, mensaje)?;
         }
-        match socket.recibir()? {
+        let mensaje = enlace
+            .recibir()?
+            .map(|texto| serde_json::from_str(&texto))
+            .transpose()
+            .map_err(|e| format!("mensaje inválido del servidor: {e}"))?;
+        match mensaje {
             None | Some(DelServidor::Desconocido) => {}
             Some(DelServidor::Ping { id, .. }) if en_curso == PEDIDOS_A_LA_VEZ => {
                 registrar(&format!("Pedido {id} de ping rechazado: {OCUPADO}"));
-                socket.enviar(
+                enviar(
+                    &mut enlace,
                     DelColector::PingResult {
                         id,
-                        results: &[],
-                        error: Some(OCUPADO),
+                        results: Vec::new().into(),
+                        error: Some(OCUPADO.into()),
                     }
                     .a_json(),
                 )?;
@@ -381,6 +296,7 @@ fn atender_hasta_fallar(
                     interval_seconds: 0,
                     timeout_seconds,
                     attempts,
+                    relay: Default::default(),
                     targets: (0..).zip(ips).map(|(id, ip)| Destino { id, ip }).collect(),
                 };
                 let (redes, respuesta_lista) = (redes.clone(), respuesta_lista.clone());
@@ -396,11 +312,12 @@ fn atender_hasta_fallar(
             }
             Some(DelServidor::Ports { id, .. }) if en_curso == PEDIDOS_A_LA_VEZ => {
                 registrar(&format!("Pedido {id} de puertos rechazado: {OCUPADO}"));
-                socket.enviar(
+                enviar(
+                    &mut enlace,
                     DelColector::PortsResult {
                         id,
-                        results: &[],
-                        error: Some(OCUPADO),
+                        results: Vec::new().into(),
+                        error: Some(OCUPADO.into()),
                     }
                     .a_json(),
                 )?;
@@ -425,11 +342,11 @@ fn atender_hasta_fallar(
             }
             Some(DelServidor::Config(config)) => {
                 colector.nueva_config(config);
-                socket.enviar(DelColector::Alive.a_json())?;
+                enviar(&mut enlace, DelColector::Alive.a_json())?;
             }
             Some(DelServidor::Alive { server_time }) => {
                 colector.hora_del_servidor(server_time);
-                socket.enviar(DelColector::Alive.a_json())?;
+                enviar(&mut enlace, DelColector::Alive.a_json())?;
             }
             Some(DelServidor::Ack { batch }) => {
                 if enviada.as_deref() == Some(&batch) {
@@ -452,7 +369,15 @@ mod tests {
             separar_destino("srv.local:8006"),
             Ok(("srv.local".into(), 8006))
         );
-        for malo in ["srv", "srv:", ":443", "srv:99999", "https://srv:443"] {
+        for malo in [
+            "",
+            "srv",
+            "s v:1",
+            "srv:",
+            ":443",
+            "srv:99999",
+            "https://srv:443",
+        ] {
             assert!(separar_destino(malo).is_err(), "{malo}");
         }
     }

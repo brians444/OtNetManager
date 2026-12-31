@@ -92,16 +92,26 @@ def wait_for(condition, timeout: float, what: str) -> None:
     time.sleep(0.2)
 
 
+SERVE = """
+import sys, uvicorn
+from app.api import collector_ws
+collector_ws.HEARTBEAT = float(sys.argv[1])
+uvicorn.run("app.main:app", port=int(sys.argv[2]), ssl_certfile=sys.argv[3], ssl_keyfile=sys.argv[4])
+"""
+
+
 @pytest.fixture()
-def network(tmp_path):
+def network(tmp_path, request):
+  """El parametro son los segundos entre latidos, si no son los reales."""
+  heartbeat = getattr(request, "param", 15)
   certificate = Path(settings.collectors.certificate)
   with socket.socket() as probe:
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
   with open(tmp_path / "server.log", "w") as log:
     server = subprocess.Popen(
-      [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port),
-       "--ssl-certfile", str(certificate), "--ssl-keyfile", str(certificate.with_suffix(".key"))],
+      [sys.executable, "-c", SERVE, str(heartbeat), str(port), str(certificate),
+       str(certificate.with_suffix(".key"))],
       cwd=BACKEND, stdout=log, stderr=log,
     )
   proxy = Network(port)
@@ -154,7 +164,7 @@ def test_nothing_is_lost_when_the_network_goes_down(
     return db_session.query(DeviceStatusHistory).order_by(DeviceStatusHistory.checked_at).all()
 
   log = open(tmp_path / "collector.log", "w")
-  start = lambda: subprocess.Popen([BINARY, "correr", "--dir", str(folder)], stdout=log, stderr=log)  # noqa: E731
+  start = lambda: subprocess.Popen([BINARY, "run", "--dir", str(folder)], stdout=log, stderr=log)  # noqa: E731
   collector = start()
   try:
     wait_for(lambda: len(rows()) >= 3, 20, "primeras mediciones")
@@ -226,8 +236,15 @@ def test_backup_takes_over_and_answers_pings(
         [BINARY, "alta", f"127.0.0.1:{network.port}", "--codigo", created["enrollment_code"],
          "--redes", "127.0.0.0/8", "--dir", folder], check=True, capture_output=True, timeout=30)
       running[name] = subprocess.Popen(
-        [BINARY, "correr", "--dir", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        [BINARY, "run", "--dir", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
       wait_for(lambda: newest() == ids["principal"], 40, f"mide el principal ({name})")
+
+    # Pausado, toma su lugar el respaldo; al reanudarlo vuelve
+    for paused, expected in ((True, "respaldo"), (False, "principal")):
+      response = client.put(
+        f"/api/collectors/{ids['principal']}/pause", headers=admin_headers, json={"paused": paused})
+      assert response.status_code == 200, response.text
+      wait_for(lambda: newest() == ids[expected], 40, f"pausa {paused}: mide el {expected}")
 
     # A pedido, con los dos conectados: contesta el principal
     result = post(f"/api/monitoring/ping/{measured}")
@@ -264,7 +281,110 @@ def test_backup_takes_over_and_answers_pings(
     wait_for(lambda: newest() == ids["respaldo"], 40, "mide el respaldo")
     scan = post(f"/api/network/{subnet}/scan").json()
     assert (scan["scanned_ips"], scan["results"][0]["online"]) == (2, True)
+
+    # Eliminado deja de medir, no como en un corte de red
+    memory = tmp_path / "respaldo" / "memoria.json"
+    assert json.loads(memory.read_text())["config"]["targets"]
+    assert httpx.delete(
+      network.api + f"/api/collectors/{ids['respaldo']}", headers=admin_headers, verify=False,
+    ).status_code == 204
+    wait_for(lambda: json.loads(memory.read_text())["config"]["targets"] == [], 10, "deja de medir")
   finally:
     for process in running.values():
       process.kill()
       process.wait()
+
+
+@pytest.mark.parametrize("network", [2], indirect=True)
+def test_three_collectors_in_a_chain(
+  client, admin_headers, db_session, location_factory, device_factory, interface_factory, network,
+  tmp_path,
+):
+  """C sale por B, B por A, y solo A conoce una direccion que llega al servidor.
+  A y B no son un tunel: interpretan y repiten cada mensaje."""
+  db_session.add(MonitoringConfig(
+    enabled=True, ping_interval_seconds=1, ping_timeout_seconds=1, ping_count=1))
+  db_session.commit()
+  ids, running, measured, address = {}, {}, {}, {}
+
+  def run(*args) -> subprocess.CompletedProcess:
+    return subprocess.run([BINARY, *args], capture_output=True, timeout=60)
+
+  def start(name: str) -> None:
+    running[name] = subprocess.Popen(
+      [BINARY, "run", "--dir", str(tmp_path / name)],
+      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+  def newest(name: str) -> datetime:
+    db_session.rollback()
+    row = db_session.query(DeviceStatusHistory).filter_by(
+      collector_id=ids[name], interface_id=measured[name], status="online",
+    ).order_by(DeviceStatusHistory.checked_at.desc()).first()
+    return row.checked_at if row else datetime.min
+
+  try:
+    for name, relay in (("A", None), ("B", "A"), ("C", "B")):
+      location = location_factory(name=f"Planta {name}").id
+      device = device_factory(name=f"PLC {name}", location_id=location).id
+      measured[name] = interface_factory(device, name="a", ip_address="127.0.0.1").id
+      created = client.post("/api/collectors", headers=admin_headers, json={
+        "name": name, "location_id": location, "relay_ids": [ids[relay]] if relay else []}).json()
+      ids[name], folder = created["id"], str(tmp_path / name)
+      # 198.51.100.1 no existe: el destino lo pone el relay, no el que se conecta
+      server = "198.51.100.1:1" if relay else f"127.0.0.1:{network.port}"
+      enroll = ["alta", server, "--codigo", created["enrollment_code"], "--redes", "127.0.0.0/8"]
+      if relay:
+        [reference] = [r["reference"] for r in created["relays"]]
+        assert reference.endswith(f"@{address[relay]}")
+        enroll += ["--via", reference]
+      # La autorizacion llega al relay en el proximo latido
+      deadline = time.monotonic() + 40
+      while (result := run(*enroll, "--dir", folder)).returncode != 0:
+        assert "no lo tiene autorizado" in result.stdout.decode(), result.stdout.decode()
+        assert time.monotonic() < deadline
+        time.sleep(1)
+      with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        address[name] = f"127.0.0.1:{probe.getsockname()[1]}"
+      if name != "C":
+        assert f"@{address[name]}" in run("relay", address[name], "--dir", folder).stdout.decode()
+      start(name)
+      wait_for(lambda: newest(name) > datetime.min, 40, f"mide {name}")
+
+    # A pedido, ida y vuelta por toda la cadena
+    result = httpx.post(
+      f"{network.api}/api/monitoring/ping/{measured['C']}", headers=admin_headers, verify=False,
+      timeout=30)
+    assert result.status_code == 200 and result.json()["online"], result.text
+    listed = {c["name"]: c for c in client.get("/api/collectors", headers=admin_headers).json()}
+    assert listed["A"]["relay_address"] == address["A"]
+    assert [listed[n]["relays"][0]["in_use"] for n in ("B", "C")] == [True, True]
+
+    # Los intermedios dejan constancia de lo que se le pidio a otro
+    for name in ("A", "B"):
+      log = (tmp_path / name / "collector.log").read_text(encoding="utf-8")
+      assert "pedido de" in log and "ping a 127.0.0.1" in log, log
+
+    # Cae el primero: los otros siguen midiendo y al volver no falta nada
+    running["A"].kill()
+    running["A"].wait()
+    time.sleep(4)
+    cut = newest("C")
+    start("A")
+    wait_for(lambda: newest("C") > cut + timedelta(seconds=5), 60, "vuelve C")
+    times = [row.checked_at for row in db_session.query(DeviceStatusHistory).filter_by(
+      collector_id=ids["C"]).order_by(DeviceStatusHistory.checked_at)]
+    assert max(b - a for a, b in zip(times, times[1:])) < timedelta(seconds=4)
+
+    # Quitar la autorizacion en la web lo deja afuera
+    body = {"name": "C", "location_id": listed["C"]["location_id"], "relay_ids": []}
+    assert client.put(
+      f"/api/collectors/{ids['C']}", headers=admin_headers, json=body).status_code == 200
+    time.sleep(1)
+    wait_for(lambda: datetime.utcnow() - newest("C") > timedelta(seconds=6), 45, "se corta C")
+    assert datetime.utcnow() - newest("B") < timedelta(seconds=6)
+  finally:
+    for name, process in running.items():
+      process.kill()
+      process.wait()
+      print(name, (tmp_path / name / "collector.log").read_text(encoding="utf-8")[-3000:])

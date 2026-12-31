@@ -322,6 +322,49 @@ def test_ping_without_available_collector(
   assert is_connected(collector)
 
 
+# ========== PAUSA ==========
+
+def pause(client, headers, collector_id, **body):
+  response = client.put(f"/api/collectors/{collector_id}/pause", headers=headers, json=body)
+  assert response.status_code == 200, response.text
+  return response.json()
+
+
+def test_paused_collector_does_not_measure(
+  client, admin_headers, regular_headers, db_session, add, responsible, plant  # noqa: F811
+):
+  main = add("principal").id
+  assert client.put(
+    f"/api/collectors/{main}/pause", headers=regular_headers, json={"paused": True}
+  ).status_code == 403
+  answer = pause(client, admin_headers, main, paused=True)
+  assert (answer["paused"], answer["relay_paused"], answer["target_count"]) == (True, False, 0)
+  assert answer["status"] == "connected" and responsible() is None
+  config = json.loads(collectors.heartbeat_and_config(collectors.Identity(TENANT, main, "")))
+  assert config["targets"] == []
+
+  # A pedido tampoco, y el servidor no lo hace en su lugar
+  response = client.get(f"/api/devices/{plant['device']}/ping", headers=admin_headers)
+  assert response.status_code == 409 and "pausado: principal" in response.json()["detail"]
+  assert db_session.query(DeviceInterface).join(DeviceInterface.device).filter(
+    collectors.measured_by_server()).count() == 0
+
+  add("respaldo", "location_backup")
+  assert responsible() == "respaldo"
+  assert pause(client, admin_headers, main, paused=False)["target_count"] == 1
+  assert responsible() == "principal"
+
+
+def test_paused_collector_has_no_alert(client, admin_headers, db_session, add):
+  collector = add("uno", connected=False)
+  assert check(db_session)
+  pause(client, admin_headers, collector.id, paused=True)
+  assert check(db_session) and not check(db_session)
+  assert db_session.query(Alert).one().status == "resolved"
+  pause(client, admin_headers, collector.id, paused=False)
+  assert check(db_session)
+
+
 # ========== ESCANEO DE PUERTOS ==========
 
 def test_port_scan_goes_through_the_collector(

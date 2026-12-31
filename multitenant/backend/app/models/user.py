@@ -143,6 +143,7 @@ class Device(TenantMixin, Base):
   access_level = Column(String(20), default='basic')  # basic, restricted, confidential
   model = Column(String(100))
   brand = Column(String(100))
+  part_number = Column(String(100))  # codigo de pedido del fabricante
   asset_type = Column(Integer, ForeignKey("asset_types.id", ondelete="SET NULL"))
   monitoring_enabled = Column(Boolean, default=True, nullable=False, server_default="true")
   created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))

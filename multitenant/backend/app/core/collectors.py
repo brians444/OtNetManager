@@ -3,18 +3,19 @@
 Protocolo (JSON sobre WebSocket con TLS, ver app/api/collector_ws.py): el
 servidor manda un numero aleatorio y el colector lo firma con su clave Ed25519.
 La firma incluye la huella del servidor al que se conecto, para que no sirva en
-otro. El tenant que declara el colector solo decide donde buscar su clave: sin
+otro. Desde la 0.6 firma todo lo que manda. El tenant que declara el colector solo decide donde buscar su clave: sin
 una firma valida no se hace nada con el.
 """
 import base64
 import hashlib
+import hmac
 import json
 import logging
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature
@@ -26,7 +27,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, contains_eager
 
 from ..models.audit_log import AuditLog
-from ..models.collector import Collector
+from ..models.collector import Collector, CollectorRoute
 from ..models.monitoring import DeviceStatusHistory, MonitoringConfig
 from ..models.tenant import Tenant
 from ..models.user import Device, DeviceInterface
@@ -38,8 +39,16 @@ from .tenancy import tenant_session
 
 logger = logging.getLogger(__name__)
 
-ENROLL_CONTEXT = b"ipcontroller-collector-enroll-v1\0"
-AUTH_CONTEXT = b"ipcontroller-collector-auth-v1\0"
+# Hasta la 0.5: el codigo viaja al servidor y los mensajes van sin firmar
+ENROLL_CONTEXT_V1 = b"ipcontroller-collector-enroll-v1\0"
+AUTH_CONTEXT_V1 = b"ipcontroller-collector-auth-v1\0"
+# Desde la 0.6, para que un relay no pueda hacerse pasar por el colector
+ENROLL_CONTEXT = b"ipcontroller-collector-enroll-v2\0"
+CODE_CONTEXT = b"ipcontroller-collector-code-v1\0"
+RELAY_CODE_CONTEXT = b"ipcontroller-collector-relay-code-v1\0"
+SIGNED_CONTEXT = b"ipcontroller-collector-signed-v1\0"
+# Lo que va antes de una clave Ed25519 en SubjectPublicKeyInfo
+ED25519_HEADER = bytes.fromhex("302a300506032b6570032100")
 ENROLL_VALID_FOR = timedelta(hours=1)
 SECRET_BYTES = 10
 CODE_FINGERPRINT_BYTES = 16
@@ -91,6 +100,32 @@ class Identity:
   tenant_id: int
   collector_id: int
   name: str
+  public_key: bytes = b""
+
+
+@dataclass
+class SignedStream:
+  """Mensajes firmados de una conexion. El numero crece en cada uno: un relay no
+  puede repetirlos, ni cambiarlos de conexion o de servidor."""
+  fingerprint: bytes
+  nonce: bytes
+  last_seq: int = 0
+
+  def verify(self, public_key: bytes, seq: int, body: str, signature: bytes) -> bool:
+    text = SIGNED_CONTEXT + self.fingerprint + self.nonce + seq.to_bytes(8, "big") + body.encode()
+    if seq <= self.last_seq or not _verify(public_key, signature, text):
+      return False
+    self.last_seq = seq
+    return True
+
+
+def relay_reference(collector: Collector) -> Optional[str]:
+  """Como se escribe en `--via` y `collector salida`: donde escucha y la huella de
+  su clave, para que no se pueda poner otro equipo en su lugar."""
+  if collector.relay_address is None or collector.public_key is None:
+    return None
+  fingerprint = hashlib.sha256(ED25519_HEADER + collector.public_key).digest()
+  return f"{fingerprint[:CODE_FINGERPRINT_BYTES].hex()}@{collector.relay_address}"
 
 
 def _verify(public_key: bytes, signature: bytes, message: bytes) -> bool:
@@ -110,19 +145,44 @@ def _active_tenant_session(tenant_id: int) -> Optional[Session]:
   return db
 
 
+def _pending_with(db: Session, matches) -> Optional[int]:
+  """Alta pendiente cuyo codigo cumple la condicion. Se comparan todas porque el
+  colector prueba que lo tiene sin mandarlo."""
+  for collector_id, code_hash in db.query(Collector.id, Collector.enroll_hash).filter(
+    Collector.enroll_hash.isnot(None), Collector.enroll_expires_at > datetime.utcnow()
+  ):
+    if matches(bytes.fromhex(code_hash)):
+      return collector_id
+  return None
+
+
 def enroll(
-  tenant_id: int, secret: bytes, public_key: bytes, signature: bytes, nonce: bytes,
-  version: str, platform: str,
+  tenant_id: int, secret: Optional[bytes], proof: Optional[bytes], public_key: bytes,
+  signature: bytes, nonce: bytes, version: str, platform: str,
 ) -> Optional[Identity]:
-  """Cambia el codigo por la clave publica del colector. None si no vale."""
-  if not _verify(public_key, signature, ENROLL_CONTEXT + server_fingerprint() + nonce + secret):
+  """Cambia el codigo por la clave publica del colector. None si no vale. Hasta la
+  0.5 llega el codigo (secret); despues, una prueba atada a la clave (proof)."""
+  fingerprint = server_fingerprint()
+  if proof is not None:
+    signed = ENROLL_CONTEXT + fingerprint + nonce + proof
+    proven = CODE_CONTEXT + fingerprint + nonce + public_key
+
+    def matches(code: bytes) -> bool:
+      return hmac.compare_digest(hmac.digest(code, proven, "sha256"), proof)
+  else:
+    signed = ENROLL_CONTEXT_V1 + fingerprint + nonce + secret
+    received = hashlib.sha256(secret).digest()
+
+    def matches(code: bytes) -> bool:
+      return hmac.compare_digest(code, received)
+  if not _verify(public_key, signature, signed):
     return None
   db = _active_tenant_session(tenant_id)
   if db is None:
     return None
   with db:
     collector = db.query(Collector).filter(
-      Collector.enroll_hash == hashlib.sha256(secret).hexdigest(),
+      Collector.id == _pending_with(db, matches), Collector.enroll_hash.isnot(None),
       Collector.enroll_expires_at > datetime.utcnow(),
     ).with_for_update().first()  # dos usos simultaneos: gana uno solo
     if collector is None:
@@ -140,10 +200,18 @@ def enroll(
   return identity
 
 
+def is_authentic_v1(signature: bytes, nonce: bytes) -> Callable[[bytes], bool]:
+  """Ingreso de los colectores hasta la 0.5."""
+  return lambda public_key: _verify(
+    public_key, signature, AUTH_CONTEXT_V1 + server_fingerprint() + nonce)
+
+
 def authenticate(
-  tenant_id: int, collector_id: int, signature: bytes, nonce: bytes, version: str, platform: str,
-  host: Optional[dict] = None,
+  tenant_id: int, collector_id: int, is_authentic: Callable[[bytes], bool],
+  version: str, platform: str,
+  host: Optional[dict] = None, via: Optional[int] = None, relay_address: Optional[str] = None,
 ) -> Optional[Identity]:
+  """is_authentic: si el mensaje esta firmado con esa clave publica."""
   db = _active_tenant_session(tenant_id)
   if db is None:
     return None
@@ -151,14 +219,17 @@ def authenticate(
     collector = db.get(Collector, collector_id)
     if collector is None or collector.public_key is None:
       return None
-    if not _verify(collector.public_key, signature, AUTH_CONTEXT + server_fingerprint() + nonce):
+    if not is_authentic(collector.public_key):
       return None
     collector.version, collector.platform = version, platform
     if host is not None:
       collector.hostname, collector.os = host["hostname"], host["os"]
       collector.ip_addresses = host["ips"]
+    collector.relay_address = relay_address
+    for route in collector.routes:
+      route.in_use = route.relay_id == via
     collector.last_seen_at = datetime.utcnow()
-    identity = Identity(tenant_id, collector.id, collector.name)
+    identity = Identity(tenant_id, collector.id, collector.name, collector.public_key)
     db.commit()
   return identity
 
@@ -191,6 +262,10 @@ def responsible_or_error(
     return None
   candidates = coverage.candidates(location_id, subnet_id, ip)
   if not candidates:
+    paused = coverage.candidates(location_id, subnet_id, ip, paused=True)
+    if paused:
+      names = ", ".join(c.name for c in paused)
+      raise HTTPException(status_code=409, detail=f"Colector pausado: {names}")
     raise HTTPException(status_code=409, detail="Ningún colector tiene asignada esta subred")
   for collector in candidates:
     if is_connected(collector):
@@ -279,6 +354,28 @@ def targets_of(db: Session, coverage: Coverage, collector: Collector) -> list[De
   ]
 
 
+def allowed_through(db: Session, relay: Collector) -> dict:
+  """A quienes tiene que dejar salir un relay. De un alta pendiente recibe algo
+  derivado del codigo: puede reconocerlo, pero no usarlo."""
+  if relay.relay_paused:
+    return {"clients": [], "codes": []}
+  waiting = db.query(Collector).join(
+    CollectorRoute, CollectorRoute.collector_id == Collector.id
+  ).filter(CollectorRoute.relay_id == relay.id).order_by(Collector.id).all()
+  now = datetime.utcnow()
+  return {
+    "clients": [
+      {"id": c.id, "name": c.name, "public_key": c.public_key.hex()}
+      for c in waiting if c.public_key is not None
+    ],
+    "codes": [
+      {"name": c.name, "hash": hashlib.sha256(
+        RELAY_CODE_CONTEXT + bytes.fromhex(c.enroll_hash)).hexdigest()}
+      for c in waiting if c.enroll_hash and c.enroll_expires_at > now
+    ],
+  }
+
+
 def heartbeat_and_config(
   identity: Identity, silent_for: timedelta = timedelta(0)
 ) -> Optional[str]:
@@ -306,6 +403,7 @@ def heartbeat_and_config(
       "timeout_seconds": config.ping_timeout_seconds if config else 5,
       "attempts": config.ping_count if config else 3,
       "targets": targets,
+      "relay": allowed_through(db, collector),
     })
     db.commit()
   return message

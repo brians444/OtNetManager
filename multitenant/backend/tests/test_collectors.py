@@ -204,6 +204,16 @@ def test_collector_of_other_tenant_cannot_enter(client, db_session, collector):
     assert close_code(ws) == 4001
 
 
+def test_deleting_a_connected_collector_stops_it(client, admin_headers, collector):
+  with client.websocket_connect("/collector/ws") as ws:
+    collector.auth(ws)
+    assert ws.receive_json()["type"] == "welcome"
+    assert ws.receive_json()["targets"]
+    client.delete(f"/api/collectors/{collector.collector_id}", headers=admin_headers)
+    assert ws.receive_json()["targets"] == []
+    assert close_code(ws) == 4001
+
+
 def test_deleted_collector_or_inactive_tenant_cannot_enter(client, admin_headers, db_session, collector):
   db_session.get(Tenant, TENANT).is_active = False
   db_session.commit()
