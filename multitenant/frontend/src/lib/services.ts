@@ -1,5 +1,5 @@
 import api from "./api";
-import { User, CurrentUser, Tenant, TenantCreate, TenantDetail, Token, LoginResponse, TwoFactorSetup, Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, DeviceInterfaceUpdate, CredentialCreate, CredentialUpdate, Credential, AssetType, NetworkLevel, Subnet, SubnetCreate, SubnetUpdate, Location, LocationCreate, LocationUpdate, Sector, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate, ImportPreview, ImportResponse, ExportResponse, AuditLog, SubnetIPInfo, FreeIP, IPValidationResponse, DevicePingResult, NetworkScanResponse, QuickAddDeviceRequest, Permission, Role, RoleCreate, RoleUpdate, UserWithRoles, UserPermissions, MyPermissions, Switch, SwitchCreate, SwitchUpdate, Vlan, VlanCreate, VlanUpdate, SwitchPort, SwitchPortCreate, SwitchPortUpdate, DashboardStats, DevicesByLocation, DevicesByType, SubnetUsage, DeviceStatusSummary, RecentActivity, AlertSummary, AvailabilityHistory, SearchResponse, MonitoringStatusResponse, InterfaceHistoryResponse, MonitoringConfig, MonitoringConfigUpdate, AlertResponse, AlertConfigResponse, AlertConfigCreate, AlertConfigUpdate, IPAMResponse, DeviceNote, DeviceNoteCreate, DeviceHistory, UserWithLocations, WebhookConfig, WebhookConfigCreate, WebhookConfigUpdate, WebhookBulkResult, Collector, CollectorInput, CollectorWithCode, InstalacionTemplate, InstalacionTemplateCreate, InstalacionTemplateUpdate, ApplyInstalacionTemplateRequest, ApplyInstalacionTemplateResponse, DeviceBulkUpdateRequest, DeviceBulkUpdateResponse, DeviceBulkRenameRequest, DeviceBulkRenameResponse, SectorBulkUpdateRequest, InstalacionBulkUpdateRequest } from "@/types";
+import { User, CurrentUser, Tenant, TenantCreate, TenantDetail, Token, LoginResponse, TwoFactorSetup, Device, DeviceCreate, DeviceUpdate, DeviceInterface, DeviceInterfaceCreate, DeviceInterfaceUpdate, CredentialCreate, CredentialUpdate, Credential, AssetType, NetworkLevel, Subnet, SubnetCreate, SubnetUpdate, Location, LocationCreate, LocationUpdate, Sector, SectorCreate, SectorUpdate, Instalacion, InstalacionCreate, InstalacionUpdate, ImportPreview, ImportResponse, ExportResponse, AuditLog, SubnetIPInfo, FreeIP, IPValidationResponse, DevicePingResult, PortScanResponse, NetworkScanResponse, QuickAddDeviceRequest, Permission, Role, RoleCreate, RoleUpdate, UserWithRoles, UserPermissions, MyPermissions, Switch, SwitchCreate, SwitchUpdate, Vlan, VlanCreate, VlanUpdate, SwitchPort, SwitchPortCreate, SwitchPortUpdate, DashboardStats, DevicesByLocation, DevicesByType, SubnetUsage, DeviceStatusSummary, RecentActivity, AlertSummary, AvailabilityHistory, SearchResponse, MonitoringStatusResponse, InterfaceHistoryResponse, MonitoringConfig, MonitoringConfigUpdate, AlertResponse, AlertConfigResponse, AlertConfigCreate, AlertConfigUpdate, IPAMResponse, DeviceNote, DeviceNoteCreate, DeviceHistory, UserWithLocations, WebhookConfig, WebhookConfigCreate, WebhookConfigUpdate, WebhookBulkResult, Collector, CollectorInput, CollectorWithCode, InstalacionTemplate, InstalacionTemplateCreate, InstalacionTemplateUpdate, ApplyInstalacionTemplateRequest, ApplyInstalacionTemplateResponse, DeviceBulkUpdateRequest, DeviceBulkUpdateResponse, DeviceBulkRenameRequest, DeviceBulkRenameResponse, SectorBulkUpdateRequest, InstalacionBulkUpdateRequest } from "@/types";
 
 export const authService = {
   register: async (username: string, email: string, password: string, is_admin: boolean = false) => {
@@ -293,6 +293,14 @@ export const deviceService = {
 
   pingMultipleDevices: async (deviceIds: number[]) => {
     const response = await api.post<DevicePingResult[]>("/api/devices/ping-multiple", { device_ids: deviceIds });
+    return response.data;
+  },
+
+  scanPorts: async (deviceId: number, interfaceId: number, ports: number[]) => {
+    const response = await api.post<PortScanResponse>(`/api/devices/${deviceId}/ports`, {
+      interface_id: interfaceId,
+      ports,
+    });
     return response.data;
   },
 

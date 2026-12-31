@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::equipo::Equipo;
+
 pub const RUTA: &str = "/collector/ws";
 const CONTEXTO_ALTA: &[u8] = b"ipcontroller-collector-enroll-v1\0";
 const CONTEXTO_INGRESO: &[u8] = b"ipcontroller-collector-auth-v1\0";
@@ -38,6 +40,15 @@ pub enum DelServidor {
         ips: Vec<String>,
         timeout_seconds: u32,
         attempts: u32,
+        /// Quién lo pidió, para el registro. No lo mandan los servidores viejos.
+        requested_by: Option<String>,
+    },
+    /// Escaneo de puertos TCP de un equipo, a pedido de un administrador.
+    Ports {
+        id: u64,
+        ip: String,
+        ports: Vec<u16>,
+        requested_by: Option<String>,
     },
     /// De un servidor más nuevo: se ignora en lugar de cortar la conexión.
     #[serde(other)]
@@ -59,6 +70,15 @@ pub struct Destino {
     pub ip: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Puerto {
+    Open,
+    Closed,
+    /// No contestó: lo descarta un firewall o el equipo está apagado.
+    Filtered,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DelColector<'a> {
@@ -76,6 +96,7 @@ pub enum DelColector<'a> {
         signature: String,
         version: &'a str,
         platform: &'a str,
+        host: &'a Equipo,
     },
     Alive,
     Results {
@@ -91,6 +112,12 @@ pub enum DelColector<'a> {
         id: u64,
         /// Posición en la lista pedida y latencia. Lo que no se midió no va.
         results: &'a [(u32, Option<f64>)],
+        error: Option<&'a str>,
+    },
+    PortsResult {
+        id: u64,
+        /// Lo que no se pudo probar no va.
+        results: &'a [(u16, Puerto)],
         error: Option<&'a str>,
     },
 }
@@ -153,10 +180,27 @@ mod tests {
             resultados.a_json(),
             r#"{"type":"results","batch":"b","measured_at":5,"results":[[1,1.5],[2,null]],"denied":0,"error":null}"#
         );
+        let puertos = DelColector::PortsResult {
+            id: 7,
+            results: &[(80, Puerto::Open), (81, Puerto::Filtered)],
+            error: None,
+        };
+        assert_eq!(
+            puertos.a_json(),
+            r#"{"type":"ports_result","id":7,"results":[[80,"open"],[81,"filtered"]],"error":null}"#
+        );
         assert_eq!(DelColector::Alive.a_json(), r#"{"type":"alive"}"#);
         assert!(matches!(
             serde_json::from_str(r#"{"type":"futuro","x":[1]}"#),
             Ok(DelServidor::Desconocido)
+        ));
+        let ping = r#"{"type":"ping","id":1,"ips":[],"timeout_seconds":2,"attempts":1}"#;
+        assert!(matches!(
+            serde_json::from_str(ping),
+            Ok(DelServidor::Ping {
+                requested_by: None,
+                ..
+            })
         ));
         let config = r#"{"type":"config","interval_seconds":60,"timeout_seconds":5,"attempts":3,"targets":[{"id":1,"ip":"10.0.0.5"}]}"#;
         assert!(matches!(

@@ -58,6 +58,9 @@ no los afecta; con otra, hay que darlos de alta de nuevo. Las conexiones van a
   `app/core/coverage.py`. Si no lo mide nadie, su estado es `unknown`.
 - El ping y el escaneo a pedido pasan por el colector (0.3 o superior). Si no se
   pudo medir es un error (409 o 503), nunca "sin respuesta".
+- El escaneo de puertos TCP (`POST /api/devices/{id}/ports`, solo administradores)
+  necesita un colector 0.4 o superior. El servidor nunca lo hace: el administrador
+  de una empresa podría explorar la red donde está alojado.
 
 ## Cómo se aísla
 

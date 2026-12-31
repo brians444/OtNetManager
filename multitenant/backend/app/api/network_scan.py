@@ -29,6 +29,7 @@ def scan_subnet(
     raise HTTPException(status_code=404, detail="Subnet not found")
 
   collector = responsible_or_error(db, db_subnet.location_id, subnet_id)
+  collector_name = collector.name if collector is not None else None
 
   all_ips = get_all_ips_in_subnet(db_subnet.subnet)
   used_ips = get_used_ips_in_subnet(db, subnet_id)
@@ -44,7 +45,7 @@ def scan_subnet(
 
   # Ping all IPs
   if collector is not None:
-    ping_results = ping_from(db, collector, all_ips)
+    ping_results = ping_from(db, collector, all_ips, current_user.username)
   else:
     ping_results = ping_multiple_hosts(all_ips, max_workers=20, timeout=2)
 
@@ -86,6 +87,7 @@ def scan_subnet(
     offline_count=offline_count,
     registered_count=registered_count,
     new_count=new_count,
+    collector_name=collector_name,
     results=results
   )
 

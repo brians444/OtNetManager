@@ -65,6 +65,8 @@ BODIES = {
     "subnet_id": r["subnet_id"], "description": "x"},
   ("POST", "/api/devices/{device_id}/credentials"): lambda r: {"username": "u", "password": "p"},
   ("POST", "/api/devices/ping-multiple"): lambda r: {"device_ids": [r["device_id"]]},
+  ("POST", "/api/devices/{device_id}/ports"): lambda r: {
+    "ports": [80], "interface_id": r["interface_id"]},
   ("POST", "/api/asset-types"): lambda r: {"name": "Nuevo"},
   ("PUT", "/api/asset-types/{asset_type_id}"): lambda r: {"name": "Pisado"},
   ("POST", "/api/network-levels"): lambda r: {"name": "Nuevo"},
@@ -149,6 +151,7 @@ QUERIES = {("GET", "/api/search"): lambda r: {"q": "PLC"}}
 OWN_STATUS = {
   ("POST", "/api/auth/2fa/enable"): 400,  # no hay alta empezada
   ("POST", "/api/auth/2fa/disable"): 400,
+  ("POST", "/api/devices/{device_id}/ports"): 409,  # la ubicacion no tiene colector
 }
 
 

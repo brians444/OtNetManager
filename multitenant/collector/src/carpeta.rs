@@ -60,6 +60,10 @@ impl Carpeta {
         self.0.join("pendientes")
     }
 
+    pub fn registro(&self) -> PathBuf {
+        self.0.join("collector.log")
+    }
+
     pub fn guardar_identidad(&self, identidad: &Identidad) -> Result<(), String> {
         self.guardar(IDENTIDAD, &a_json(identidad))
     }

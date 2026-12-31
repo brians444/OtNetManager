@@ -7,6 +7,7 @@
   servidor -> alive {server_time}  cada HEARTBEAT; el colector contesta igual
   colector -> results {...} y el servidor contesta ack {batch}
   servidor -> ping {id, ips} a pedido; el colector contesta ping_result {id, results}
+  servidor -> ports {id, ip, ports} a pedido; el colector contesta ports_result
 """
 import asyncio
 import json
@@ -52,6 +53,13 @@ class Enroll(BaseModel):
   platform: ShortText
 
 
+class Host(BaseModel):
+  """Equipo donde corre el colector."""
+  hostname: Annotated[str, Field(max_length=255)]
+  os: Annotated[str, Field(max_length=255)]
+  ips: Annotated[list[ShortText], Field(max_length=100)]
+
+
 class Auth(BaseModel):
   type: Literal["auth"]
   tenant_id: DbId
@@ -59,6 +67,7 @@ class Auth(BaseModel):
   signature: HexSignature
   version: ShortText
   platform: ShortText
+  host: Optional[Host] = None  # desde la 0.5
 
 
 class Results(BaseModel):
@@ -78,6 +87,17 @@ class PingAnswer(BaseModel):
   # pudo medir no viene
   results: list[tuple[int, Optional[Annotated[float, Field(ge=0, allow_inf_nan=False)]]]]
   error: Optional[str] = None
+
+
+class PortsAnswer(BaseModel):
+  type: Literal["ports_result"]
+  id: int
+  # Lo que no se pudo probar no viene
+  results: list[tuple[int, Literal["open", "closed", "filtered"]]]
+  error: Optional[str] = None
+
+
+ANSWERS = {"ping_result": PingAnswer, "ports_result": PortsAnswer}
 
 
 @router.websocket("/collector/ws")
@@ -141,6 +161,7 @@ async def _handshake(websocket: WebSocket) -> Optional[collectors.Identity]:
   identity = await run_in_threadpool(
     collectors.authenticate, data.tenant_id, data.collector_id,
     bytes.fromhex(data.signature), nonce, data.version, data.platform,
+    data.host and data.host.model_dump(),
   )
   if identity is None:
     await _close(websocket, CLOSE_UNAUTHORIZED, "Colector no autorizado")
@@ -166,8 +187,8 @@ async def _serve(link: Link, identity: collectors.Identity) -> None:
       kind = message.get("type") if isinstance(message, dict) else None
       if kind == "alive":
         continue
-      if kind == "ping_result":
-        answer = PingAnswer.model_validate(message)
+      if kind in ANSWERS:
+        answer = ANSWERS[kind].model_validate(message)
         link.answered(answer.id, answer)
         continue
       await _store(websocket, identity, Results.model_validate(message))

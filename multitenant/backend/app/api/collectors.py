@@ -46,6 +46,9 @@ class CollectorResponse(BaseModel):
   last_seen_at: Optional[UTCDatetime]
   version: Optional[str]
   platform: Optional[str]
+  hostname: Optional[str]
+  os: Optional[str]
+  ip_addresses: List[str]
   denied_count: int
   last_error: Optional[str]
   coverage: CoverageKind
@@ -71,6 +74,8 @@ def _fields(db: Session, collector: Collector, coverage: Coverage) -> dict:
     "location_name": collector.location.name if collector.location else None,
     "status": state, "last_seen_at": collector.last_seen_at,
     "version": collector.version, "platform": collector.platform,
+    "hostname": collector.hostname, "os": collector.os,
+    "ip_addresses": collector.ip_addresses or [],
     "denied_count": collector.denied_count, "last_error": collector.last_error,
     "coverage": collector.coverage,
     "subnets": [

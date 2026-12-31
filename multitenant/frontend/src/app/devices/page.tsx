@@ -14,8 +14,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { TableStyleSelector, tableStyles, useTableStyle } from "@/components/ui/table-style-selector";
-import { Plus, Eye, Trash2, Key, Edit, Wifi, WifiOff, Loader2, Network, Star, MessageSquare, History, PencilLine, ListChecks, Columns3 } from "lucide-react";
+import { Plus, Eye, Trash2, Key, Edit, Wifi, WifiOff, Loader2, Network, Star, MessageSquare, History, PencilLine, ListChecks, Columns3, ScanSearch } from "lucide-react";
 import { DeviceNotes } from "@/components/device-notes";
+import { PortScanDialog } from "@/components/port-scan-dialog";
 import { DeviceHistoryTimeline } from "@/components/device-history-timeline";
 import { LocationHierarchyFields } from "@/components/location-hierarchy-fields";
 import { useTranslation } from "@/i18n/i18n-provider";
@@ -58,6 +59,7 @@ export default function DevicesPage() {
   // Estado para notas e historial
   const [showNotesDevice, setShowNotesDevice] = useState<Device | null>(null);
   const [showHistoryDevice, setShowHistoryDevice] = useState<Device | null>(null);
+  const [portScanDevice, setPortScanDevice] = useState<Device | null>(null);
   const [currentUser, setCurrentUser] = useState<{ id: number; is_admin: boolean } | null>(null);
 
   // Estado para contraseñas reveladas
@@ -727,6 +729,17 @@ export default function DevicesPage() {
                       >
                         <Network className="h-3 w-3" />
                       </Button>
+                      {currentUser?.is_admin && device.interfaces?.some((i) => i.ip_address) && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 w-7 p-0"
+                        onClick={() => setPortScanDevice(device)}
+                        title={t("portScan.title")}
+                      >
+                        <ScanSearch className="h-3 w-3" />
+                      </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="outline"
@@ -1317,6 +1330,10 @@ export default function DevicesPage() {
               />
             </div>
           </div>
+        )}
+
+        {portScanDevice && (
+          <PortScanDialog device={portScanDevice} onClose={() => setPortScanDevice(null)} />
         )}
 
         {/* Modal de Historial */}

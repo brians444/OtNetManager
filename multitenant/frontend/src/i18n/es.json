@@ -356,7 +356,8 @@
       "sector": "Sector",
       "config": "Configuración",
       "network_scan": "Escaneo de Red",
-      "collector": "Colector"
+      "collector": "Colector",
+      "port_scan": "Escaneo de Puertos"
     }
   },
   "config": {
@@ -512,6 +513,33 @@
     "requireTwoFactorHint": "Quien tenga este rol debe activar el doble factor para usar la aplicación; hasta hacerlo solo accede a Seguridad.",
     "twoFactorBadge": "Doble factor"
   },
+  "portScan": {
+    "title": "Escanear puertos",
+    "interface": "Dirección",
+    "ports": "Puertos",
+    "common": "Comunes de IT y OT ({count})",
+    "custom": "Elegir puertos",
+    "customHint": "Ej. 80,443,8000-8100. Hasta {max} por escaneo.",
+    "invalid": "Lista de puertos inválida o con más de {max}.",
+    "warning": "Un escaneo puede afectar a equipos industriales antiguos. Va lento a propósito (4 conexiones a la vez) y no envía datos, pero conviene no hacerlo sobre un PLC en producción sin avisar.",
+    "start": "Escanear",
+    "stop": "Detener",
+    "stopping": "Deteniendo...",
+    "progress": "{done} de {total} puertos",
+    "stopped": "Escaneo detenido: {done} de {total} puertos",
+    "scannedBy": "Escaneado por: colector {name}",
+    "port": "Puerto",
+    "usualService": "Servicio habitual",
+    "state": "Estado",
+    "open": "Abierto",
+    "closed": "Cerrado",
+    "filtered": "Sin respuesta",
+    "showAll": "Mostrar también los que no están abiertos",
+    "noOpen": "Ningún puerto abierto.",
+    "noAnswer": "Ningún puerto contestó: el equipo puede estar apagado o detrás de un firewall.",
+    "failed": "No se pudo escanear",
+    "partial": "Algunos puertos no se pudieron probar: {error}"
+  },
   "networkScan": {
     "title": "Escaneo de Red",
     "selectSubnet": "Seleccionar Subred",
@@ -520,6 +548,9 @@
     "scan": "Escanear",
     "scanningMessage": "Escaneando subred... Esto puede tardar unos momentos.",
     "scannedIps": "IPs Escaneadas",
+    "scannedBy": "Escaneado por",
+    "collector": "colector",
+    "server": "servidor",
     "onlineCount": "En Línea",
     "offlineCount": "Sin Respuesta",
     "registeredCount": "Registrados",
@@ -685,6 +716,7 @@
     "location": "Ubicación",
     "noLocation": "Sin ubicación: no mide nada",
     "lastSeen": "Última señal",
+    "host": "Equipo",
     "version": "Versión",
     "empty": "No hay colectores: el servidor hace todos los pings.",
     "connected": "Conectado",

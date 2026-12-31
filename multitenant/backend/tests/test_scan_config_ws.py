@@ -21,6 +21,7 @@ def test_scan_subnet_classifies_hosts(
   monkeypatch.setattr(scan_module, "ping_multiple_hosts", fake_ping)
   body = client.post(f"/api/network/{subnet.id}/scan", headers=admin_headers).json()
   assert body["scanned_ips"] == 6
+  assert body["collector_name"] is None
   assert (body["online_count"], body["offline_count"]) == (2, 4)
   assert (body["registered_count"], body["new_count"]) == (1, 1)
   by_ip = {r["ip"]: r for r in body["results"]}

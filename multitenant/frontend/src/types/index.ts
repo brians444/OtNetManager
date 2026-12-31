@@ -491,6 +491,23 @@ export interface DevicePingResult {
   error: string | null;
 }
 
+// Port Scan Types
+export type PortState = "open" | "closed" | "filtered";
+
+export interface PortScanEntry {
+  port: number;
+  state: PortState;
+}
+
+export interface PortScanResponse {
+  device_id: number;
+  ip_address: string;
+  collector_name: string;
+  results: PortScanEntry[];
+  /** Si algún puerto no se pudo probar */
+  error: string | null;
+}
+
 // Network Scan Types
 export interface NetworkScanResult {
   ip: string;
@@ -509,6 +526,8 @@ export interface NetworkScanResponse {
   offline_count: number;
   registered_count: number;
   new_count: number;
+  /** null: escaneó el servidor */
+  collector_name: string | null;
   results: NetworkScanResult[];
 }
 
@@ -938,6 +957,10 @@ export interface Collector {
   last_seen_at: string | null;
   version: string | null;
   platform: string | null;
+  /** Equipo donde corre; lo informan desde la 0.5 */
+  hostname: string | null;
+  os: string | null;
+  ip_addresses: string[];
   denied_count: number; // equipos fuera de las redes que tiene permitidas
   last_error: string | null;
   coverage: CollectorCoverage;

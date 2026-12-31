@@ -10,12 +10,13 @@ from ..schemas.schemas import (
   DeviceInterfaceCreate, DeviceInterfaceUpdate, DeviceInterfaceResponse,
   CredentialCreate, CredentialUpdate, CredentialResponse,
   CredentialSafeResponse, CredentialRevealResponse,
-  DevicePingResult, PingMultipleRequest
+  DevicePingResult, PingMultipleRequest,
+  PortScanEntry, PortScanRequest, PortScanResponse
 )
 from ..crud.crud import get_devices, get_device, create_device, update_device, delete_device
 from ..crud import crud
-from ..core.deps import get_current_active_user, get_allowed_location_ids, check_location_access, require_permission
-from ..core.collectors import ping_from, responsible_or_error
+from ..core.deps import get_current_active_user, get_current_admin_user, get_allowed_location_ids, check_location_access, require_permission
+from ..core.collectors import ping_from, responsible_or_error, scan_ports_from
 from ..core.tenancy import encrypt_for_tenant, decrypt_for_tenant
 from ..models.user import Credential, DeviceInterface
 from ..models.audit_log import AuditLog
@@ -558,6 +559,23 @@ def delete_credential(
 
 # ========== PING ==========
 
+def _interface_with_ip(db: Session, device_id: int, interface_id: Optional[int]) -> DeviceInterface:
+  """La interfaz indicada, o la principal, o la primera. Error si no tiene IP."""
+  if interface_id:
+    db_interface = crud.get_device_interface(db, interface_id)
+    if db_interface is None or db_interface.device_id != device_id:
+      raise HTTPException(status_code=404, detail="Interface not found")
+  else:
+    db_interface = crud.get_primary_interface(db, device_id)
+    if not db_interface:
+      interfaces = crud.get_device_interfaces(db, device_id)
+      db_interface = interfaces[0] if interfaces else None
+
+  if not db_interface or not db_interface.ip_address:
+    raise HTTPException(status_code=400, detail="Device has no IP address")
+  return db_interface
+
+
 @router.get("/{device_id}/ping", response_model=DevicePingResult)
 def ping_device(
   device_id: int,
@@ -570,26 +588,11 @@ def ping_device(
   if db_device is None:
     raise HTTPException(status_code=404, detail="Device not found")
 
-  # Get the interface to ping
-  if interface_id:
-    db_interface = crud.get_device_interface(db, interface_id)
-    if db_interface is None or db_interface.device_id != device_id:
-      raise HTTPException(status_code=404, detail="Interface not found")
-  else:
-    # Get primary interface
-    db_interface = crud.get_primary_interface(db, device_id)
-    if not db_interface:
-      # Fallback to first interface
-      interfaces = crud.get_device_interfaces(db, device_id)
-      db_interface = interfaces[0] if interfaces else None
-
-  if not db_interface or not db_interface.ip_address:
-    raise HTTPException(status_code=400, detail="Device has no IP address")
-
+  db_interface = _interface_with_ip(db, device_id, interface_id)
   collector = responsible_or_error(
     db, db_device.location_id, db_interface.subnet_id, db_interface.ip_address)
   if collector is not None:
-    [result] = ping_from(db, collector, [db_interface.ip_address])
+    [result] = ping_from(db, collector, [db_interface.ip_address], current_user.username)
   else:
     result = ping_host(db_interface.ip_address, timeout=2)
 
@@ -600,6 +603,34 @@ def ping_device(
     online=result["online"],
     latency_ms=result["latency_ms"],
     error=result["error"]
+  )
+
+@router.post("/{device_id}/ports", response_model=PortScanResponse)
+def scan_device_ports(
+  device_id: int,
+  body: PortScanRequest,
+  db: Session = Depends(get_db),
+  current_user = Depends(get_current_admin_user)
+):
+  """Estado de puertos TCP (admin only). Lo hace siempre un colector: desde el
+  servidor, el administrador de un tenant podria explorar la red del servidor."""
+  db_device = get_device(db, device_id=device_id)
+  if db_device is None:
+    raise HTTPException(status_code=404, detail="Device not found")
+  db_interface = _interface_with_ip(db, device_id, body.interface_id)
+  ip = db_interface.ip_address
+  collector = responsible_or_error(db, db_device.location_id, db_interface.subnet_id, ip)
+  if collector is None:
+    raise HTTPException(
+      status_code=409,
+      detail="El escaneo de puertos necesita un colector en la ubicación del equipo")
+  collector_name = collector.name
+
+  states, error = scan_ports_from(
+    db, collector, ip, list(dict.fromkeys(body.ports)), current_user.username)
+  return PortScanResponse(
+    device_id=device_id, ip_address=ip, collector_name=collector_name, error=error,
+    results=[PortScanEntry(port=port, state=states[port]) for port in sorted(states)],
   )
 
 @router.post("/ping-multiple", response_model=List[DevicePingResult])
@@ -621,6 +652,7 @@ def ping_multiple_devices(
       if primary and primary.ip_address:
         devices_to_ping.append((db_device, primary))
 
+  requested_by = current_user.username
   # Por quien los mide: dos plantas pueden repetir la misma IP
   groups = {}
   for device, interface in devices_to_ping:
@@ -638,7 +670,7 @@ def ping_multiple_devices(
       ping_results = ping_multiple_hosts(ips, max_workers=20, timeout=2)
     else:
       try:
-        ping_results = ping_from(db, collector, ips)
+        ping_results = ping_from(db, collector, ips, requested_by)
       except HTTPException:
         continue
     ip_to_result = {r["ip"]: r for r in ping_results}

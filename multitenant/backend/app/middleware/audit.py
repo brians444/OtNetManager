@@ -12,6 +12,7 @@ from ..models.user import User, Device
 
 # Map endpoints to resource types
 RESOURCE_PATTERNS = [
+  (r"/api/devices/(\d+)/ports", "port_scan"),
   (r"/api/devices/(\d+)", "device"),
   (r"/api/devices", "device"),
   (r"/api/subnets/(\d+)", "subnet"),

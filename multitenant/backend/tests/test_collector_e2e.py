@@ -21,6 +21,8 @@ from app.models.monitoring import Alert, AlertConfig, DeviceStatusHistory, Monit
 from tests.conftest import BACKEND
 
 BINARY = os.environ.get("COLLECTOR_BIN")
+if BINARY:
+  BINARY = str(Path(BINARY).resolve())  # Windows no lanza "../x/y.exe"
 CUT_SECONDS = int(os.environ.get("E2E_CUT_SECONDS", "14"))
 
 pytestmark = pytest.mark.skipif(not BINARY, reason="falta COLLECTOR_BIN")
@@ -194,7 +196,7 @@ def test_nothing_is_lost_when_the_network_goes_down(
 
 
 def test_backup_takes_over_and_answers_pings(
-  client, admin_headers, db_session, location_factory, device_factory, interface_factory,
+  client, admin_headers, admin_user, db_session, location_factory, device_factory, interface_factory,
   subnet_factory, network, tmp_path,
 ):
   db_session.add(MonitoringConfig(
@@ -213,8 +215,8 @@ def test_backup_takes_over_and_answers_pings(
       DeviceStatusHistory.checked_at.desc()).first()
     return row and row.collector_id
 
-  def post(url: str) -> httpx.Response:
-    return httpx.post(network.api + url, headers=admin_headers, verify=False, timeout=30)
+  def post(url: str, body: dict | None = None) -> httpx.Response:
+    return httpx.post(network.api + url, headers=admin_headers, verify=False, timeout=30, json=body)
   try:
     for name, coverage in (("principal", "location"), ("respaldo", "location_backup")):
       created = client.post("/api/collectors", headers=admin_headers, json={
@@ -232,6 +234,25 @@ def test_backup_takes_over_and_answers_pings(
     assert result.status_code == 200 and result.json()["online"], result.text
     response = post(f"/api/monitoring/ping/{outside}")
     assert response.status_code == 409 and "redes permitidas" in response.json()["detail"]
+
+    with socket.create_server(("127.0.0.1", 0)) as listener, socket.socket() as unused:
+      unused.bind(("127.0.0.1", 0))  # sin listen: rechaza
+      opened, closed = listener.getsockname()[1], unused.getsockname()[1]
+      scan = post(f"/api/devices/{device}/ports", {"interface_id": measured, "ports": [opened, closed]})
+    assert scan.status_code == 200, scan.text
+    assert {r["port"]: r["state"] for r in scan.json()["results"]} == {
+      opened: "open", closed: "closed"}
+    response = post(f"/api/devices/{device}/ports", {"interface_id": outside, "ports": [80]})
+    assert response.status_code == 409 and "redes permitidas" in response.json()["detail"]
+
+    log = (tmp_path / "principal" / "collector.log").read_text(encoding="utf-8")
+    for text in ("ping a 127.0.0.1", "escaneo de puertos TCP de 127.0.0.1", f"abiertos {opened}",
+                 "Monitoreo cada 1 s de: 127.0.0.1\n", f"de {admin_user.username}:"):
+      assert text in log, log
+    [listed] = [c for c in client.get("/api/collectors", headers=admin_headers).json()
+                if c["name"] == "principal"]
+    assert listed["hostname"] == socket.gethostname()[:15].upper() or os.name != "nt"
+    assert listed["os"] and "127.0.0.1" in listed["ip_addresses"]
 
     running["principal"].kill()
     running["principal"].wait()

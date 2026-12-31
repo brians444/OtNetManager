@@ -356,7 +356,8 @@
       "sector": "Sector",
       "config": "Configuration",
       "network_scan": "Network Scan",
-      "collector": "Collector"
+      "collector": "Collector",
+      "port_scan": "Port Scan"
     }
   },
   "config": {
@@ -512,6 +513,33 @@
     "requireTwoFactorHint": "Users with this role must enable two-factor to use the application; until then they can only open Security.",
     "twoFactorBadge": "Two-factor"
   },
+  "portScan": {
+    "title": "Scan ports",
+    "interface": "Address",
+    "ports": "Ports",
+    "common": "Common IT and OT ({count})",
+    "custom": "Choose ports",
+    "customHint": "E.g. 80,443,8000-8100. Up to {max} per scan.",
+    "invalid": "Invalid port list, or more than {max}.",
+    "warning": "A scan may disturb old industrial devices. It is slow on purpose (4 connections at a time) and sends no data, but avoid running it on a production PLC without notice.",
+    "start": "Scan",
+    "stop": "Stop",
+    "stopping": "Stopping...",
+    "progress": "{done} of {total} ports",
+    "stopped": "Scan stopped: {done} of {total} ports",
+    "scannedBy": "Scanned by: collector {name}",
+    "port": "Port",
+    "usualService": "Usual service",
+    "state": "State",
+    "open": "Open",
+    "closed": "Closed",
+    "filtered": "No response",
+    "showAll": "Also show ports that are not open",
+    "noOpen": "No open ports.",
+    "noAnswer": "No port answered: the device may be off or behind a firewall.",
+    "failed": "The scan failed",
+    "partial": "Some ports could not be tested: {error}"
+  },
   "networkScan": {
     "title": "Network Scan",
     "selectSubnet": "Select Subnet",
@@ -520,6 +548,9 @@
     "scan": "Scan",
     "scanningMessage": "Scanning subnet... This may take a few moments.",
     "scannedIps": "Scanned IPs",
+    "scannedBy": "Scanned by",
+    "collector": "collector",
+    "server": "server",
     "onlineCount": "Online",
     "offlineCount": "No Response",
     "registeredCount": "Registered",
@@ -685,6 +716,7 @@
     "location": "Location",
     "noLocation": "No location: measures nothing",
     "lastSeen": "Last seen",
+    "host": "Host",
     "version": "Version",
     "empty": "No collectors: the server runs every ping.",
     "connected": "Connected",

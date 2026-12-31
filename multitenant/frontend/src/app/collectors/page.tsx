@@ -244,6 +244,7 @@ function Collectors() {
               <TableHead>{t("collectors.measures")}</TableHead>
               <TableHead>{t("common.status")}</TableHead>
               <TableHead>{t("collectors.lastSeen")}</TableHead>
+              <TableHead>{t("collectors.host")}</TableHead>
               <TableHead>{t("collectors.version")}</TableHead>
               <TableHead className="text-right">{t("common.actions")}</TableHead>
             </TableRow>
@@ -251,7 +252,7 @@ function Collectors() {
           <TableBody>
             {collectors?.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted-foreground">
+                <TableCell colSpan={8} className="text-center text-muted-foreground">
                   {t("collectors.empty")}
                 </TableCell>
               </TableRow>
@@ -282,6 +283,17 @@ function Collectors() {
                   </Badge>
                 </TableCell>
                 <TableCell>{lastSeen(collector)}</TableCell>
+                <TableCell>
+                  {collector.hostname ? (
+                    <>
+                      {collector.hostname}
+                      <p className="text-xs text-muted-foreground">{collector.os}</p>
+                      <p className="text-xs font-mono text-muted-foreground">
+                        {collector.ip_addresses.join(", ")}
+                      </p>
+                    </>
+                  ) : "-"}
+                </TableCell>
                 <TableCell>
                   {collector.version ? `${collector.version} (${collector.platform})` : "-"}
                 </TableCell>
