@@ -29,7 +29,7 @@ const PAUSA: Duration = Duration::from_millis(200);
 pub fn separar_destino(destino: &str) -> Result<(String, u16), String> {
     let error = || format!("Se esperaba HOST:PUERTO, no '{destino}'");
     let (host, puerto) = destino.rsplit_once(':').ok_or_else(error)?;
-    if host.is_empty() || host.contains(['/', ':']) {
+    if host.is_empty() || host.contains(['/', ':', '@']) || host.contains(char::is_whitespace) {
         return Err(error());
     }
     Ok((host.to_string(), puerto.parse().map_err(|_| error())?))
@@ -369,7 +369,15 @@ mod tests {
             separar_destino("srv.local:8006"),
             Ok(("srv.local".into(), 8006))
         );
-        for malo in ["srv", "srv:", ":443", "srv:99999", "https://srv:443"] {
+        for malo in [
+            "",
+            "srv",
+            "s v:1",
+            "srv:",
+            ":443",
+            "srv:99999",
+            "https://srv:443",
+        ] {
             assert!(separar_destino(malo).is_err(), "{malo}");
         }
     }

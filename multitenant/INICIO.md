@@ -71,7 +71,8 @@ npm run dev
 La primera vez, abrir https://localhost:8006/api/health y aceptar el aviso del
 certificado; si no, la web no llega al backend. Después, http://localhost:3000.
 
-Si `git pull` trajo migraciones nuevas: `alembic upgrade head` antes de iniciar.
+Si `git pull` trajo migraciones nuevas: `alembic upgrade head` antes de iniciar, y
+recién después actualizar los colectores.
 
 ## 3. Compilar el colector
 
@@ -86,23 +87,36 @@ Deja `collector.exe` y `collector-server2012.exe` en `dist`. En Linux:
 ## 4. Usar el colector
 
 En la web, **Colectores → Nuevo colector** muestra el comando con el código.
-Ejecutarlo como administrador y dejar `correr` abierto:
+Ejecutarlo como administrador; instala el servicio:
 
 ```powershell
 cd D:\Proyectos\ipControlller\multitenant\collector\dist
-.\collector.exe alta localhost:8006 --codigo XXXX-... --redes "192.168.0.0/24"
-.\collector.exe correr
+.\collector.exe install localhost:8006 --codigo XXXX-... --redes "192.168.0.0/24"
+.\collector.exe status
 ```
 
 Si el colector va en otro equipo:
 
-- En el comando de alta, cambiar `localhost` por la IP de esta PC.
+- En el comando, cambiar `localhost` por la IP de esta PC.
 - En Server 2012, usar `collector-server2012.exe`.
 - Permitir el puerto en el firewall de esta PC (consola de administrador):
 
 ```powershell
 New-NetFirewallRule -DisplayName "IP Controller 8006" -Direction Inbound -Protocol TCP -LocalPort 8006 -Action Allow
 ```
+
+### Probar el relay en una sola PC
+
+Con un colector ya funcionando (Norte), que otro (Sur) salga a través de él:
+
+1. En la web, **Usar como relay** en Norte, con la IP `127.0.0.1` y el puerto 8007.
+   Ejecutar el comando que muestra; el paso del firewall no hace falta.
+2. Crear Sur en otra ubicación, elegir **A través de otro colector** y marcar Norte.
+3. En otra consola, el comando que muestra la web, con `alta` en lugar de `install`
+   (hay un solo servicio por equipo), y después `.\collector.exe run`. Los dos con
+   `--dir C:\colector-sur` al final: cada colector necesita su carpeta.
+
+Entre equipos distintos: "A través de otro colector" en `collector/README.md`.
 
 ## 5. Tests
 
@@ -111,7 +125,7 @@ New-NetFirewallRule -DisplayName "IP Controller 8006" -Direction Inbound -Protoc
 cd D:\Proyectos\ipControlller\multitenant\backend
 python -m pytest
 
-# Con colectores reales (corte de red y relevo)
+# Con colectores reales (corte de red, relevo y tres en cadena)
 $env:COLLECTOR_BIN = "../collector/dist/collector.exe"
 python -m pytest -s tests/test_collector_e2e.py
 

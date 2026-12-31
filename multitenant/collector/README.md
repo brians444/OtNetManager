@@ -2,44 +2,63 @@
 
 Programa chico que se instala en la red de cada planta: hace ping a los equipos y
 manda los resultados al servidor por una conexión que abre él. En la planta no se
-abre ningún puerto. El mismo código corre en Windows y Linux. Diseño completo en
-`../DISENO.md`.
+abre ningún puerto, salvo en un equipo que haga de relay de otros. El mismo código
+corre en Windows y Linux. Diseño completo en `../DISENO.md`.
 
-Todavía no se instala como servicio: `correr` funciona mientras la consola esté
-abierta.
+## Instalar
 
-## Usar
-
-1. En la web, **Colectores → Nuevo colector**. Muestra el comando de alta con un
-   código que sirve una vez y vence en 1 hora. El servidor necesita HTTPS (ver
+1. En la web, **Colectores → Nuevo colector**. Muestra el comando con un código que
+   sirve una vez y vence en 1 hora. El servidor necesita HTTPS (ver
    `../backend/README.md`).
-2. En el equipo de la planta, como administrador, ejecutar ese comando (en Server
-   2012, con `collector-server2012.exe`):
+2. En el equipo de la planta, **como administrador** (en Server 2012, con
+   `collector-server2012.exe`), ejecutar ese comando:
 
    ```bat
-   .\collector.exe alta SERVIDOR:8006 --codigo XXXX-... --redes "10.20.0.0/16,192.168.1.0/24"
+   .\collector.exe install SERVIDOR --codigo XXXX-... --redes "10.20.0.0/16,192.168.1.0/24"
    ```
 
-3. Dejarlo corriendo:
+   Hace el alta, instala el servicio y avisa cuando está conectado. Arranca con el
+   equipo y se reinicia solo si falla.
 
-   ```bat
-   .\collector.exe correr
-   ```
+Sin argumentos (`sudo ./collector-linux`, o clic derecho en `collector.exe` →
+Ejecutar como administrador) abre un **asistente**: se pega el comando de la web y
+después muestra un menú para configurarlo.
 
-La única salida que necesita es hacia el puerto del servidor. No usa internet.
+SERVIDOR es `HOST:PUERTO`, por ejemplo `10.1.0.5:8006`. Es la única salida que necesita,
+o el puerto de su relay. No usa internet.
+
+| Comando | Qué hace |
+|---|---|
+| `status` | Estado, conexión y configuración |
+| `install` | Con el alta ya hecha: instala el servicio, o lo actualiza |
+| `uninstall` | Quita el servicio; conserva el alta y los datos |
+| `server HOST:PUERTO` | Cambia la dirección del servidor, sin repetir el alta |
+| `redes RED[,RED...]` | Cambia qué redes puede medir |
+| `relay IP:PUERTO` / `relay no` | Otros colectores salen por este |
+| `salida RELAY[,...]` / `salida directo` | Este sale a través de otro |
+
+Los que cambian la configuración reinician el servicio. Una vez instalado se pueden
+ejecutar desde cualquier copia, o desde la del servicio:
+`C:\Program Files\IPControllerCollector\collector.exe` o
+`sudo ipcontroller-collector status`.
+
+**Para probarlo sin instalar:** `alta` con los mismos datos que `install`, y después
+`run`, que funciona mientras la consola esté abierta. `correr`, el nombre anterior,
+sigue andando.
 
 ### Carpeta de datos
 
 `C:\ProgramData\IPControllerCollector` o `/var/lib/ipcontroller-collector`; se cambia
-con `--dir CARPETA` al final de los dos comandos. Solo la pueden leer SYSTEM, los
-administradores y quien hizo el alta (en Linux, su dueño).
+con `--dir CARPETA` en cada comando. Solo la pueden leer el servicio, los
+administradores y quien hizo el alta.
 
 | Archivo | Contenido |
 |---|---|
 | `identidad.json` | Servidor, huella y **clave privada**. No copiarlo a otro equipo: dar de alta uno nuevo |
-| `redes.txt` | Redes que puede medir. Se edita a mano y se reinicia el colector |
+| `redes.txt` | Redes que puede medir. Se cambia con `redes` |
 | `salida.txt` | Por dónde llega al servidor. Sin el archivo, directo |
 | `relay.txt` | Dónde escucha a otros colectores. Sin el archivo, no es relay |
+| `estado.json` | Si está conectado; lo muestra `status` |
 | `memoria.json` | Última configuración, para medir aunque arranque sin conexión |
 | `collector.log` | Registro de actividad (ver abajo) |
 | `pendientes\` | Mediciones que el servidor no confirmó |
@@ -71,28 +90,30 @@ Para un equipo que no llega al servidor pero sí a otro colector que llega. Hace
 falta los dos permisos, el del equipo y el de la web. En el ejemplo, Norte llega al
 servidor y Sur no; los dos con la 0.6 o superior.
 
-1. **En Norte**, ya dado de alta, indicar en qué IP propia escuchar y reiniciar
-   `correr`:
+La página **Colectores** guía los pasos y arma los comandos: **Usar como relay** en
+Norte, y **A través de otro colector** al crear o editar Sur. En detalle:
+
+1. **En Norte**, ya dado de alta, indicar en qué IP propia escuchar:
 
    ```bat
    .\collector.exe relay 10.20.0.5:8007
    ```
 
-   Muestra el texto para salir por él, `HUELLA@10.20.0.5:8007`, y al reiniciar tiene que
-   decir `Relay: escucha en 10.20.0.5:8007`. Permitir ese puerto de entrada
+   Muestra el texto para salir por él, `HUELLA@10.20.0.5:8007`. `collector.log` tiene que decir `Relay: escucha en
+   10.20.0.5:8007`. Permitir ese puerto de entrada
    en su firewall, solo desde Sur (`10.20.0.9` en el ejemplo):
 
    ```bat
    netsh advfirewall firewall add rule name="Colector relay" dir=in action=allow protocol=TCP localport=8007 remoteip=10.20.0.9
    ```
 
-2. **En la web**, crear Sur y marcar Norte en **Sale a través de**. El comando de alta
-   ya incluye `--via HUELLA@10.20.0.5:8007`. SERVIDOR se deja como está aunque desde Sur no se
+2. **En la web**, crear Sur, elegir **A través de otro colector** y marcar Norte. El
+   comando de alta ya incluye `--via HUELLA@10.20.0.5:8007`. SERVIDOR se deja como está aunque desde Sur no se
    llegue.
-3. **En Sur**, ejecutar ese comando y `correr`.
+3. **En Sur**, ejecutar ese comando.
 
-Si Sur ya estaba dado de alta: marcar Norte en la web, ejecutar en Sur
-`collector salida HUELLA@10.20.0.5:8007` y reiniciar `correr`.
+Si Sur ya estaba dado de alta: marcar Norte en la web, ejecutar en Sur el comando que
+muestra (`collector salida HUELLA@10.20.0.5:8007`). Se vuelve a ver con **ver comando**, en la columna Estado.
 
 - **Varias salidas:** `--via` y `salida` aceptan una lista que se prueba en orden, por
   ejemplo `HUELLA1@10.20.0.5:8007,HUELLA2@10.20.0.6:8007,directo`. Se elige al
@@ -105,18 +126,29 @@ Si Sur ya estaba dado de alta: marcar Norte en la web, ejecutar en Sur
   `collector salida` en Sur.
 - **Para actualizar,** primero el servidor, después Norte y al final Sur: Norte no
   repite mensajes de una versión más nueva que la suya.
-- **Para dejar de ser relay:** `collector relay no` y reiniciar.
+- **Para dejar de ser relay:** `collector relay no`.
 
 `collector.log` anota en el relay quién se conecta, desde dónde, los pedidos que se le
 hacen a los de atrás y los rechazos.
 
 ### Actualizar
 
-Cerrar `correr`, reemplazar el ejecutable y volver a abrirlo: el alta y las
-mediciones pendientes se conservan. Desde la 0.3 hace ping y escaneo de red a pedido; desde la 0.4, escaneo de
-puertos TCP; desde la 0.5, `collector.log`; desde la 0.6, relay. Hacia una versión nueva del servidor no
-hace falta actualizarlo enseguida: lo anterior sigue funcionando. Al revés no: la 0.6
-necesita el servidor actualizado.
+Ejecutar `install` con el ejecutable nuevo: reemplaza el del servicio y lo reinicia. El
+alta y las mediciones pendientes se conservan. Si todavía se usa en una consola,
+cerrarla antes: `install` lo pasa a servicio sin repetir el alta.
+
+Si el servidor cambia de puerto o de dirección: `server HOST:PUERTO`.
+
+**Orden:** servidor, relays y al final los demás. Un colector viejo funciona con un
+servidor nuevo, pero la 0.6 no funciona con un servidor anterior.
+
+| Desde | Suma |
+|---|---|
+| 0.3 | Ping y escaneo de red a pedido |
+| 0.4 | Escaneo de puertos TCP |
+| 0.5 | `collector.log` y datos del equipo |
+| 0.6 | Relay y mensajes firmados |
+| 0.7 | Servicio y asistente |
 
 ### Sin conexión
 
@@ -133,6 +165,9 @@ hasta un minuto y medio en reconectarse.
 | `Codigo invalido, usado o vencido` | Pedir otro con **Código nuevo** |
 | `Colector no autorizado` | Se eliminó en la web o se dio de alta otro equipo en su lugar |
 | `este relay no lo tiene autorizado` | Falta marcarlo en la web, o se acaba de marcar: esperar 20 segundos |
+| `relay ...: la clave no es la esperada` | Es otro equipo, o se repitió el alta del relay: copiar su dirección nueva y usar `collector salida` |
+| `relay ...: no se pudo conectar` | El relay no está corriendo, o su firewall no permite el puerto |
+| `relay ...: no llega al servidor` | El problema está entre el relay y el servidor |
 | `Se conecto otro equipo con la misma identidad` | La carpeta de datos está copiada en dos equipos |
 
 ## Compilar
@@ -155,10 +190,15 @@ que necesita permisos.
 
 Usa sockets ICMP, no `ping` ni la API de ping de Windows.
 
-- **Windows:** correr como administrador; el servicio (etapa 5) correrá como LocalSystem.
-  Es lo que documenta Microsoft, aunque en un Windows 10 de prueba no hizo falta.
-- **Linux:** muchas distribuciones ya lo permiten a cualquier usuario. Si dice
-  `falta permiso`: `sudo setcap cap_net_raw+ep collector-linux`.
+El servicio no corre como SYSTEM ni root, sino con una cuenta propia que solo puede
+escribir en su carpeta de datos: `NT SERVICE\IPControllerCollector` en Windows e
+`ipcontroller-collector` en Linux, con `CAP_NET_RAW` y `CAP_NET_BIND_SERVICE`.
+
+- **Windows:** Microsoft documenta que el ping exige ser administrador, pero en los
+  Windows actuales no hizo falta. Si en alguno no funciona, `install` lo detecta y
+  ofrece usar SYSTEM (`install --sistema`).
+- **Linux, sin el servicio:** muchas distribuciones ya lo permiten a cualquier usuario.
+  Si dice `falta permiso`: `sudo setcap cap_net_raw+ep collector-linux`.
 
 ## Probar en Server 2012
 
@@ -174,14 +214,15 @@ de Visual C++. Abrir la consola **como administrador**.
 
    Se espera `responde` en el primero y `sin respuesta` en el segundo. Si el
    primero no responde pero `ping` sí, revisar el firewall.
-3. Hacer el alta y `correr`, como arriba. En la web tiene que figurar
+3. Instalarlo con el comando de la web. Si dice que el ping no funciona con la cuenta
+   limitada, aceptar la del sistema y **anotarlo**. En la web tiene que figurar
    **Conectado**, y sus equipos, con estado en Monitoreo.
-4. Desconectar la red 10 minutos con `correr` abierto y volver a conectarla. El
+4. Desconectar la red 10 minutos y volver a conectarla. El
    historial no debe tener huecos ni aparecer alertas falsas.
 
 En Linux es igual con `./collector-linux`, después de `chmod +x collector-linux`.
 
-Si falla la conexión, `collector tls SERVIDOR:8006` prueba solo el TLS: muestra la
+Si falla la conexión, `collector tls SERVIDOR` prueba solo el TLS: muestra la
 huella recibida y termina con error a propósito. Con `--huella HUELLA` la verifica.
 La correcta se obtiene **en el servidor**; es de la clave pública, así que no
 coincide con la del certificado que muestra `certutil`:

@@ -4,6 +4,8 @@
 
 #![forbid(unsafe_code)]
 
+mod acciones;
+mod asistente;
 mod carpeta;
 mod codigo;
 mod cola;
@@ -20,81 +22,109 @@ mod registro;
 mod relay;
 mod reloj;
 mod salida;
+mod servicio;
 mod tls;
 
+use std::io::IsTerminal;
 use std::net::Ipv4Addr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use aws_lc_rs::signature::KeyPair;
-
+use acciones::{Alta, Instalacion};
 use carpeta::Carpeta;
 use conexion::separar_destino;
-use salida::Salidas;
+use servicio::Cuenta;
 
 const AYUDA: &str = "\
-Uso:
-  collector alta HOST:PUERTO --codigo CODIGO --redes RED[,RED...]
-                 [--via RELAY[,RELAY...]] [--dir CARPETA]
-  collector correr [--dir CARPETA]
+Uso (como administrador, o con sudo):
+  collector                    asistente: instalar y configurar con un menú
+  collector install SERVIDOR --codigo CODIGO --redes RED[,RED...] [--via RELAY[,...]]
+                               alta e instalación como servicio, todo junto
+  collector install            instala o actualiza el servicio; el alta ya está hecha
+  collector uninstall          quita el servicio y conserva los datos
+  collector status             cómo está y con qué configuración
 
-Si este equipo no llega al servidor, puede salir por otro colector:
-  collector relay IP:PUERTO [--dir CARPETA]     en el que sí llega: dónde escuchar
-  collector relay no [--dir CARPETA]            deja de ser relay
-  collector salida RELAY[,RELAY...] [--dir CARPETA]   en el que no llega, ya dado de alta
+Configurar uno ya dado de alta (reinicia el servicio solo):
+  collector server SERVIDOR    cambia la dirección del servidor
+  collector redes RED[,RED...] cambia qué redes puede medir
+  collector relay IP:PUERTO    otros colectores pueden salir por este ('no' lo desactiva)
+  collector salida RELAY[,...] este sale a través de otro, o 'directo'
 
-RELAY es el texto HUELLA@IP:PUERTO que muestran la web y 'collector relay', o
-'directo'; se prueban en orden. Además hay que autorizarlo en la web. Reiniciar
-'correr' después de cambiarlos.
+Sin servicio:
+  collector alta SERVIDOR --codigo CODIGO --redes RED[,RED...] [--via RELAY[,...]]
+  collector run                funciona mientras la consola esté abierta
 
-El código lo da la página Colectores de la web y se usa una sola vez. Solo se
-miden equipos de las redes indicadas (ej. 10.20.0.0/16,192.168.1.0/24).
+SERVIDOR es HOST:PUERTO. El código lo da la página Colectores de la web y se usa una sola vez. Solo se miden equipos de las redes
+indicadas (ej. 10.20.0.0/16,192.168.1.0/24). RELAY es el texto HUELLA@IP:PUERTO que
+muestra la web; además hay que autorizarlo ahí.
 
 Diagnóstico:
   collector ping IP [IP...]
-  collector tls HOST:PUERTO [--huella SHA256]
+  collector tls SERVIDOR [--huella SHA256]
 
-Sin --huella, 'tls' solo muestra la huella del servidor y termina con error.
+Opciones:
+  --dir CARPETA   usar otra carpeta de datos
+  --sistema       con 'install': correr como SYSTEM o root, si el ping no funciona
+                  con la cuenta limitada
 Salida: 0 = todo bien, 1 = algo falló, 2 = argumentos inválidos.";
 
 const TIMEOUT_PING: Duration = Duration::from_secs(2);
 const TIMEOUT_TLS: Duration = Duration::from_secs(10);
 
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+/// Argumentos ya separados. Las opciones pueden ir en cualquier lugar.
+#[derive(Debug, Default, PartialEq)]
+struct Argumentos {
+    comando: Vec<String>,
+    codigo: Option<String>,
+    redes: Option<String>,
+    via: Option<String>,
+    huella: Option<String>,
+    dir: Option<String>,
+    sistema: bool,
+}
 
-    let por_defecto = Carpeta::por_defecto();
-    let (args, dir) = match args.as_slice() {
-        [resto @ .., "--dir", dir] => (resto, Path::new(dir)),
-        todos => (todos, por_defecto.as_path()),
-    };
-
-    let resultado = match args {
-        ["alta", servidor, "--codigo", codigo, "--redes", redes] => {
-            comando_alta(servidor, codigo, redes, "directo", dir)
+impl Argumentos {
+    fn leer(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
+        let mut leidos = Argumentos::default();
+        let mut args = args.into_iter();
+        while let Some(arg) = args.next() {
+            let opcion = match arg.as_str() {
+                "--codigo" => &mut leidos.codigo,
+                "--redes" => &mut leidos.redes,
+                "--via" => &mut leidos.via,
+                "--huella" => &mut leidos.huella,
+                "--dir" => &mut leidos.dir,
+                "--sistema" => {
+                    leidos.sistema = true;
+                    continue;
+                }
+                otra if otra.starts_with("--") && otra != "--help" => {
+                    return Err(format!("Opción desconocida: {otra}\n\n{AYUDA}"));
+                }
+                _ => {
+                    leidos.comando.push(arg);
+                    continue;
+                }
+            };
+            *opcion = Some(args.next().ok_or(format!("Falta el valor de {arg}"))?);
         }
-        [
-            "alta",
-            servidor,
-            "--codigo",
-            codigo,
-            "--redes",
-            redes,
-            "--via",
-            via,
-        ] => comando_alta(servidor, codigo, redes, via, dir),
-        ["relay", direccion] => comando_relay(direccion, dir),
-        ["salida", salidas] => comando_salida(salidas, dir),
-        ["correr"] => comando_correr(dir),
-        ["ping", ips @ ..] if !ips.is_empty() => comando_ping(ips),
-        ["tls", destino] => comando_tls(destino, None),
-        ["tls", destino, "--huella", huella] => comando_tls(destino, Some(huella)),
-        _ => Err(AYUDA.to_string()),
-    };
+        Ok(leidos)
+    }
 
-    match resultado {
+    fn alta(&self, servidor: &str) -> Result<Alta, String> {
+        let falta = |opcion| format!("Falta {opcion}\n\n{AYUDA}");
+        Alta::leer(
+            servidor,
+            self.codigo.as_deref().ok_or_else(|| falta("--codigo"))?,
+            self.redes.as_deref().ok_or_else(|| falta("--redes"))?,
+            self.via.as_deref(),
+        )
+    }
+}
+
+fn main() -> ExitCode {
+    match Argumentos::leer(std::env::args().skip(1)).and_then(|args| despachar(&args)) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
         Err(mensaje) => {
@@ -102,6 +132,92 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// `Err` es un argumento inválido; `Ok(false)`, algo que falló al hacerlo.
+fn despachar(args: &Argumentos) -> Result<bool, String> {
+    // Completa: el servicio no arranca en la carpeta actual
+    let dir = args
+        .dir
+        .as_ref()
+        .map_or_else(Carpeta::por_defecto, PathBuf::from);
+    let dir = std::path::absolute(&dir).map_err(|e| format!("--dir: {e}"))?;
+    let dir = dir.as_path();
+    let comando: Vec<&str> = args.comando.iter().map(String::as_str).collect();
+    let cuenta = if args.sistema {
+        Cuenta::Sistema
+    } else {
+        Cuenta::Propia
+    };
+    match comando.as_slice() {
+        [] if std::io::stdin().is_terminal() => Ok(asistente::iniciar(dir)),
+        ["install"] if args.codigo.is_none() => Ok(comando_instalar(dir, None, cuenta)),
+        ["install", servidor] => Ok(comando_instalar(dir, Some(args.alta(servidor)?), cuenta)),
+        ["uninstall"] => Ok(informar(acciones::desinstalar(dir))),
+        ["status"] => {
+            encabezado();
+            println!("{}", acciones::resumen(dir));
+            Ok(true)
+        }
+        ["alta", servidor] => {
+            let alta = args.alta(servidor)?;
+            encabezado();
+            Ok(informar(acciones::dar_de_alta(dir, &alta)))
+        }
+        ["server", servidor] => {
+            separar_destino(servidor)?;
+            Ok(informar(acciones::cambiar_servidor(dir, servidor)))
+        }
+        ["redes", redes] => {
+            redes::Redes::leer(redes)?;
+            Ok(informar(acciones::cambiar_redes(dir, redes)))
+        }
+        ["relay", direccion] => {
+            if *direccion != "no" {
+                relay::leer_direccion(direccion)?;
+            }
+            Ok(informar(acciones::cambiar_relay(dir, direccion)))
+        }
+        ["salida", salidas] => {
+            salida::Salidas::leer(salidas)?;
+            Ok(informar(acciones::cambiar_salida(dir, salidas)))
+        }
+        // 'correr' es el nombre que tenía hasta la 0.6
+        ["run" | "correr"] => comando_correr(dir),
+        #[cfg(windows)]
+        ["service"] => servicio::atender(dir).map(|()| true),
+        ["ping", ips @ ..] if !ips.is_empty() => comando_ping(ips),
+        ["tls", destino] => comando_tls(destino, args.huella.as_deref()),
+        _ => Err(AYUDA.to_string()),
+    }
+}
+
+fn informar(resultado: Result<String, String>) -> bool {
+    match &resultado {
+        Ok(texto) | Err(texto) => println!("{texto}"),
+    }
+    resultado.is_ok()
+}
+
+fn comando_instalar(dir: &Path, alta: Option<Alta>, cuenta: Cuenta) -> bool {
+    encabezado();
+    let mut resultado = acciones::instalar(dir, alta.as_ref(), cuenta);
+    if let Ok(Instalacion::SinPing(motivo)) = &resultado
+        && cuenta == Cuenta::Propia
+    {
+        println!(
+            "En este sistema el ping no funciona con la cuenta limitada del servicio ({motivo})."
+        );
+        if !asistente::confirmar("¿Usar la cuenta del sistema (SYSTEM o root)?") {
+            println!("Para usarla: install --sistema");
+            return false;
+        }
+        resultado = acciones::instalar(dir, None, Cuenta::Sistema);
+    }
+    informar(resultado.and_then(|instalacion| match instalacion {
+        Instalacion::Lista(texto) => Ok(texto),
+        Instalacion::SinPing(motivo) => Err(format!("El servicio no puede hacer ping: {motivo}")),
+    }))
 }
 
 fn encabezado() {
@@ -174,84 +290,48 @@ fn comando_tls(destino: &str, huella: Option<&str>) -> Result<bool, String> {
     }
 }
 
-fn comando_alta(
-    servidor: &str,
-    texto: &str,
-    redes: &str,
-    via: &str,
-    ruta: &Path,
-) -> Result<bool, String> {
-    let codigo = codigo::leer(texto)?;
-    separar_destino(servidor)?;
-    redes::Redes::leer(redes)?;
-    let salidas = Salidas::leer(via)?;
-    encabezado();
-    // Antes de gastar el código, comprobar que se va a poder guardar.
-    let resultado = Carpeta::crear(ruta).and_then(|carpeta| {
-        carpeta.guardar_redes(redes)?;
-        carpeta.guardar_salidas(&salidas)?;
-        let (identidad, nombre) =
-            conexion::alta(servidor, &salidas, &codigo).map_err(|e| e.to_string())?;
-        carpeta.guardar_identidad(&identidad)?;
-        Ok(nombre)
-    });
-    match resultado {
-        Ok(nombre) => {
-            println!("Alta completa: este equipo es el colector '{nombre}'");
-            println!("Datos en {}", ruta.display());
-            Ok(true)
-        }
-        Err(e) => {
-            println!("No se pudo dar de alta: {e}");
-            Ok(false)
-        }
-    }
-}
-
-fn comando_relay(direccion: &str, ruta: &Path) -> Result<bool, String> {
-    let direccion = match direccion {
-        "no" => None,
-        texto => Some(relay::leer_direccion(texto)?),
-    };
-    let carpeta = Carpeta::abrir(ruta);
-    let clave = carpeta.identidad().and_then(|identidad| identidad.clave());
-    Ok(informar(clave.and_then(|clave| {
-        match direccion {
-            Some(direccion) => carpeta.guardar_relay(direccion).map(|()| {
-                let publica = clave.public_key().as_ref();
-                format!(
-                    "Relay activado. Para salir por acá, en el otro equipo se usa:\n  {}\n\
-                 Falta autorizarlo en la web y permitir el puerto en el firewall de este equipo.",
-                    salida::texto_de_relay(&direccion.to_string(), publica)
-                )
-            }),
-            None => carpeta
-                .quitar_relay()
-                .map(|()| "Este equipo deja de ser relay.".into()),
-        }
-    })))
-}
-
-fn comando_salida(texto: &str, ruta: &Path) -> Result<bool, String> {
-    let salidas = Salidas::leer(texto)?;
-    let carpeta = Carpeta::abrir(ruta);
-    let guardado = carpeta
-        .identidad()
-        .and_then(|_| carpeta.guardar_salidas(&salidas));
-    Ok(informar(guardado.map(|()| format!("Salida: {salidas}"))))
-}
-
-fn informar(resultado: Result<String, String>) -> bool {
-    match &resultado {
-        Ok(exito) => println!("{exito}\nReiniciar el colector para que tome el cambio."),
-        Err(e) => println!("{e}"),
-    }
-    resultado.is_ok()
-}
-
 fn comando_correr(ruta: &Path) -> Result<bool, String> {
     if let Err(e) = correr::correr(ruta) {
         eprintln!("{e}");
     }
     Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn leer(texto: &str) -> Result<Argumentos, String> {
+        Argumentos::leer(texto.split_whitespace().map(String::from))
+    }
+
+    #[test]
+    fn opciones_en_cualquier_lugar() {
+        let args = leer("--dir /x install srv --redes 10.0.0.0/8 --codigo AB --sistema").unwrap();
+        assert_eq!(args.comando, ["install", "srv"]);
+        assert_eq!(args.dir.as_deref(), Some("/x"));
+        assert_eq!(args.redes.as_deref(), Some("10.0.0.0/8"));
+        assert_eq!(args.codigo.as_deref(), Some("AB"));
+        assert!(args.sistema);
+        assert!(leer("install srv --codigo").is_err());
+        assert!(leer("install srv --otra 1").is_err());
+    }
+
+    #[test]
+    fn argumentos_invalidos() {
+        // Se rechazan antes de tocar nada
+        for texto in [
+            "otro",
+            "alta srv --redes 10.0.0.0/8",
+            "install srv --codigo AB --redes 10.0.0.0/8",
+            "relay 0.0.0.0:443",
+            "server https://srv",
+            "server srv",
+            "redes 10.0.0.0/40",
+            "salida cualquiera",
+            "ping",
+        ] {
+            assert!(despachar(&leer(texto).unwrap()).is_err(), "{texto}");
+        }
+    }
 }

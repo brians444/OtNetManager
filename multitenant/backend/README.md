@@ -89,6 +89,14 @@ pg_dump -U postgres -Fc -f ipcontroller.dump ipcontroller_mt
 Guardar también `config.yaml`, **en otro lugar**: sin su clave de cifrado no se
 pueden recuperar las contraseñas de los equipos.
 
+- Un colector puede salir a través de otro (0.6 o superior). La web autoriza a quién
+  (`collector_routes`, sin círculos y hasta 4 en cadena, `app/core/routes.py`); el
+  relay recibe esa lista con su configuración.
+- Desde la 0.6 los mensajes del colector llegan firmados y numerados, y se verifican en
+  `app/api/collector_ws.py`. Quien ingresa con firma tiene que firmar todo. Los
+  colectores hasta la 0.5 siguen entrando con el protocolo anterior.
+- **Actualizar primero el servidor**, después los relays y al final los demás.
+
 ## Tests
 
 ```bash
@@ -98,8 +106,9 @@ python -m pytest
 Levantan un PostgreSQL temporal y lo borran al terminar. Usan los binarios
 instalados; si no los encuentran, indicar la carpeta en `PG_BIN`.
 
-`test_collector_e2e.py` prueba un corte de red con el colector real y se saltea si
-no se indica el ejecutable. Con `E2E_CUT_SECONDS=600` el corte dura 10 minutos:
+`test_collector_e2e.py` prueba con el colector real un corte de red, el relevo del
+respaldo y tres colectores en cadena. Se saltea si no se indica el ejecutable. Con
+`E2E_CUT_SECONDS=600` el corte dura 10 minutos:
 
 ```bash
 COLLECTOR_BIN=../collector/target/release/collector python -m pytest -s tests/test_collector_e2e.py

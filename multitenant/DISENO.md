@@ -1,15 +1,16 @@
 # Versión multi-tenant con colectores remotos: diseño
 
 Estado (2026-12-31): **etapas 1 a 4 terminadas**, salvo la prueba en un Server
-2012 real: base multi-tenant y varios colectores por ubicación, con reparto,
-respaldo y ping a pedido. Las ubicaciones sin colector las mide el servidor.
+2012 real y la del relay entre equipos distintos: base multi-tenant, varios
+colectores por ubicación, con reparto, respaldo y ping a pedido, y colectores que
+salen a través de otro. Las ubicaciones sin colector las mide el servidor.
 
 ## La idea
 
 El backend y el frontend quedan centrales y dejan de hacer ping. El ping lo hace
 un **colector**: un programa chico instalado en la red de cada planta, que se
 conecta *hacia afuera* al servidor. En la planta no se abre ningún puerto hacia
-internet.
+internet; solo un relay escucha, y a los colectores que tiene detrás.
 
 ```
 Tenant (empresa)
@@ -50,7 +51,7 @@ por ahí el servidor manda configuración y pedidos ("hacé ping ahora").
 | Colector | Rust, un solo ejecutable, como servicio | No hay que llevar Python a cada planta; permite cubrir Server 2012 (ver sección 1) |
 | Despliegue | El mismo producto, interno o en internet | Interno = una instalación con un tenant; se diseña para el caso más exigente |
 | Identidad | Un par de claves por colector | Se revoca uno sin tocar los demás; el servidor no guarda secretos de colectores |
-| Encadenado | Túnel con destino fijo | El intermedio no puede leer ni modificar los datos de los otros |
+| Encadenado | El relay interpreta y repite mensajes, sin túnel | El servidor no queda conectado directo a la red protegida; el relay ve los datos pero no puede modificarlos, porque van firmados (ver sección 3) |
 | Base | Solo PostgreSQL | Muchas escrituras simultáneas y aislamiento entre tenants dentro de la base |
 | Aislamiento | `tenant_id` en las tablas + Row Level Security | Un filtro olvidado en el código no expone datos de otro cliente |
 
@@ -60,7 +61,7 @@ por ahí el servidor manda configuración y pedidos ("hacé ping ahora").
 
 1. Un admin del tenant crea el colector en la web y elige su ubicación. Obtiene
    un código de un solo uso que vence (ej. 1 hora).
-2. En la planta: `collector alta SERVIDOR:8006 --codigo XXXX --redes "10.20.0.0/16"`.
+2. En la planta: `collector install SERVIDOR:8006 --codigo XXXX --redes "10.20.0.0/16"`.
 3. El colector genera su par de claves Ed25519. La privada nunca sale del equipo.
 4. El servidor guarda la clave pública e invalida el código.
 
@@ -85,8 +86,19 @@ usan el mismo WebSocket, `/collector/ws`.
   5 s, un equipo caído ocupa unos 15 s, y 20 caídos agotan el intervalo de 5 min.
 - Ping con sockets ICMP y el mismo código en Windows y Linux. No ejecuta `ping`
   (su texto cambia con el idioma) ni usa la API de ping de Windows. A cambio,
-  necesita permisos: administrador o servicio en Windows, `CAP_NET_RAW` en Linux
-  si la distribución no lo permite a cualquier usuario.
+  necesita permisos: ver "Servicio".
+
+### Servicio
+
+Corre con una **cuenta propia sin privilegios**, no como SYSTEM ni root: si alguien
+toma el control del colector, no se queda con el equipo. Solo escribe en su carpeta de
+datos, y no puede cambiar su propio ejecutable.
+
+- Windows: cuenta virtual `NT SERVICE\IPControllerCollector`, sin contraseña.
+- Linux: usuario `ipcontroller-collector`, solo con las capacidades para el ping y para
+  escuchar en un puerto menor a 1024, y el sistema de archivos en solo lectura.
+- Si con esa cuenta el ping no funciona, el instalador lo detecta y pregunta antes de
+  usar la del sistema. Falta saber si pasa en Server 2012.
 
 ### Por qué WSS y no SSH
 
@@ -321,9 +333,12 @@ versión hay que llevarlo a mano a la otra.
    puede llegar a otro destino.
    *Hecho (2026-12-31)*: `collector/src/relay.rs` (qué pasa y qué no),
    `backend/tests/test_relay.py`, y tres colectores reales en cadena en
-   `test_collector_e2e.py`. Falta probarlo entre equipos y redes distintas.
+   `test_collector_e2e.py`, en Windows y en Linux. Falta probarlo entre equipos y
+   redes distintas.
 5. **Instalación.** Instalador del colector para Windows y Linux, y despliegue
    del servidor.
+   *Colector hecho (2026-12-31)*: `collector/src/servicio.rs` y `asistente.rs`; lo
+   prueba `collector/tests/servicio.rs`. Falta el servidor.
 
 Multi-tenant va primero porque toca todas las tablas: agregarlo después
 obligaría a rehacer lo del colector.
@@ -340,3 +355,6 @@ PostgreSQL, que hoy no va en el bundle.
 Pendiente:
 
 1. **¿Server 2012 o 2012 R2?** Y si hay uno disponible para probar.
+2. **Límites locales opcionales**, definidos en el equipo: rechazar pings y escaneos a
+   pedido, intervalo mínimo entre rondas. Por ahora no se hacen, para no quitar
+   funciones; cubrirían el pedido válido de un servidor comprometido.

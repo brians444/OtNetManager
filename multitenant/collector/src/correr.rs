@@ -6,7 +6,7 @@ use std::sync::{Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::carpeta::{Carpeta, Memoria};
+use crate::carpeta::{Carpeta, Memoria, Situacion};
 use crate::cola::{self, Cola};
 use crate::conexion::{self, Colector};
 use crate::enlace::Fallo;
@@ -18,7 +18,7 @@ use crate::protocolo::{
 use crate::redes::Redes;
 use crate::registro::{self, anotar, registrar};
 use crate::relay::Relay;
-use crate::reloj::Reloj;
+use crate::reloj::{self, Reloj};
 use crate::salida::Acceso;
 
 const ESPERA_MAXIMA: Duration = Duration::from_secs(60);
@@ -40,6 +40,15 @@ fn tomar<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().expect("falló otro hilo")
 }
 
+/// Sin consola: si no puede ni empezar, el motivo tiene que quedar en el registro.
+#[cfg(windows)]
+pub fn como_servicio(ruta: &Path) {
+    let _ = registro::iniciar(&Carpeta::abrir(ruta).registro());
+    if let Err(e) = correr(ruta) {
+        registrar(&e);
+    }
+}
+
 pub fn correr(ruta: &Path) -> Result<(), String> {
     let carpeta = Carpeta::abrir(ruta);
     let acceso = Acceso::new(carpeta.identidad()?, carpeta.salidas()?)?;
@@ -59,8 +68,24 @@ pub fn correr(ruta: &Path) -> Result<(), String> {
     registrar(&format!("Redes permitidas: {redes}"));
     registrar(&format!("Salida: {}", acceso.salidas));
     registrar(&format!("Registro en {}", carpeta.registro().display()));
+    let impedimento = ping::impedimento();
+    if let Some(motivo) = &impedimento {
+        registrar(&format!("Ping: {motivo}"));
+    }
+    let informar = |conectado, detalle: &str| {
+        let guardado = carpeta.guardar_situacion(&Situacion {
+            hora: reloj::ahora_utc(),
+            conectado,
+            detalle: detalle.into(),
+            ping: impedimento.clone(),
+        });
+        if let Err(e) = guardado {
+            registrar(&e);
+        }
+    };
+    informar(false, "conectando");
     let compartido = Compartido {
-        carpeta,
+        carpeta: Carpeta::abrir(ruta),
         estado: Mutex::new(Estado {
             config: memoria.config,
             reloj: Reloj::new(memoria.desfase_ms),
@@ -83,12 +108,14 @@ pub fn correr(ruta: &Path) -> Result<(), String> {
                 let fallo =
                     conexion::atender(&acceso, &redes, direccion.as_deref(), &&compartido, || {
                         registrar("Conectado");
+                        informar(true, "");
                         conecto = true;
                     });
                 if let Fallo::Cerrada(CIERRE_NO_AUTORIZADO, _) = fallo {
                     compartido.olvidar_autorizados();
                 }
                 registrar(&format!("Sin conexión: {fallo}"));
+                informar(false, &fallo.to_string());
                 espera = proxima_espera(if conecto { Duration::ZERO } else { espera }, &fallo);
                 thread::sleep(espera + espera.mul_f64(azar() / 2.0));
             }

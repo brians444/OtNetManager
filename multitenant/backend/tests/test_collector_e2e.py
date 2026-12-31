@@ -164,7 +164,7 @@ def test_nothing_is_lost_when_the_network_goes_down(
     return db_session.query(DeviceStatusHistory).order_by(DeviceStatusHistory.checked_at).all()
 
   log = open(tmp_path / "collector.log", "w")
-  start = lambda: subprocess.Popen([BINARY, "correr", "--dir", str(folder)], stdout=log, stderr=log)  # noqa: E731
+  start = lambda: subprocess.Popen([BINARY, "run", "--dir", str(folder)], stdout=log, stderr=log)  # noqa: E731
   collector = start()
   try:
     wait_for(lambda: len(rows()) >= 3, 20, "primeras mediciones")
@@ -236,7 +236,7 @@ def test_backup_takes_over_and_answers_pings(
         [BINARY, "alta", f"127.0.0.1:{network.port}", "--codigo", created["enrollment_code"],
          "--redes", "127.0.0.0/8", "--dir", folder], check=True, capture_output=True, timeout=30)
       running[name] = subprocess.Popen(
-        [BINARY, "correr", "--dir", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        [BINARY, "run", "--dir", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
       wait_for(lambda: newest() == ids["principal"], 40, f"mide el principal ({name})")
 
     # A pedido, con los dos conectados: contesta el principal
@@ -297,7 +297,7 @@ def test_three_collectors_in_a_chain(
 
   def start(name: str) -> None:
     running[name] = subprocess.Popen(
-      [BINARY, "correr", "--dir", str(tmp_path / name)],
+      [BINARY, "run", "--dir", str(tmp_path / name)],
       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
   def newest(name: str) -> datetime:

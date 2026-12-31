@@ -173,6 +173,21 @@ jobs:
           .\dist\collector.exe ping 127.0.0.1 || exit /b 1
           .\dist\collector-server2012.exe ping 127.0.0.1
 
+      # Instala el servicio de verdad: cuenta limitada, ping, puerto 443,
+      # reinicio tras una caida y desinstalacion. En Linux el ping sin
+      # privilegios quedo cerrado en el paso anterior: usa CAP_NET_RAW.
+      - name: Servicio de systemd
+        if: runner.os == 'Linux'
+        run: >
+          sudo env "PATH=$PATH" "HOME=$HOME" COLECTOR_PROBAR_SERVICIO=1
+          cargo test --locked --test servicio -- --nocapture
+
+      - name: Servicio de Windows
+        if: runner.os == 'Windows'
+        env:
+          COLECTOR_PROBAR_SERVICIO: "1"
+        run: cargo test --locked --test servicio -- --nocapture
+
       # Se bajan desde la pagina de la corrida, en Artifacts
       - name: Publicar ejecutables
         uses: actions/upload-artifact@v7
