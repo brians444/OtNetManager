@@ -24,7 +24,9 @@ const CUENTA: &str = r"NT SERVICE\IPControllerCollector";
 const REGLA: &str = "Colector relay";
 const ESPERA: Duration = Duration::from_secs(30);
 const ACCESO_DENEGADO: i32 = 5;
+const YA_ESTA_CORRIENDO: i32 = 1056;
 const NO_EXISTE: i32 = 1060;
+const NO_ACEPTA_PEDIDOS: i32 = 1061;
 const NO_ESTA_CORRIENDO: i32 = 1062;
 const MARCADO_PARA_BORRAR: i32 = 1072;
 
@@ -102,12 +104,18 @@ pub fn detener() -> Result<(), String> {
     let Some(servicio) = abrir(ServiceAccess::STOP).map_err(explicar)? else {
         return Ok(());
     };
-    match servicio.stop() {
-        Err(e) if codigo(&e) == Some(NO_ESTA_CORRIENDO) => return Ok(()),
-        Err(e) => return Err(explicar(e)),
-        Ok(_) => {}
-    }
     let limite = Instant::now() + ESPERA;
+    loop {
+        match servicio.stop() {
+            Ok(_) => break,
+            Err(e) if codigo(&e) == Some(NO_ESTA_CORRIENDO) => return Ok(()),
+            // Está arrancando: todavía no acepta pedidos
+            Err(e) if codigo(&e) == Some(NO_ACEPTA_PEDIDOS) && Instant::now() < limite => {
+                thread::sleep(Duration::from_millis(200));
+            }
+            Err(e) => return Err(explicar(e)),
+        }
+    }
     while servicio.query_status().map_err(explicar)?.current_state != ServiceState::Stopped {
         if Instant::now() > limite {
             return Err("el servicio no se detuvo".into());
@@ -118,11 +126,19 @@ pub fn detener() -> Result<(), String> {
 }
 
 pub fn arrancar() -> Result<(), String> {
-    abrir(ServiceAccess::START)
+    let servicio = abrir(ServiceAccess::START)
         .map_err(explicar)?
-        .ok_or("el servicio no está instalado")?
-        .start(&[] as &[&str])
-        .map_err(explicar)
+        .ok_or("el servicio no está instalado")?;
+    let nada: &[&str] = &[];
+    match servicio.start(nada) {
+        // Si venía fallando, Windows lo reinicia por su cuenta y pudo ganar de mano,
+        // con la configuración de antes: se arranca de nuevo
+        Err(e) if codigo(&e) == Some(YA_ESTA_CORRIENDO) => {
+            detener()?;
+            servicio.start(nada).map_err(explicar)
+        }
+        resultado => resultado.map_err(explicar),
+    }
 }
 
 pub fn registrar(ejecutable: &Path, ruta: &Path, cuenta: Cuenta) -> Result<(), String> {
