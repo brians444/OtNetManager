@@ -30,6 +30,7 @@ const DEVICE_COLUMNS: { key: string; label: string; defaultHidden?: boolean }[] 
   { key: "asset_type", label: "Tipo" },
   { key: "brand", label: "Marca", defaultHidden: true },
   { key: "model", label: "Modelo", defaultHidden: true },
+  { key: "part_number", label: "N.º de parte", defaultHidden: true },
   { key: "subnet", label: "Subred" },
   { key: "location", label: "Ubicación" },
   { key: "sector", label: "Locación" },
@@ -86,6 +87,7 @@ export default function DevicesPage() {
     instalacion_id: "",
     asset_type: "",
     brand: "",
+    part_number: "",
   });
   const [showFilters, setShowFilters] = useState(false);
 
@@ -125,6 +127,7 @@ export default function DevicesPage() {
     asset_type: { enabled: false, value: null as number | null },
     brand: { enabled: false, value: "" },
     model: { enabled: false, value: "" },
+    part_number: { enabled: false, value: "" },
     name: { enabled: false, mode: "replace" as "replace" | "prefix" | "suffix", find: "", replace: "", prefix: "", suffix: "" },
   });
   const [bulkResult, setBulkResult] = useState<{ fields?: DeviceBulkUpdateResponse; rename?: DeviceBulkRenameResponse } | null>(null);
@@ -166,7 +169,8 @@ export default function DevicesPage() {
       (!filters.sector_id || device.sector_id?.toString() === filters.sector_id) &&
       (!filters.instalacion_id || device.instalacion_id?.toString() === filters.instalacion_id) &&
       (!filters.asset_type || device.asset_type?.toString() === filters.asset_type) &&
-      (!filters.brand || (device.brand && device.brand.toLowerCase().includes(filters.brand.toLowerCase())))
+      (!filters.brand || (device.brand && device.brand.toLowerCase().includes(filters.brand.toLowerCase()))) &&
+      (!filters.part_number || (device.part_number && device.part_number.toLowerCase().includes(filters.part_number.toLowerCase())))
     );
   });
   // Paginacion: vuelve a la primera pagina al cambiar los filtros
@@ -224,7 +228,7 @@ export default function DevicesPage() {
     mutationFn: async () => {
       const result: { fields?: DeviceBulkUpdateResponse; rename?: DeviceBulkRenameResponse } = {};
 
-      const hasFieldChanges = bulkEdit.location.enabled || bulkEdit.asset_type.enabled || bulkEdit.brand.enabled || bulkEdit.model.enabled;
+      const hasFieldChanges = bulkEdit.location.enabled || bulkEdit.asset_type.enabled || bulkEdit.brand.enabled || bulkEdit.model.enabled || bulkEdit.part_number.enabled;
       if (hasFieldChanges) {
         const payload: DeviceBulkUpdateRequest = { ids: Array.from(selectedIds) };
         if (bulkEdit.location.enabled) {
@@ -235,6 +239,7 @@ export default function DevicesPage() {
         if (bulkEdit.asset_type.enabled) payload.asset_type = bulkEdit.asset_type.value;
         if (bulkEdit.brand.enabled) payload.brand = bulkEdit.brand.value;
         if (bulkEdit.model.enabled) payload.model = bulkEdit.model.value;
+        if (bulkEdit.part_number.enabled) payload.part_number = bulkEdit.part_number.value.trim() || null;
         result.fields = await deviceService.bulkUpdateDevices(payload);
       }
 
@@ -273,6 +278,7 @@ export default function DevicesPage() {
       asset_type: { enabled: false, value: null },
       brand: { enabled: false, value: "" },
       model: { enabled: false, value: "" },
+      part_number: { enabled: false, value: "" },
       name: { enabled: false, mode: "replace", find: "", replace: "", prefix: "", suffix: "" },
     });
     setBulkResult(null);
@@ -386,6 +392,7 @@ export default function DevicesPage() {
       instalacion_id: "",
       asset_type: "",
       brand: "",
+      part_number: "",
     });
   };
 
@@ -578,6 +585,14 @@ export default function DevicesPage() {
                     onChange={(e) => handleFilterChange("brand", e.target.value)}
                   />
                 </div>
+                <div>
+                  <label className="text-sm font-medium mb-1 block">Número de parte</label>
+                  <Input
+                    placeholder="Buscar por número de parte"
+                    value={filters.part_number}
+                    onChange={(e) => handleFilterChange("part_number", e.target.value)}
+                  />
+                </div>
               </div>
             </CardContent>
           </Card>
@@ -615,6 +630,7 @@ export default function DevicesPage() {
                 {visibleColumns.has("asset_type") && <TableHead className={tableStyles[tableStyle].cellClass}>Tipo</TableHead>}
                 {visibleColumns.has("brand") && <TableHead className={tableStyles[tableStyle].cellClass}>Marca</TableHead>}
                 {visibleColumns.has("model") && <TableHead className={tableStyles[tableStyle].cellClass}>Modelo</TableHead>}
+                {visibleColumns.has("part_number") && <TableHead className={tableStyles[tableStyle].cellClass}>N.º de parte</TableHead>}
                 {visibleColumns.has("subnet") && <TableHead className={tableStyles[tableStyle].cellClass}>Subred</TableHead>}
                 {visibleColumns.has("location") && <TableHead className={tableStyles[tableStyle].cellClass}>Ubicación</TableHead>}
                 {visibleColumns.has("sector") && <TableHead className={tableStyles[tableStyle].cellClass}>Locación</TableHead>}
@@ -671,6 +687,9 @@ export default function DevicesPage() {
                   )}
                   {visibleColumns.has("model") && (
                     <TableCell className={tableStyles[tableStyle].cellClass}>{device.model || "-"}</TableCell>
+                  )}
+                  {visibleColumns.has("part_number") && (
+                    <TableCell className={tableStyles[tableStyle].cellClass}>{device.part_number || "-"}</TableCell>
                   )}
                   {visibleColumns.has("subnet") && (
                     <TableCell className={tableStyles[tableStyle].cellClass}>{device.primary_subnet_name || "-"}</TableCell>
@@ -1094,6 +1113,26 @@ export default function DevicesPage() {
                   <div className="border rounded-md p-3 space-y-3">
                     <label className="flex items-center gap-2 text-sm font-medium">
                       <Checkbox
+                        checked={bulkEdit.part_number.enabled}
+                        onCheckedChange={(checked) => setBulkEdit({ ...bulkEdit, part_number: { ...bulkEdit.part_number, enabled: !!checked } })}
+                      />
+                      Número de parte
+                    </label>
+                    {bulkEdit.part_number.enabled && (
+                      <div className="pl-6">
+                        <Input
+                          maxLength={100}
+                          value={bulkEdit.part_number.value}
+                          onChange={(e) => setBulkEdit({ ...bulkEdit, part_number: { enabled: true, value: e.target.value } })}
+                          placeholder="Número de parte"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="border rounded-md p-3 space-y-3">
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                      <Checkbox
                         checked={bulkEdit.name.enabled}
                         onCheckedChange={(checked) => setBulkEdit({ ...bulkEdit, name: { ...bulkEdit.name, enabled: !!checked } })}
                       />
@@ -1170,7 +1209,7 @@ export default function DevicesPage() {
                       type="submit"
                       disabled={
                         bulkApplyMutation.isPending ||
-                        !(bulkEdit.location.enabled || bulkEdit.asset_type.enabled || bulkEdit.brand.enabled || bulkEdit.model.enabled || bulkEdit.name.enabled)
+                        !(bulkEdit.location.enabled || bulkEdit.asset_type.enabled || bulkEdit.brand.enabled || bulkEdit.model.enabled || bulkEdit.part_number.enabled || bulkEdit.name.enabled)
                       }
                     >
                       {bulkApplyMutation.isPending ? "Aplicando..." : `Aplicar a ${selectedIds.size} dispositivos`}
@@ -1383,6 +1422,7 @@ function CreateDeviceForm({ onSuccess, onCancel, assetTypes, locations, sectors,
     detail: "",
     model: null as string | null,
     brand: null as string | null,
+    part_number: null as string | null,
     asset_type: null as number | null,
     monitoring_enabled: true,
   });
@@ -1459,6 +1499,15 @@ function CreateDeviceForm({ onSuccess, onCancel, assetTypes, locations, sectors,
             onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
           />
         </div>
+        <div>
+          <label className="text-sm font-medium">Número de parte</label>
+          <Input
+            maxLength={100}
+            placeholder="Código del fabricante, ej. 6ES7 214-1AG40-0XB0"
+            value={formData.part_number || ""}
+            onChange={(e) => setFormData({ ...formData, part_number: e.target.value })}
+          />
+        </div>
         <div className="col-span-2">
           <label className="text-sm font-medium">Detalle</label>
           <textarea
@@ -1495,6 +1544,7 @@ function EditDeviceForm({ device, onSuccess, onCancel, assetTypes, locations, se
     hostname: device.hostname || null,
     model: device.model || null,
     brand: device.brand || null,
+    part_number: device.part_number || null,
     asset_type: device.asset_type || null,
     location_id: device.location_id || null,
     sector_id: device.sector_id || null,
@@ -1510,7 +1560,10 @@ function EditDeviceForm({ device, onSuccess, onCancel, assetTypes, locations, se
           value !== "" && value !== null && value !== undefined
         )
       );
-      return deviceService.updateDevice(device.id, cleanedData as unknown as DeviceUpdate);
+      return deviceService.updateDevice(device.id, {
+        ...cleanedData,
+        part_number: formData.part_number?.trim() || null, // también se puede vaciar
+      } as unknown as DeviceUpdate);
     },
     onSuccess: () => {
       onSuccess();
@@ -1573,6 +1626,15 @@ function EditDeviceForm({ device, onSuccess, onCancel, assetTypes, locations, se
           <Input
             value={formData.brand || ""}
             onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
+          />
+        </div>
+        <div>
+          <label className="text-sm font-medium">Número de parte</label>
+          <Input
+            maxLength={100}
+            placeholder="Código del fabricante, ej. 6ES7 214-1AG40-0XB0"
+            value={formData.part_number || ""}
+            onChange={(e) => setFormData({ ...formData, part_number: e.target.value })}
           />
         </div>
         <div className="col-span-2">

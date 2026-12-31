@@ -9,7 +9,10 @@ este conectado. De lo mas especifico a lo mas general:
   4. los que son respaldo de toda la ubicacion
 
 Un colector asignado a subredes no reemplaza a nadie fuera de ellas: podria no
-llegar a esa red y daria todo por caido."""
+llegar a esa red y daria todo por caido.
+
+Uno pausado no es candidato, asi que toma su lugar el siguiente; pero su ubicacion
+sigue siendo de colectores, y el servidor no la mide."""
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -45,10 +48,14 @@ class Coverage:
     return self._by_location.get(location_id, [])
 
   def candidates(
-    self, location_id: Optional[int], subnet_id: Optional[int], ip: Optional[str] = None
+    self, location_id: Optional[int], subnet_id: Optional[int], ip: Optional[str] = None,
+    paused: bool = False,
   ) -> list[Collector]:
+    """Con paused, solo los que lo serian si no estuvieran pausados."""
     ranked = []
     for collector in self.collectors_in(location_id):
+      if collector.paused != paused:
+        continue
       ranks = [
         int(assigned.is_backup) for assigned in collector.subnets
         if assigned.subnet_id == subnet_id

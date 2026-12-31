@@ -131,6 +131,23 @@ muestra (`collector salida HUELLA@10.20.0.5:8007`). Se vuelve a ver con **ver co
 `collector.log` anota en el relay quién se conecta, desde dónde, los pedidos que se le
 hacen a los de atrás y los rechazos.
 
+### Pausar
+
+En la web, sin tocar el equipo. Sirve con cualquier versión:
+
+- **Pausar** (en la lista): no mide ni escanea y no genera alertas. Sigue conectado, así
+  que se reanuda desde la web. Si hay un respaldo, toma su lugar.
+- **Pausar el relay** (en *Relay activo*): los que salen por él quedan "Sin ruta", salvo
+  que tengan otra salida. Siguen midiendo y lo envían al reanudar.
+
+**Eliminar** además lo deja sin nada que medir. Si en ese momento no está conectado, se
+entera al volver (0.7 o superior), salvo que salga por un relay: el relay ya no lo deja
+pasar y sigue midiendo hasta que se lo detiene en el equipo.
+
+Para apagar el programa: `Stop-Service IPControllerCollector` en Windows o
+`sudo systemctl stop ipcontroller-collector` en Linux. Vuelve al reiniciar el equipo;
+para que no vuelva, `uninstall`.
+
 ### Actualizar
 
 Ejecutar `install` con el ejecutable nuevo: reemplaza el del servicio y lo reinicia. El

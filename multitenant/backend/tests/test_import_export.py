@@ -67,7 +67,7 @@ def test_import_devices_report_creates_and_updates(
   loc = location_factory(name="FDP")
   sector = sector_factory(name="FDP:PAD1", location_id=loc.id)
   instalacion_factory(name="Tablero 5", locacion_id=sector.id)
-  existing = device_factory(name="Tablero 5-PLC", location_id=loc.id)
+  existing = device_factory(name="Tablero 5-PLC", location_id=loc.id, part_number="6ES7-1")
 
   csv_content = (
     "device_name,hostname,ubicacion,locacion,instalacion,tipo_activo,modelo,marca,detalle,"
@@ -81,6 +81,7 @@ def test_import_devices_report_creates_and_updates(
 
   updated = client.get(f"/api/devices/{existing.id}", headers=admin_headers).json()
   assert updated["model"] == "ET200-NUEVO"
+  assert updated["part_number"] == "6ES7-1"  # la columna no vino: no se borra
 
   all_devices = client.get("/api/devices", headers=admin_headers).json()
   names = [d["name"] for d in all_devices]
@@ -225,7 +226,8 @@ def test_export_then_reimport_roundtrip_with_semicolon_and_bom(
   from app.models.user import Device
 
   loc = location_factory(name="Planta Ñ")
-  device_factory(name="PLC-RT", location_id=loc.id, model="S7-1200", brand="Siemens")
+  device_factory(name="PLC-RT", location_id=loc.id, model="S7-1200", brand="Siemens",
+                 part_number="6ES7-OLD")
 
   export_response = client.post(
     "/api/import-export/export",
@@ -237,14 +239,15 @@ def test_export_then_reimport_roundtrip_with_semicolon_and_bom(
   assert raw.startswith(b"\xef\xbb\xbf")  # BOM
 
   # Reimportar el archivo tal cual, cambiando el modelo
-  edited = raw.decode("utf-8-sig").replace("S7-1200", "S7-1500").encode("utf-8-sig")
+  edited = raw.decode("utf-8-sig").replace("S7-1200", "S7-1500").replace(
+    "6ES7-OLD", "6ES7-NEW").encode("utf-8-sig")
   response = _upload_csv(client, admin_headers, "devices_report", edited)
   assert response.status_code == 200, response.text
 
   db_session.expire_all()
   devices = db_session.query(Device).filter(Device.name == "PLC-RT").all()
   assert len(devices) == 1  # actualizo, no duplico
-  assert devices[0].model == "S7-1500"
+  assert (devices[0].model, devices[0].part_number) == ("S7-1500", "6ES7-NEW")
 
 
 # ========== IMPORTACION DE CREDENCIALES ==========

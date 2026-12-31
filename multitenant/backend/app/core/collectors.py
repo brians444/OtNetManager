@@ -262,6 +262,10 @@ def responsible_or_error(
     return None
   candidates = coverage.candidates(location_id, subnet_id, ip)
   if not candidates:
+    paused = coverage.candidates(location_id, subnet_id, ip, paused=True)
+    if paused:
+      names = ", ".join(c.name for c in paused)
+      raise HTTPException(status_code=409, detail=f"Colector pausado: {names}")
     raise HTTPException(status_code=409, detail="Ningún colector tiene asignada esta subred")
   for collector in candidates:
     if is_connected(collector):
@@ -353,6 +357,8 @@ def targets_of(db: Session, coverage: Coverage, collector: Collector) -> list[De
 def allowed_through(db: Session, relay: Collector) -> dict:
   """A quienes tiene que dejar salir un relay. De un alta pendiente recibe algo
   derivado del codigo: puede reconocerlo, pero no usarlo."""
+  if relay.relay_paused:
+    return {"clients": [], "codes": []}
   waiting = db.query(Collector).join(
     CollectorRoute, CollectorRoute.collector_id == Collector.id
   ).filter(CollectorRoute.relay_id == relay.id).order_by(Collector.id).all()

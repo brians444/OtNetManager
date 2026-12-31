@@ -59,10 +59,13 @@ class Routes:
     return chain
 
   def without_route(self, collector: Collector) -> bool:
-    """No esta conectado porque tampoco lo esta el relay: de el no se sabe nada."""
+    """No esta conectado porque el relay tampoco, o porque esta pausado: de el no se
+    sabe nada."""
     relay = self.relay_of(collector)
     if relay is None or is_connected(collector):
       return False
+    if relay.relay_paused:
+      return True
     seen = relay.last_seen_at
     return seen is None or datetime.utcnow() - seen >= RELAY_SILENT_AFTER
 

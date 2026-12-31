@@ -1,10 +1,12 @@
 """Administracion de los colectores del tenant."""
+from datetime import datetime
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from ..core.collector_link import revoke
 from ..core.collectors import CollectorsUnavailable, new_enrollment_code, relay_reference, targets_of
 from ..core.coverage import Coverage, is_connected
 from ..core.database import get_db
@@ -35,6 +37,12 @@ class CollectorInput(BaseModel):
   subnets: List[AssignedSubnet] = []
   # Colectores por los que puede salir si no llega al servidor
   relay_ids: List[int] = []
+
+
+class PauseInput(BaseModel):
+  """Lo que no viene queda como esta."""
+  paused: Optional[bool] = None
+  relay_paused: Optional[bool] = None
 
 
 class AssignedSubnetResponse(AssignedSubnet):
@@ -68,6 +76,8 @@ class CollectorResponse(BaseModel):
   subnets: List[AssignedSubnetResponse]
   relay_address: Optional[str]
   relays: List[RelayResponse]
+  paused: bool  # no mide ni escanea, aunque este conectado
+  relay_paused: bool  # no deja salir a otros por el
   target_count: int  # interfaces que le toca medir ahora
 
 
@@ -99,6 +109,7 @@ def _fields(db: Session, collector: Collector, coverage: Coverage, routes: Route
       for a in collector.subnets
     ],
     "relay_address": collector.relay_address,
+    "paused": collector.paused, "relay_paused": collector.relay_paused,
     "relays": [
       {"id": r.relay_id, "name": r.relay.name, "reference": relay_reference(r.relay),
        "in_use": r.in_use}
@@ -209,10 +220,30 @@ def update_collector(
   return _fields(db, collector, Coverage(db), Routes(db))
 
 
+@router.put("/{collector_id}/pause", response_model=CollectorResponse)
+def pause_collector(
+  collector_id: int, body: PauseInput,
+  db: Session = Depends(get_db), _admin=Depends(get_current_admin_user),
+):
+  """Pausa o reanuda. El colector se entera en el proximo latido (15 s), o al
+  conectarse si ahora no lo esta. Sirve con cualquier version."""
+  collector = _get(db, collector_id)
+  if body.paused is not None:
+    collector.paused = body.paused
+  if body.relay_paused is not None:
+    if collector.relay_paused and not body.relay_paused:
+      collector.relay_resumed_at = datetime.utcnow()
+    collector.relay_paused = body.relay_paused
+  db.commit()
+  return _fields(db, collector, Coverage(db), Routes(db))
+
+
 @router.delete("/{collector_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_collector(
   collector_id: int, db: Session = Depends(get_db), _admin=Depends(get_current_admin_user)
 ):
-  """Lo revoca: su clave deja de servir. El historial que midio se conserva."""
+  """Lo revoca: su clave deja de servir, y si esta conectado deja de medir. El
+  historial que midio se conserva."""
   db.delete(_get(db, collector_id))
   db.commit()
+  revoke(collector_id)

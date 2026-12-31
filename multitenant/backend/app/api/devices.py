@@ -86,6 +86,7 @@ def enrich_device(device, db: Session) -> dict:
     "detail": device.detail,
     "model": device.model,
     "brand": device.brand,
+    "part_number": device.part_number,
     "asset_type": device.asset_type,
     "monitoring_enabled": device.monitoring_enabled,
     "created_by": device.created_by,

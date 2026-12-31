@@ -74,12 +74,27 @@ pub fn instalar(ruta: &Path, alta: Option<&Alta>, cuenta: Cuenta) -> Result<Inst
         Some(s) if s.conectado => Instalacion::Lista(
             "Listo: el colector está conectado y arranca solo con el equipo.".into(),
         ),
-        otra => Instalacion::Lista(format!(
+        // Lo primero que hace al arrancar es informar cómo está
+        None => {
+            return Err(format!(
+                "El servicio quedó instalado pero no arranca: {}",
+                ultimo_registro(ruta)
+            ));
+        }
+        Some(s) => Instalacion::Lista(format!(
             "El servicio quedó instalado, pero todavía sin conexión: {}.\n\
              Sigue intentando solo. Para ver cómo está: status",
-            otra.map_or("no informó nada".into(), |s| s.detalle)
+            s.detalle
         )),
     })
+}
+
+fn ultimo_registro(ruta: &Path) -> String {
+    let registro = ruta_del_registro(ruta);
+    std::fs::read_to_string(&registro)
+        .ok()
+        .and_then(|texto| texto.lines().next_back().map(String::from))
+        .unwrap_or_else(|| format!("no hay nada en {}", registro.display()))
 }
 
 pub fn desinstalar(ruta: &Path) -> Result<String, String> {

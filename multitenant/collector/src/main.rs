@@ -291,9 +291,7 @@ fn comando_tls(destino: &str, huella: Option<&str>) -> Result<bool, String> {
 }
 
 fn comando_correr(ruta: &Path) -> Result<bool, String> {
-    if let Err(e) = correr::correr(ruta) {
-        eprintln!("{e}");
-    }
+    correr::iniciar(ruta);
     Ok(false)
 }
 

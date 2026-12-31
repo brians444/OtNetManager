@@ -115,6 +115,7 @@ class AuditMiddleware(BaseHTTPMiddleware):
           before_state = {
             "name": device.name, "hostname": device.hostname,
             "model": device.model, "brand": device.brand,
+            "part_number": device.part_number,
             "detail": device.detail,
             "asset_type": device.asset_type,
             "location_id": device.location_id, "sector_id": device.sector_id,

@@ -831,6 +831,7 @@ export default function ImportExportPage() {
     "id": 1, "name": "Switch-001",
     "hostname": "192.168.1.1",
     "model": "Cisco 2960", "brand": "Cisco",
+    "part_number": "WS-C2960-24TT-L",
     "location": "Planta 1", "sector": "Sala Eléctrica",
     "interfaces": [{ "ip_address": "192.168.1.1", ... }]
   }

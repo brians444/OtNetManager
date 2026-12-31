@@ -259,7 +259,7 @@ fn servicio(_: Vec<OsString>) {
     };
     informar(ServiceState::Running, ServiceExitCode::NO_ERROR);
     thread::spawn(move || {
-        crate::correr::como_servicio(CARPETA.get().expect("se define antes de arrancar"));
+        crate::correr::iniciar(CARPETA.get().expect("se define antes de arrancar"));
         let _ = avisar.send(false);
     });
     // Se puede cortar en cualquier momento: cada medición ya está en el disco

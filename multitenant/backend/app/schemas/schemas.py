@@ -317,6 +317,7 @@ class DeviceBase(BaseModel):
   detail: Optional[str] = None
   model: Optional[str] = None
   brand: Optional[str] = None
+  part_number: Optional[str] = Field(None, max_length=100)
   asset_type: Optional[int] = None
   monitoring_enabled: bool = True
 
@@ -332,6 +333,7 @@ class DeviceUpdate(BaseModel):
   detail: Optional[str] = None
   model: Optional[str] = None
   brand: Optional[str] = None
+  part_number: Optional[str] = Field(None, max_length=100)
   asset_type: Optional[int] = None
   monitoring_enabled: Optional[bool] = None
 
@@ -343,6 +345,7 @@ class DeviceBulkUpdateRequest(BaseModel):
   asset_type: Optional[int] = None
   model: Optional[str] = None
   brand: Optional[str] = None
+  part_number: Optional[str] = Field(None, max_length=100)
   is_public: Optional[bool] = None
   access_level: Optional[str] = None
 

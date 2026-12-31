@@ -153,6 +153,7 @@
     "primaryIp": "Primary IP",
     "mac": "MAC",
     "brand": "Brand",
+    "partNumber": "Part number",
     "model": "Model",
     "detail": "Details",
     "detailPlaceholder": "Additional device details",
@@ -624,6 +625,7 @@
       "hostname": "Hostname",
       "model": "Model",
       "brand": "Brand",
+      "part_number": "Part number",
       "detail": "Details",
       "asset_type": "Asset Type",
       "network_level": "Network Level",
@@ -709,6 +711,13 @@
     "denied": "This section is only for platform administrators."
   },
   "relay": {
+    "paused": "Paused: nobody goes through it",
+    "pausedShort": "Paused",
+    "view": "View",
+    "pause": "Pause the relay",
+    "resume": "Resume the relay",
+    "pauseHelp": "Collectors going through it lose their route in about 20 seconds, unless they have another one. They keep measuring and send it on resume. {name} keeps measuring its own.",
+    "resumeHelp": "Those behind it take up to 2 minutes to reconnect.",
     "use": "Use as relay",
     "isRelay": "Relay active",
     "title": "Use {name} as a relay",
@@ -745,6 +754,11 @@
     "exitDescription": "The authorization is saved in the web. If not done yet, run this on {name}, as administrator."
   },
   "collectors": {
+    "paused": "Paused",
+    "pause": "Pause",
+    "resume": "Resume",
+    "confirmPause": "Pause {name}? It stops measuring and scanning in about 15 seconds, until resumed. A backup takes its place if there is one; otherwise those devices become unknown. It raises no alerts.",
+    "relayPausedAt": "Relay on {address}, paused",
     "title": "Collectors",
     "subtitle": "Machines installed at each plant that run the pings and send the results.",
     "add": "New collector",

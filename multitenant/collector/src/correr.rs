@@ -40,16 +40,16 @@ fn tomar<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().expect("falló otro hilo")
 }
 
-/// Sin consola: si no puede ni empezar, el motivo tiene que quedar en el registro.
-#[cfg(windows)]
-pub fn como_servicio(ruta: &Path) {
+/// Como servicio no hay consola: si no puede ni empezar, el motivo tiene que quedar
+/// en el registro. Solo vuelve en ese caso.
+pub fn iniciar(ruta: &Path) {
     let _ = registro::iniciar(&Carpeta::abrir(ruta).registro());
     if let Err(e) = correr(ruta) {
         registrar(&e);
     }
 }
 
-pub fn correr(ruta: &Path) -> Result<(), String> {
+fn correr(ruta: &Path) -> Result<(), String> {
     let carpeta = Carpeta::abrir(ruta);
     let acceso = Acceso::new(carpeta.identidad()?, carpeta.salidas()?)?;
     let redes = carpeta.redes()?;
@@ -112,7 +112,7 @@ pub fn correr(ruta: &Path) -> Result<(), String> {
                         conecto = true;
                     });
                 if let Fallo::Cerrada(CIERRE_NO_AUTORIZADO, _) = fallo {
-                    compartido.olvidar_autorizados();
+                    compartido.dejar_de_medir();
                 }
                 registrar(&format!("Sin conexión: {fallo}"));
                 informar(false, &fallo.to_string());
@@ -225,13 +225,15 @@ impl Compartido {
         config.map_or_else(Autorizados::default, |config| config.relay.clone())
     }
 
-    /// Si lo dieron de baja, tampoco sigue siendo relay de otros.
-    fn olvidar_autorizados(&self) {
+    /// Lo dieron de baja: no es un corte, así que no tiene que seguir midiendo, ni
+    /// ser relay de otros. Si lo vuelven a aceptar, recibe la configuración de nuevo.
+    fn dejar_de_medir(&self) {
         let mut estado = tomar(&self.estado);
         if let Some(config) = &mut estado.config
-            && config.relay != Autorizados::default()
+            && (config.relay != Autorizados::default() || !config.targets.is_empty())
         {
             config.relay = Autorizados::default();
+            config.targets.clear();
             self.recordar(&estado);
         }
     }

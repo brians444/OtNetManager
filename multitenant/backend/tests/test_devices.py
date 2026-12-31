@@ -187,3 +187,22 @@ def test_delete_interface(client, admin_headers, device_factory, interface_facto
   iface = interface_factory(device.id, name="eth0", ip_address="10.0.0.1")
   response = client.delete(f"/api/devices/{device.id}/interfaces/{iface.id}", headers=admin_headers)
   assert response.status_code == 204
+
+
+def test_part_number(client, admin_headers, device_factory):
+  code = "6ES7 214-1AG40-0XB0"
+  device = client.post(
+    "/api/devices", headers=admin_headers, json={"name": "PLC", "part_number": code}).json()
+  url = f"/api/devices/{device['id']}"
+  assert device["part_number"] == client.get(url, headers=admin_headers).json()["part_number"] == code
+  [found] = client.get("/api/search?q=214-1ag40", headers=admin_headers).json()["results"]
+  assert (found["id"], found["match_field"], found["match_value"]) == (device["id"], "part_number", code)
+
+  assert client.put(url, headers=admin_headers, json={"part_number": "X" * 101}).status_code == 422
+  assert client.put(url, headers=admin_headers, json={"name": "PLC-1"}).json()["part_number"] == code
+  assert client.put(
+    url, headers=admin_headers, json={"part_number": None}).json()["part_number"] is None
+  other = device_factory(name="Otro").id
+  client.patch("/api/devices/bulk", headers=admin_headers, json={
+    "ids": [device["id"], other], "part_number": code})
+  assert {d["part_number"] for d in client.get("/api/devices", headers=admin_headers).json()} == {code}

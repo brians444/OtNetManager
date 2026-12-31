@@ -153,6 +153,7 @@
     "primaryIp": "IP Primaria",
     "mac": "MAC",
     "brand": "Marca",
+    "partNumber": "Número de parte",
     "model": "Modelo",
     "detail": "Detalle",
     "detailPlaceholder": "Detalles adicionales del dispositivo",
@@ -624,6 +625,7 @@
       "hostname": "Hostname",
       "model": "Modelo",
       "brand": "Marca",
+      "part_number": "Número de parte",
       "detail": "Detalle",
       "asset_type": "Tipo de Activo",
       "network_level": "Nivel de Red",
@@ -709,6 +711,13 @@
     "denied": "Esta sección es solo para administradores de la plataforma."
   },
   "relay": {
+    "paused": "En pausa: nadie sale por acá",
+    "pausedShort": "En pausa",
+    "view": "Ver",
+    "pause": "Pausar el relay",
+    "resume": "Reanudar el relay",
+    "pauseHelp": "Los que salen por acá quedan sin ruta en unos 20 segundos, salvo que tengan otra salida. Siguen midiendo y lo envían al reanudar. {name} sigue midiendo lo suyo.",
+    "resumeHelp": "Los de atrás tardan hasta 2 minutos en reconectarse.",
     "use": "Usar como relay",
     "isRelay": "Relay activo",
     "title": "Usar {name} como relay",
@@ -745,6 +754,11 @@
     "exitDescription": "La autorización ya está guardada en la web. Falta ejecutar esto en {name}, como administrador, si todavía no se hizo."
   },
   "collectors": {
+    "paused": "Pausado",
+    "pause": "Pausar",
+    "resume": "Reanudar",
+    "confirmPause": "¿Pausar {name}? Deja de medir y de escanear en unos 15 segundos, hasta que se reanude. Si hay un respaldo, toma su lugar; si no, el estado de esos equipos pasa a desconocido. No genera alertas.",
+    "relayPausedAt": "Relay en {address}, en pausa",
     "title": "Colectores",
     "subtitle": "Equipos instalados en cada planta que hacen los pings y mandan los resultados.",
     "add": "Nuevo colector",

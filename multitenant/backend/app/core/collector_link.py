@@ -4,11 +4,14 @@ Las conexiones viven en el loop de uvicorn y los endpoints corren en otros
 hilos: ask_ping y ask_ports son el puente entre los dos."""
 import asyncio
 import itertools
+import logging
 import math
 from datetime import timedelta
 from typing import Optional
 
 from fastapi import WebSocket
+
+logger = logging.getLogger(__name__)
 
 # El colector envia de a esta cantidad y espera el timeout en cada tanda
 COLLECTOR_CHUNK = 64
@@ -17,6 +20,12 @@ MARGIN_SECONDS = 10
 MAX_PORTS = 64
 PORTS_AT_ONCE = 4
 PORT_TIMEOUT = 3
+
+CLOSE_UNAUTHORIZED = 4001
+NOTHING_TO_DO = {
+  "type": "config", "interval_seconds": 300, "timeout_seconds": 5, "attempts": 1,
+  "targets": [], "relay": {"clients": [], "codes": []},
+}
 
 
 class CollectorUnreachable(Exception):
@@ -53,6 +62,12 @@ class Link:
     return await self._ask({
       "type": "ports", "ip": ip, "ports": ports, "requested_by": requested_by,
     }, rounds * PORT_TIMEOUT)
+
+  async def revoke(self) -> None:
+    """Corta la conexion de un colector dado de baja. Antes lo deja sin nada que
+    medir: si no, seguiria con lo ultimo que recibio, como en un corte de red."""
+    await self.websocket.send_json(NOTHING_TO_DO)
+    await self.websocket.close(code=CLOSE_UNAUTHORIZED, reason="Colector no autorizado")
 
   async def _ask(self, message: dict, seconds: int):
     request_id = next(self._ids)
@@ -91,6 +106,16 @@ def ask_ports(collector_id: int, ip: str, ports: list[int], requested_by: str):
   """Bloquea, igual que ask_ping."""
   link = _open_link(collector_id)
   return asyncio.run_coroutine_threadsafe(link.ports(ip, ports, requested_by), link.loop).result()
+
+
+def revoke(collector_id: int) -> None:
+  """Si esta conectado, ya: sin esperar al proximo latido, un relay podria dejar de
+  repetirle los mensajes antes de que se entere."""
+  try:
+    link = _open_link(collector_id)
+    asyncio.run_coroutine_threadsafe(link.revoke(), link.loop).result(timeout=5)
+  except Exception:
+    logger.info("El colector %s no estaba conectado al eliminarlo", collector_id)
 
 
 def _open_link(collector_id: int) -> Link:

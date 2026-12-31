@@ -9,7 +9,7 @@ Actualizado: 2026-12-31. Para retomar el trabajo. El diseño y sus motivos está
 - Etapa 4 (relay) en el PR #6, rama `relay`. Probada con un colector Linux
   que sale a través de otro: alta, configuración y escaneos.
 - Etapa 5, parte del colector: servicio y asistente.
-- Versión del colector: 0.7.0 (reemplazar el ejecutable en cada planta). Última migración: `0005`.
+- Versión del colector: 0.7.0 (reemplazar el ejecutable en cada planta). Última migración: `0007`.
 - **Próximo paso: probar `install` en un Windows y un Linux reales**, con un reinicio
   del equipo, y fusionar el PR #6.
 - Después, el instalador del servidor.
@@ -32,6 +32,7 @@ Actualizado: 2026-12-31. Para retomar el trabajo. El diseño y sus motivos está
 - Usuarios en varias empresas, selector de empresa y página Empresas.
 - Contraseñas de equipos cifradas con una clave por empresa.
 - La misma IP puede repetirse en ubicaciones distintas.
+- Número de parte (código del fabricante) en los dispositivos, solo en esta versión.
 
 **Colector (Rust, Windows y Linux)**
 - Alta con código de un solo uso, que vence en 1 hora.
@@ -53,6 +54,7 @@ Actualizado: 2026-12-31. Para retomar el trabajo. El diseño y sus motivos está
 - El respaldo toma el lugar a los 90 s sin señales.
 - Estado "desconocido" si nadie puede medir, en lugar de "caído".
 - Una alerta por colector sin conexión, que se resuelve sola.
+- Pausar y reanudar desde la web, el colector o solo su paso como relay.
 - Ping, escaneo e IPAM a pedido a través del colector (máximo una /22 por vez).
 - Escaneo de puertos TCP de un equipo (colector 0.4), solo administradores. Sin nmap,
   por su licencia: ver `DISENO.md`.

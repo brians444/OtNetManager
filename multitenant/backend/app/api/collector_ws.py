@@ -23,7 +23,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from ..core import collectors
-from ..core.collector_link import Link, links
+from ..core.collector_link import CLOSE_UNAUTHORIZED, Link, links
 from ..core.scheduler import _broadcast_sync
 
 router = APIRouter()
@@ -35,7 +35,6 @@ SILENCE_TIMEOUT = 60
 MAX_MESSAGE = 4 * 1024 * 1024
 
 CLOSE_PROTOCOL = 4000
-CLOSE_UNAUTHORIZED = 4001
 CLOSE_REPLACED = 4009
 CLOSE_UNAVAILABLE = 4503
 
@@ -272,7 +271,10 @@ async def _heartbeat(link: Link, identity: collectors.Identity) -> None:
       config = sent  # la base no responde: se reintenta en el proximo latido
     else:
       if config is None:
-        await _close(websocket, CLOSE_UNAUTHORIZED, "Colector no autorizado")
+        try:
+          await link.revoke()
+        except (RuntimeError, WebSocketDisconnect):
+          pass  # ya se habia cerrado
         return
     try:
       if config != sent:

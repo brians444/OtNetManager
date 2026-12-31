@@ -553,6 +553,7 @@ function QuickCreateDeviceModal({
     detail: "",
     model: "",
     brand: "",
+    part_number: "",
     asset_type: null as number | null,
     interface_name: "eth0",
   });
@@ -589,6 +590,7 @@ function QuickCreateDeviceModal({
       if (formData.detail) deviceData.detail = formData.detail;
       if (formData.model) deviceData.model = formData.model;
       if (formData.brand) deviceData.brand = formData.brand;
+      if (formData.part_number) deviceData.part_number = formData.part_number;
       if (formData.asset_type) deviceData.asset_type = formData.asset_type;
 
       const device = await deviceService.createDevice(deviceData as any);
@@ -730,6 +732,14 @@ function QuickCreateDeviceModal({
               <Input
                 value={formData.brand}
                 onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="text-sm font-medium">{t("devices.partNumber")}</label>
+              <Input
+                maxLength={100}
+                value={formData.part_number}
+                onChange={(e) => setFormData({ ...formData, part_number: e.target.value })}
               />
             </div>
             <div className="col-span-2">

@@ -56,6 +56,8 @@ no los afecta; con otra, hay que darlos de alta de nuevo. Las conexiones van a
   con `collectors.server_ping: false`.
 - Con varios en una ubicación, a cada equipo lo mide uno solo; el orden está en
   `app/core/coverage.py`. Si no lo mide nadie, su estado es `unknown`.
+- Uno pausado (`PUT /api/collectors/{id}/pause`) no es candidato a medir. La pausa se
+  resuelve acá: recibe una lista vacía de equipos, o de autorizados si es del relay.
 - El ping y el escaneo a pedido pasan por el colector (0.3 o superior). Si no se
   pudo medir es un error (409 o 503), nunca "sin respuesta".
 - El escaneo de puertos TCP (`POST /api/devices/{id}/ports`, solo administradores)

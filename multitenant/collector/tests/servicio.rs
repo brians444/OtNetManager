@@ -73,7 +73,7 @@ fn se_instala_mide_y_se_desinstala() {
     let clave: String = clave.as_ref().iter().map(|b| format!("{b:02x}")).collect();
     // Un servidor que no existe: mide igual y guarda en el disco
     let identidad = serde_json::json!({
-        "servidor": "127.0.0.1:1", "huella": "ab".repeat(16),
+        "servidor": "127.0.0.1:1", "huella": "ab".repeat(32),
         "tenant_id": 1, "collector_id": 1, "clave_privada": clave,
     });
     let memoria = serde_json::json!({"desfase_ms": 0, "config": {
@@ -83,6 +83,20 @@ fn se_instala_mide_y_se_desinstala() {
     fs::write(dir.join("identidad.json"), identidad.to_string()).unwrap();
     fs::write(dir.join("memoria.json"), memoria.to_string()).unwrap();
     fs::write(dir.join("redes.txt"), "127.0.0.0/8").unwrap();
+
+    // Si no puede arrancar, lo dice y explica por qué
+    let danada = identidad.to_string().replace("abab", "");
+    fs::write(dir.join("identidad.json"), danada).unwrap();
+    let salida = Command::new(env!("CARGO_BIN_EXE_collector"))
+        .arg("install")
+        .output()
+        .unwrap();
+    let texto = String::from_utf8_lossy(&salida.stdout);
+    assert!(
+        !salida.status.success() && texto.contains("La huella debe ser"),
+        "{texto}"
+    );
+    fs::write(dir.join("identidad.json"), identidad.to_string()).unwrap();
 
     collector(&["install"]);
     assert!(collector(&["status"]).contains("en marcha"));

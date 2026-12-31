@@ -130,6 +130,7 @@ BODIES.update({
   ("POST", "/api/collectors"): lambda r: {"name": "N", "location_id": r["location_id"]},
   ("PUT", "/api/collectors/{collector_id}"): lambda r: {
     "name": "Pisado", "location_id": r["location_id"]},
+  ("PUT", "/api/collectors/{collector_id}/pause"): lambda r: {"paused": True, "relay_paused": True},
 })
 
 SECTORS_CSV = "name;location_id\nImportado;{location_id}\n"

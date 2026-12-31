@@ -14,7 +14,7 @@ const collector = (fields: Partial<Collector>): Collector => ({
   id: 1, name: "Norte", location_id: 1, location_name: "Planta", status: "connected",
   last_seen_at: null, version: "0.6.0", platform: "windows x86_64", hostname: "SRV", os: "Windows",
   ip_addresses: ["10.20.0.5"], denied_count: 0, last_error: null, coverage: "location",
-  subnets: [], target_count: 0, relay_address: null, relays: [], ...fields,
+  subnets: [], target_count: 0, relay_address: null, relays: [], paused: false, relay_paused: false, ...fields,
 });
 
 let list: Collector[];
@@ -65,6 +65,29 @@ describe("relay desde la web", () => {
     fireEvent.click(screen.getByRole("button", { name: "Usar como relay" }));
     expect(dialog().getByText(text)).toBeTruthy();
     expect(dialog().queryByText(/collector\.exe/)).toBeNull();
+  });
+
+  it("pausa y reanuda el colector y su relay", async () => {
+    list = [collector({ relay_address: "10.20.0.5:8007" })];
+    const pause = vi.spyOn(collectorService, "pause").mockImplementation(async (_id, data) => {
+      list = [{ ...list[0], ...data }];
+      return list[0];
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Pausar" }));
+    expect(pause).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Pausar" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reanudar" })); // sin confirmar
+    expect(screen.getByText("Pausado")).toBeTruthy();
+    await screen.findByRole("button", { name: "Pausar" });
+    expect(confirm).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Relay activo" }));
+    fireEvent.click(dialog().getByRole("button", { name: "Pausar el relay" }));
+    expect(await dialog().findByText("En pausa: nadie sale por acá")).toBeTruthy();
+    expect(pause.mock.calls).toEqual([
+      [1, { paused: true }], [1, { paused: false }], [1, { relay_paused: true }]]);
   });
 
   it("al cambiar la salida de uno ya dado de alta muestra qué ejecutar", async () => {

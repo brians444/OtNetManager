@@ -24,6 +24,7 @@ const FIELD_LABEL_KEYS: Record<string, string> = {
   hostname: "history.fieldLabels.hostname",
   model: "history.fieldLabels.model",
   brand: "history.fieldLabels.brand",
+  part_number: "history.fieldLabels.part_number",
   detail: "history.fieldLabels.detail",
   asset_type: "history.fieldLabels.asset_type",
   location_id: "history.fieldLabels.location_id",

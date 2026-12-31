@@ -100,6 +100,7 @@ export interface Device {
   detail: string | null;
   model: string | null;
   brand: string | null;
+  part_number: string | null; // código del fabricante
   asset_type: number | null;
   monitoring_enabled: boolean;
   is_public: boolean;
@@ -128,6 +129,7 @@ export interface DeviceCreate {
   detail?: string | null;
   model?: string | null;
   brand?: string | null;
+  part_number?: string | null; // código del fabricante
   asset_type?: number | null;
   monitoring_enabled?: boolean;
   is_public?: boolean;
@@ -143,6 +145,7 @@ export interface DeviceUpdate {
   detail?: string | null;
   model?: string | null;
   brand?: string | null;
+  part_number?: string | null; // código del fabricante
   asset_type?: number | null;
   monitoring_enabled?: boolean;
   is_public?: boolean;
@@ -157,6 +160,7 @@ export interface DeviceBulkUpdateRequest {
   asset_type?: number | null;
   model?: string | null;
   brand?: string | null;
+  part_number?: string | null; // código del fabricante
   is_public?: boolean;
   access_level?: string;
 }
@@ -968,6 +972,8 @@ export interface Collector {
   target_count: number; // equipos que mide ahora
   relay_address: string | null; // dónde escucha a otros colectores, si es relay
   relays: CollectorRelay[]; // por los que puede salir
+  paused: boolean; // no mide ni escanea, aunque esté conectado
+  relay_paused: boolean; // no deja salir a otros por él
 }
 
 export interface CollectorRelay {

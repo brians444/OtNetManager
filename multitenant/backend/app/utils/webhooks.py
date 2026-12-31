@@ -172,6 +172,7 @@ def device_to_payload(device: Any, db: Session) -> dict:
     "hostname": device.hostname,
     "model": device.model,
     "brand": device.brand,
+    "part_number": device.part_number,
     "location": location_name,
     "sector": sector_name,
     "detail": device.detail,

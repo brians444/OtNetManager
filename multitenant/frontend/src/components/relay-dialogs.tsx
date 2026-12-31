@@ -1,7 +1,7 @@
 "use client";
 
 import { ReactNode, useState } from "react";
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { CheckCircle2, Loader2, PauseCircle } from "lucide-react";
 import { CollectorCommand, CommandLine } from "@/components/command-line";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,9 +28,11 @@ function Step({ number, title, children }: { number: number; title: string; chil
 
 /** Cómo hacer que otros colectores salgan por este. `collector` se actualiza solo:
  * el último paso cambia cuando el equipo se reconecta como relay. */
-export function RelayDialog({ collector, clients, onClose }: {
+export function RelayDialog({ collector, clients, pausing, onPause, onClose }: {
   collector: Collector;
   clients: Collector[]; // los que ya eligieron salir por este
+  pausing: boolean;
+  onPause: (paused: boolean) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -47,10 +49,29 @@ export function RelayDialog({ collector, clients, onClose }: {
   } else if (collector.relay_address) {
     content = (
       <div className="space-y-4">
-        <p className="flex items-center gap-2 text-sm font-medium text-green-600">
-          <CheckCircle2 className="h-4 w-4" /> {t("relay.active", { address: collector.relay_address })}
-        </p>
+        {collector.relay_paused ? (
+          <p className="flex items-center gap-2 text-sm font-medium">
+            <PauseCircle className="h-4 w-4" /> {t("relay.paused")}
+          </p>
+        ) : (
+          <p className="flex items-center gap-2 text-sm font-medium text-green-600">
+            <CheckCircle2 className="h-4 w-4" /> {t("relay.active", { address: collector.relay_address })}
+          </p>
+        )}
         <p className="text-sm">{names ? t("relay.usedBy", { names }) : t("relay.next")}</p>
+        <div className="space-y-1">
+          <Button
+            size="sm"
+            variant={collector.relay_paused ? "default" : "outline"}
+            disabled={pausing}
+            onClick={() => onPause(!collector.relay_paused)}
+          >
+            {t(collector.relay_paused ? "relay.resume" : "relay.pause")}
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            {t(collector.relay_paused ? "relay.resumeHelp" : "relay.pauseHelp", { name: collector.name })}
+          </p>
+        </div>
         <details className="text-sm">
           <summary className="cursor-pointer text-muted-foreground">{t("relay.disable")}</summary>
           <div className="mt-2 space-y-2">
@@ -144,7 +165,14 @@ export function RelayState({ relay, onActivate }: {
     return (
       <span className="flex items-center gap-2">
         <span className="font-mono text-xs text-muted-foreground">{relay.relay_address}</span>
-        <Badge>{t("relay.ready")}</Badge>
+        <Badge variant={relay.relay_paused ? "secondary" : "default"}>
+          {t(relay.relay_paused ? "relay.pausedShort" : "relay.ready")}
+        </Badge>
+        {relay.relay_paused && (
+          <Button type="button" size="sm" variant="outline" onClick={() => onActivate(relay.id)}>
+            {t("relay.view")}
+          </Button>
+        )}
       </span>
     );
   }

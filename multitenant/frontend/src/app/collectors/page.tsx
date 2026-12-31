@@ -129,6 +129,13 @@ function Collectors() {
     onError,
   });
 
+  const pauseMutation = useMutation({
+    mutationFn: ({ id, ...data }: { id: number; paused?: boolean; relay_paused?: boolean }) =>
+      collectorService.pause(id, data),
+    onSuccess: refresh,
+    onError,
+  });
+
   const setSubnetRole = (subnetId: number, role: SubnetRole | "") => {
     if (!form) return;
     const roles = { ...form.subnets };
@@ -156,6 +163,12 @@ function Collectors() {
   const handleDelete = (collector: Collector) => {
     if (confirm(t("collectors.confirmDelete").replace("{name}", collector.name))) {
       deleteMutation.mutate(collector.id);
+    }
+  };
+
+  const togglePause = ({ id, name, paused }: Collector) => {
+    if (paused || confirm(t("collectors.confirmPause", { name }))) {
+      pauseMutation.mutate({ id, paused: !paused });
     }
   };
 
@@ -350,6 +363,9 @@ function Collectors() {
                   <Badge variant={STATUS_VARIANT[collector.status]}>
                     {t(`collectors.${collector.status}`)}
                   </Badge>
+                  {collector.paused && (
+                    <Badge variant="secondary" className="ml-1">{t("collectors.paused")}</Badge>
+                  )}
                   {collector.relays.length > 0 && (
                     <p className="mt-1 text-xs text-muted-foreground">
                       {t("collectors.via", {
@@ -381,7 +397,9 @@ function Collectors() {
                       </p>
                       {collector.relay_address && (
                         <p className="text-xs text-muted-foreground">
-                          {t("collectors.relayAt", { address: collector.relay_address })}
+                          {t(collector.relay_paused ? "collectors.relayPausedAt" : "collectors.relayAt", {
+                            address: collector.relay_address,
+                          })}
                         </p>
                       )}
                     </>
@@ -390,7 +408,18 @@ function Collectors() {
                 <TableCell>
                   {collector.version ? `${collector.version} (${collector.platform})` : "-"}
                 </TableCell>
-                <TableCell className="text-right space-x-2 whitespace-nowrap">
+                <TableCell>
+                  <div className="flex flex-wrap justify-end gap-2">
+                  {collector.status !== "pending" && (
+                    <Button
+                      size="sm"
+                      variant={collector.paused ? "default" : "outline"}
+                      disabled={pauseMutation.isPending}
+                      onClick={() => togglePause(collector)}
+                    >
+                      {t(collector.paused ? "collectors.resume" : "collectors.pause")}
+                    </Button>
+                  )}
                   <Button size="sm" variant="outline" onClick={() => setRelayId(collector.id)}>
                     {t(collector.relay_address ? "relay.isRelay" : "relay.use")}
                   </Button>
@@ -424,6 +453,7 @@ function Collectors() {
                   <Button size="sm" variant="outline" onClick={() => handleDelete(collector)}>
                     {t("common.delete")}
                   </Button>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
@@ -457,6 +487,8 @@ function Collectors() {
           key={relay.id}
           collector={relay}
           clients={(collectors ?? []).filter((c) => c.relays.some((r) => r.id === relay.id))}
+          pausing={pauseMutation.isPending}
+          onPause={(relay_paused) => pauseMutation.mutate({ id: relay.id, relay_paused })}
           onClose={() => setRelayId(null)}
         />
       )}

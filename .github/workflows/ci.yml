@@ -178,15 +178,26 @@ jobs:
       # privilegios quedo cerrado en el paso anterior: usa CAP_NET_RAW.
       - name: Servicio de systemd
         if: runner.os == 'Linux'
-        run: >
-          sudo env "PATH=$PATH" "HOME=$HOME" COLECTOR_PROBAR_SERVICIO=1
-          cargo test --locked --test servicio -- --nocapture
+        run: |
+          set -o pipefail
+          sudo env "PATH=$PATH" "HOME=$HOME" COLECTOR_PROBAR_SERVICIO=1 \
+            cargo test --locked --test servicio -- --nocapture 2>&1 | tee servicio.txt
 
       - name: Servicio de Windows
         if: runner.os == 'Windows'
         env:
           COLECTOR_PROBAR_SERVICIO: "1"
-        run: cargo test --locked --test servicio -- --nocapture
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --locked --test servicio -- --nocapture 2>&1 | tee servicio.txt
+
+      - name: Mostrar la falla del servicio en el PR
+        if: failure() && hashFiles('multitenant/collector/servicio.txt') != ''
+        shell: bash
+        run: |
+          detalle=$(tail -n 40 servicio.txt | tr -d '\r' | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Servicio del colector::$detalle"
 
       # Se bajan desde la pagina de la corrida, en Artifacts
       - name: Publicar ejecutables

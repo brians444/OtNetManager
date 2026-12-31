@@ -85,7 +85,8 @@ BACK_AFTER_RELAY = timedelta(minutes=5)
 def update_collector_alerts(db: Session) -> bool:
   """Una alerta por colector sin conexion, en lugar de una por equipo: de los
   equipos no se sabe nada. Se resuelve sola al volver. Si cayo un relay, la alerta
-  es suya y no de los que salen por el. Devuelve si algo cambio."""
+  es suya y no de los que salen por el. Uno pausado no tiene alertas, salvo que deje
+  sin conexion a otros. Devuelve si algo cambio."""
   coverage, routes = Coverage(db), Routes(db)
   open_alerts: dict[int, list[Alert]] = {}
   for alert in db.query(Alert).filter(
@@ -97,7 +98,8 @@ def update_collector_alerts(db: Session) -> bool:
   for collector in sorted(db.query(Collector).filter(
     Collector.public_key.isnot(None), Collector.location_id.isnot(None)
   ), key=is_connected, reverse=True):  # antes los que volvieron: puede ser un relay
-    if is_connected(collector):
+    cut_off = [c for c in routes.cut_off_by(collector) if not c.paused]
+    if is_connected(collector) or (collector.paused and not cut_off):
       for alert in open_alerts.get(collector.id, []):
         alert.status = AlertStatus.RESOLVED.value
         alert.resolved_at = datetime.utcnow()
@@ -109,7 +111,6 @@ def update_collector_alerts(db: Session) -> bool:
       datetime.utcnow() - collector.enrolled_at < NEVER_CONNECTED_AFTER)
     if collector.id in open_alerts or just_enrolled or _relay_to_blame(db, routes, collector):
       continue
-    cut_off = routes.cut_off_by(collector)
     unmeasured = _unmeasured(db, coverage, [collector, *cut_off])
     db.add(Alert(
       collector_id=collector.id,
@@ -132,9 +133,12 @@ def _relay_to_blame(db: Session, routes: Routes, collector: Collector) -> bool:
   """Cayo el relay por el que sale, o volvio hace un rato y todavia se reconecta."""
   if routes.without_route(collector):
     return True
-  relays = [relay.id for relay in routes.relays_of(collector)]
+  relays = routes.relays_of(collector)
+  recently = datetime.utcnow() - BACK_AFTER_RELAY
+  if any(r.relay_resumed_at and r.relay_resumed_at > recently for r in relays):
+    return True
   return db.query(Alert).filter(
-    Alert.collector_id.in_(relays), Alert.resolved_at > datetime.utcnow() - BACK_AFTER_RELAY,
+    Alert.collector_id.in_([r.id for r in relays]), Alert.resolved_at > recently,
   ).first() is not None
 
 

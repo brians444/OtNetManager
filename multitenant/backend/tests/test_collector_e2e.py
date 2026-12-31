@@ -239,6 +239,13 @@ def test_backup_takes_over_and_answers_pings(
         [BINARY, "run", "--dir", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
       wait_for(lambda: newest() == ids["principal"], 40, f"mide el principal ({name})")
 
+    # Pausado, toma su lugar el respaldo; al reanudarlo vuelve
+    for paused, expected in ((True, "respaldo"), (False, "principal")):
+      response = client.put(
+        f"/api/collectors/{ids['principal']}/pause", headers=admin_headers, json={"paused": paused})
+      assert response.status_code == 200, response.text
+      wait_for(lambda: newest() == ids[expected], 40, f"pausa {paused}: mide el {expected}")
+
     # A pedido, con los dos conectados: contesta el principal
     result = post(f"/api/monitoring/ping/{measured}")
     assert result.status_code == 200 and result.json()["online"], result.text
@@ -274,6 +281,14 @@ def test_backup_takes_over_and_answers_pings(
     wait_for(lambda: newest() == ids["respaldo"], 40, "mide el respaldo")
     scan = post(f"/api/network/{subnet}/scan").json()
     assert (scan["scanned_ips"], scan["results"][0]["online"]) == (2, True)
+
+    # Eliminado deja de medir, no como en un corte de red
+    memory = tmp_path / "respaldo" / "memoria.json"
+    assert json.loads(memory.read_text())["config"]["targets"]
+    assert httpx.delete(
+      network.api + f"/api/collectors/{ids['respaldo']}", headers=admin_headers, verify=False,
+    ).status_code == 204
+    wait_for(lambda: json.loads(memory.read_text())["config"]["targets"] == [], 10, "deja de medir")
   finally:
     for process in running.values():
       process.kill()

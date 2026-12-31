@@ -38,6 +38,11 @@ class Collector(TenantMixin, Base):
   ip_addresses = Column(JSON)
   # Donde escucha a otros colectores, si es relay (0.6 o superior)
   relay_address = Column(String(50))
+  # Pausado desde la web: sigue conectado, pero no mide ni escanea
+  paused = Column(Boolean, nullable=False, default=False, server_default="false")
+  # No deja pasar a los que salen por el; lo suyo lo sigue midiendo
+  relay_paused = Column(Boolean, nullable=False, default=False, server_default="false")
+  relay_resumed_at = Column(DateTime)
   # Lo que informa el colector sobre su ultima ronda
   denied_count = Column(Integer, nullable=False, default=0, server_default="0")
   last_error = Column(String(500))

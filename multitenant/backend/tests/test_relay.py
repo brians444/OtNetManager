@@ -18,7 +18,7 @@ from app.models.collector import Collector, CollectorRoute
 from app.models.monitoring import Alert
 from tests.conftest import TENANT
 from tests.test_collectors import INFO, FakeCollector, close_code, plant  # noqa: F401
-from tests.test_coverage import LONG_AGO, add, seen  # noqa: F401
+from tests.test_coverage import LONG_AGO, add, pause, seen  # noqa: F401
 
 
 def config_of(collector_id: int) -> dict:
@@ -271,3 +271,46 @@ def test_a_collector_that_fails_alone_has_its_own_alert(db_session, chain):
   seen(db_session, chain[2], LONG_AGO)
   assert alerts(db_session) == {"b"}
   assert "also offline: c." in db_session.query(Alert).one().message
+
+
+# ========== RELAY PAUSADO ==========
+
+def test_paused_relay_lets_nobody_through(client, api, admin_headers):
+  relay = enrolled(client, api("Norte").json())
+  enrolled(client, api("Sur", [relay]).json())
+  api("Nuevo", [relay])
+  assert [len(x) for x in config_of(relay).values()] == [1, 1]
+  assert pause(client, admin_headers, relay, relay_paused=True)["paused"] is False
+  assert config_of(relay) == {"clients": [], "codes": []}
+  pause(client, admin_headers, relay, relay_paused=False)
+  assert [len(x) for x in config_of(relay).values()] == [1, 1]
+
+
+def test_no_alerts_for_those_behind_a_paused_relay(client, admin_headers, db_session, chain):
+  a, b, c = chain
+  pause(client, admin_headers, a.id, relay_paused=True)
+  for collector in (b, c):
+    seen(db_session, collector, LONG_AGO)
+  assert alerts(db_session) == set()
+  status = {
+    x["name"]: x["status"] for x in client.get("/api/collectors", headers=admin_headers).json()}
+  assert status == {"a": "connected", "b": "no_route", "c": "no_route"}
+  # Al reanudarlo tienen un rato para reconectarse
+  pause(client, admin_headers, a.id, relay_paused=False)
+  assert alerts(db_session) == set()
+  a.relay_resumed_at = datetime.utcnow() - LONG_AGO
+  db_session.commit()
+  assert alerts(db_session) == {"b"}
+
+
+def test_paused_collector_that_cuts_others_off_has_an_alert(
+  client, admin_headers, db_session, chain
+):
+  a, b, c = chain
+  pause(client, admin_headers, a.id, paused=True)
+  for collector in chain:
+    seen(db_session, collector, LONG_AGO)
+  assert alerts(db_session) == {"a"}
+  pause(client, admin_headers, b.id, paused=True)
+  pause(client, admin_headers, c.id, paused=True)
+  assert alerts(db_session) == set()
