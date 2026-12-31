@@ -172,3 +172,11 @@ jobs:
           call .\compilar.bat || exit /b 1
           .\dist\collector.exe ping 127.0.0.1 || exit /b 1
           .\dist\collector-server2012.exe ping 127.0.0.1
+
+      # Se bajan desde la pagina de la corrida, en Artifacts
+      - name: Publicar ejecutables
+        uses: actions/upload-artifact@v7
+        with:
+          name: colector-${{ runner.os }}
+          path: multitenant/collector/dist/
+          if-no-files-found: error

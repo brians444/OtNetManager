@@ -95,6 +95,10 @@ La versión de Rust se fija en `rust-toolchain.toml` y no cambia la del equipo.
 | Windows | rustup, Build Tools de Visual Studio (C++) | `compilar.bat` | `collector.exe`, `collector-server2012.exe` |
 | Linux | rustup, `musl-tools` | `sh compilar.sh` | `collector-linux` |
 
+Sin compilar: en GitHub, **Actions → CI →** la corrida **→ Artifacts** están
+`colector-Windows` (los dos `.exe`) y `colector-Linux`, ya probados. Hay que iniciar
+sesión y se borran a los 90 días.
+
 Tests: `cargo test -- --include-ignored`. Sin esa opción se saltea el ping real,
 que necesita permisos.
 
